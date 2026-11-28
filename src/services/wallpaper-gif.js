@@ -12,12 +12,13 @@ import { GifReader } from 'omggif';
  *
  * The old pipeline forced every upload to 800x514 and 16 frames. That threw
  * away most of a normal GIF's detail and duration. The limits are now a
- * *pixel-frame* budget: a small GIF may keep up to 15 seconds at its own
- * resolution, while a 1280-wide one gets roughly four seconds — the same amount
+ * *pixel-frame* budget: a small GIF may keep up to 15 seconds (or ~10.5 s at
+ * 30 fps), while a 1280-wide one gets roughly four seconds — the same amount
  * of decoding and encoding either way. Source timing is preserved (clamped to
- * 30 fps), the resolution follows the upload (never upscaled, capped at 1280 px
- * on the long edge), and anything past the budget is trimmed rather than
- * rejected.
+ * 30 fps), the resolution follows the upload between a 800 px floor and a
+ * 1280 px ceiling, and anything past the budget is trimmed rather than
+ * rejected. The floor exists because a 200 px wallpaper would otherwise
+ * produce a 200 px card whose text and coin mark are unreadable.
  *
  * Everything is capped and every failure returns `null`, so a broken or huge
  * GIF falls back to the still image instead of breaking `/profile`.
@@ -25,6 +26,13 @@ import { GifReader } from 'omggif';
 
 /** Longest edge of a stored animation or a rendered card. */
 export const ANIMATED_MAX_WIDTH = 1280;
+
+/**
+ * Shortest edge a card is rendered at. Anything smaller than this is scaled up
+ * so the chrome, values and coin mark stay readable; it is still a single
+ * encode, because the card would have been drawn at this size anyway.
+ */
+export const ANIMATED_MIN_WIDTH = 800;
 
 /** Hard ceilings. They only bind on sources that are already small. */
 export const ANIMATED_MAX_FRAMES = 450;
@@ -38,9 +46,9 @@ export const ANIMATED_MAX_BYTES = 9.5 * 1024 * 1024;
 
 /**
  * Decoded/encoded pixels per animation, in megapixel-frames. At 1280x822 that
- * is ~123 frames (4 s at 30 fps); at 800x514 it is ~316 (10.5 s); at 640x411
- * the 450-frame ceiling binds first. 130 MP-frames is conservative enough for
- * the AMD micro shape.
+ * is ~123 frames (4 s at 30 fps); at the 800x514 floor it is ~316 (10.5 s), so
+ * the 15 s duration ceiling binds first below ~21 fps. 130 MP-frames is
+ * conservative enough for the AMD micro shape.
  */
 export const ANIMATED_PIXEL_BUDGET = 130_000_000;
 
@@ -132,9 +140,15 @@ export function readGifInfo(bytes) {
 
 /**
  * The animation size derived from the upload: a card-proportioned rectangle cut
- * out of the source (cover-crop), never larger than the source, with a 1280 px
- * long-edge ceiling. A 480x308 upload stays 480x308; a 2400x1600 one becomes
- * 1280x822.
+ * out of the source (cover-crop), scaled so its long edge lands between
+ * `ANIMATED_MIN_WIDTH` and `maxWidth`. A 1600x1000 upload becomes 1280x822, a
+ * 1000x700 one stays 1000x642, and a 200x100 one is scaled up to 800x514 so the
+ * card stays readable.
+ *
+ * Upscaling a tiny source cannot add detail, but the card chrome, the values
+ * and the coin mark are drawn at the output size, so they stay sharp; only the
+ * wallpaper itself is soft, which is a much better trade than a postage-stamp
+ * profile.
  */
 export function animatedRenderSize(sourceWidth, sourceHeight, { maxWidth = ANIMATED_MAX_WIDTH } = {}) {
   if (!(sourceWidth > 0 && sourceHeight > 0)) return null;
@@ -153,7 +167,8 @@ export function animatedRenderSize(sourceWidth, sourceHeight, { maxWidth = ANIMA
     height = width / CARD_ASPECT;
   }
 
-  const scale = Math.min(1, maxWidth / Math.max(width, height));
+  const longEdge = Math.max(width, height);
+  const scale = Math.min(maxWidth / longEdge, Math.max(ANIMATED_MIN_WIDTH / longEdge, 1));
 
   return {
     width: Math.max(2, Math.round(width * scale)),
@@ -336,7 +351,8 @@ async function encodeAnimated(bytes, { width, height, maxFrames, maxDurationMs }
 }
 
 /**
- * Re-encodes an uploaded GIF as an animated wallpaper at its own resolution.
+ * Re-encodes an uploaded GIF as an animated wallpaper at its derived
+ * resolution: card proportions, between 800 and 1280 px wide.
  *
  * Frame count is chosen from the pixel-frame budget at the largest size, so a
  * step-down only shrinks pixels, never shortens the loop. Source delays are

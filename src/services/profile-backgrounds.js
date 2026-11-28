@@ -882,8 +882,8 @@ function looksLikeImage(attachment, type) {
  * JPEG. Re-encoding is deliberate: it strips metadata, bounds the file size and
  * guarantees the renderer always receives the exact dimensions it expects.
  *
- * A GIF is also decoded and re-encoded as an animated wallpaper at its own
- * resolution (never upscaled, capped at 1280 px), so the card can loop it. That
+ * A GIF is also decoded and re-encoded as an animated wallpaper at a derived
+ * resolution (800 px floor, 1280 px ceiling), so the card can loop it. That
  * file is a sibling `.gif`; the JPEG stays as the first frame and as the
  * fallback when animation is off or unreadable.
  */

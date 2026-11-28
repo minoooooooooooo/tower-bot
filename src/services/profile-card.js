@@ -11,6 +11,7 @@ import { backgroundArtFile } from './profile-backgrounds.js';
 import {
   ANIMATED_MAX_BYTES,
   ANIMATED_MAX_DURATION_MS,
+  ANIMATED_MIN_WIDTH,
   ANIMATED_QUALITY,
   ANIMATED_STEP_WIDTHS,
   drawCover,
@@ -1142,15 +1143,17 @@ function drawCardContent(ctx, { member, avatar, stats, status, background, coin 
  * Rebuilds the card on top of every frame of an animated wallpaper.
  *
  * The chrome and text never change between frames, so they are drawn once at
- * full size and downscaled to the animation's own resolution. Each decoded
+ * full size and downscaled to the animation's resolution. Each decoded
  * wallpaper frame is then composited underneath that static layer and encoded
  * natively, keeping the source timing and frame count.
  *
- * The animation is stored at the upload's resolution (already trimmed and
- * capped at 1280 px), so the first attempt is normally enough. If the finished
- * card would pass Discord's limit, the width steps down while the duration and
- * fps stay untouched. Returns null when the animation cannot be read or even
- * the smallest step is too large, so the caller falls back to the still card.
+ * The animation is stored between 800 and 1280 px wide, so the first attempt is
+ * normally enough. Older uploads can be smaller than the floor; those are
+ * scaled up to 800 px so the card does not turn into a postage stamp. If the
+ * finished card would pass Discord's limit, the width steps down while the
+ * duration and fps stay untouched. Returns null when the animation cannot be
+ * read or even the smallest step is too large, so the caller falls back to the
+ * still card.
  */
 async function renderAnimatedCard({ gifPath, avatar, member, stats, status, background, coin }) {
   let bytes;
@@ -1178,7 +1181,8 @@ async function renderAnimatedCard({ gifPath, avatar, member, stats, status, back
     coinFilter: ANIMATED_COIN_FILTER,
   });
 
-  const widths = [info.width, ...ANIMATED_STEP_WIDTHS.filter((width) => width < info.width)];
+  const baseWidth = Math.max(info.width, ANIMATED_MIN_WIDTH);
+  const widths = [baseWidth, ...ANIMATED_STEP_WIDTHS.filter((width) => width < baseWidth)];
 
   try {
     for (const width of widths) {
