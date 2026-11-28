@@ -1011,6 +1011,7 @@ export async function saveCustomWallpaper(
     animationHeight: animation?.height ?? 0,
     animationDuration: animation?.duration ?? 0,
     sourceDuration: animation?.sourceDuration ?? 0,
+    frameStep: animation?.frameStep ?? 1,
     trimmed: Boolean(animation?.trimmed),
   };
 }
