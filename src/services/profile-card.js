@@ -1142,18 +1142,15 @@ function drawCardContent(ctx, { member, avatar, stats, status, background, coin 
  * Rebuilds the card on top of every frame of an animated wallpaper.
  *
  * The chrome and text never change between frames, so they are drawn once at
- * full size and downscaled to the animation's resolution. Each decoded
+ * full size and downscaled to the animation's own resolution. Each decoded
  * wallpaper frame is then composited underneath that static layer and encoded
  * natively, keeping the source timing and frame count.
  *
- * The uploaded animation is stored at its final size (800 px floor, 1280 px
- * ceiling, or smaller only when the byte cap demanded it), so the render starts
- * at that stored width and never re-upscales it: the card would exceed the cap
- * again, and the extra encode would delay every profile view. If the card's
- * chrome pushes the finished file past Discord's limit, the width steps down
- * while the duration and fps stay untouched. Returns null when the animation
- * cannot be read or even the smallest step is too large, so the caller falls
- * back to the still card.
+ * The animation is stored at the upload's resolution (already trimmed and
+ * capped at 1280 px), so the first attempt is normally enough. If the finished
+ * card would pass Discord's limit, the width steps down while the duration and
+ * fps stay untouched. Returns null when the animation cannot be read or even
+ * the smallest step is too large, so the caller falls back to the still card.
  */
 async function renderAnimatedCard({ gifPath, avatar, member, stats, status, background, coin }) {
   let bytes;

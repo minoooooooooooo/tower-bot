@@ -12,14 +12,12 @@ import { GifReader } from 'omggif';
  *
  * The old pipeline forced every upload to 800x514 and 16 frames. That threw
  * away most of a normal GIF's detail and duration. The limits are now a
- * *pixel-frame* budget: a small GIF may keep up to 15 seconds (or ~10.5 s at
- * 30 fps), while a 1280-wide one gets roughly four seconds — the same amount
+ * *pixel-frame* budget: a small GIF may keep up to 15 seconds at its own
+ * resolution, while a 1280-wide one gets roughly four seconds — the same amount
  * of decoding and encoding either way. Source timing is preserved (clamped to
- * 30 fps), the resolution follows the upload: 800 px floor, 1280 px ceiling,
- * and a byte-cap ladder that may end below the floor rather than dropping the
- * animation. Anything past the budget is trimmed rather than rejected. The
- * floor exists because a 200 px wallpaper would otherwise produce a 200 px card
- * whose text and coin mark are unreadable.
+ * 30 fps), the resolution follows the upload (never upscaled, capped at 1280 px
+ * on the long edge), and anything past the budget is trimmed rather than
+ * rejected.
  *
  * Everything is capped and every failure returns `null`, so a broken or huge
  * GIF falls back to the still image instead of breaking `/profile`.
@@ -27,17 +25,6 @@ import { GifReader } from 'omggif';
 
 /** Longest edge of a stored animation or a rendered card. */
 export const ANIMATED_MAX_WIDTH = 1280;
-
-/**
- * Shortest edge a freshly uploaded animation is stored at. Anything smaller is
- * scaled up so the chrome, values and coin mark stay readable; it is still a
- * single encode, because the card would have been drawn at this size anyway.
- *
- * It is the first target, not a hard promise: a high-bitrate long GIF can be too
- * large at 800 px, and then the byte-cap ladder below stores a smaller one so
- * the profile still animates instead of freezing on its first frame.
- */
-export const ANIMATED_MIN_WIDTH = 800;
 
 /** Hard ceilings. They only bind on sources that are already small. */
 export const ANIMATED_MAX_FRAMES = 450;
@@ -51,26 +38,14 @@ export const ANIMATED_MAX_BYTES = 9.5 * 1024 * 1024;
 
 /**
  * Decoded/encoded pixels per animation, in megapixel-frames. At 1280x822 that
- * is ~123 frames (4 s at 30 fps); at the 800x514 floor it is ~316 (10.5 s), so
- * the 15 s duration ceiling binds first below ~21 fps. 130 MP-frames is
- * conservative enough for the AMD micro shape.
+ * is ~123 frames (4 s at 30 fps); at 800x514 it is ~316 (10.5 s); at 640x411
+ * the 450-frame ceiling binds first. 130 MP-frames is conservative enough for
+ * the AMD micro shape.
  */
 export const ANIMATED_PIXEL_BUDGET = 130_000_000;
 
-/**
- * Widths tried in order when the encoded animation is too large. The first four
- * downscale the source; 640 and 512 are the last resort for a long, small,
- * high-bitrate GIF that cannot fit at the 800 px floor. A smaller card beats a
- * still one, and the loop length is never shortened to make room.
- */
-export const ANIMATED_STEP_WIDTHS = [1280, 1100, 960, 800, 640, 512];
-
-/**
- * Widths tried when even 512 px at full frame rate is too large. The loop keeps
- * its length and the frames are thinned instead (see `frameStep`); 640 is tried
- * before 512 at each rate so the card stays as wide as the bytes allow.
- */
-export const ANIMATED_FALLBACK_WIDTHS = [640, 512];
+/** Widths tried in order when the encoded animation is too large. */
+export const ANIMATED_STEP_WIDTHS = [1280, 1100, 960, 800];
 
 // Card proportions, matching CARD_WIDTH/CARD_HEIGHT in profile-backgrounds.js.
 // Kept local because that module imports this one.
@@ -157,15 +132,9 @@ export function readGifInfo(bytes) {
 
 /**
  * The animation size derived from the upload: a card-proportioned rectangle cut
- * out of the source (cover-crop), scaled so its long edge lands between
- * `ANIMATED_MIN_WIDTH` and `maxWidth`. A 1600x1000 upload becomes 1280x822, a
- * 1000x700 one stays 1000x642, and a 200x100 one is scaled up to 800x514 so the
- * card stays readable.
- *
- * Upscaling a tiny source cannot add detail, but the card chrome, the values
- * and the coin mark are drawn at the output size, so they stay sharp; only the
- * wallpaper itself is soft, which is a much better trade than a postage-stamp
- * profile.
+ * out of the source (cover-crop), never larger than the source, with a 1280 px
+ * long-edge ceiling. A 480x308 upload stays 480x308; a 2400x1600 one becomes
+ * 1280x822.
  */
 export function animatedRenderSize(sourceWidth, sourceHeight, { maxWidth = ANIMATED_MAX_WIDTH } = {}) {
   if (!(sourceWidth > 0 && sourceHeight > 0)) return null;
@@ -184,8 +153,7 @@ export function animatedRenderSize(sourceWidth, sourceHeight, { maxWidth = ANIMA
     height = width / CARD_ASPECT;
   }
 
-  const longEdge = Math.max(width, height);
-  const scale = Math.min(maxWidth / longEdge, Math.max(ANIMATED_MIN_WIDTH / longEdge, 1));
+  const scale = Math.min(1, maxWidth / Math.max(width, height));
 
   return {
     width: Math.max(2, Math.round(width * scale)),
@@ -226,12 +194,6 @@ function clearFrame(pixels, width, info) {
  * `maxFrames` or when the next frame would push the total past
  * `maxDurationMs`, so a long upload is trimmed without decoding its tail.
  *
- * `frameStep` drops frames from the *output* only: every source frame is still
- * decoded (compositing needs it), but only one in `frameStep` is visited, and
- * its delay covers the frames it replaces. That halves the encoded bytes while
- * keeping the loop length — the last resort for a long GIF that cannot fit the
- * byte cap at any width.
- *
  * The loop yields to the event loop between frames. GIF decoding and encoding
  * are CPU-bound, and a profile render must never starve Discord's gateway
  * heartbeat when two members open animated cards at the same time.
@@ -246,7 +208,6 @@ export async function eachGifFrame(
     maxFrames = ANIMATED_MAX_FRAMES,
     maxDurationMs = ANIMATED_MAX_DURATION_MS,
     maxSourceFrames = maxFrames,
-    frameStep = 1,
     yieldEvery = 1,
   } = {},
 ) {
@@ -286,23 +247,18 @@ export async function eachGifFrame(
   const ctx = canvas.getContext('2d');
   const imageData = ctx.createImageData(width, height);
   const pixels = new Uint8Array(width * height * 4);
-  const step = Math.max(1, Math.floor(Number(frameStep) || 1));
-  const lastSource = Math.min(count, maxSourceFrames) - 1;
 
   let previous = null;
   let saved = null;
-  let decoded = 0;
-  let decodedDuration = 0;
-  let visited = 0;
-  let visitedDuration = 0;
-  let pending = 0;
+  let kept = 0;
+  let keptDuration = 0;
 
   for (let i = 0; i < count && i < maxSourceFrames; i += 1) {
     const info = infos[i];
     const delay = delayOf(info);
 
     // Decide the cut before decoding: the trimmed tail costs nothing.
-    if (decoded > 0 && (decoded >= maxFrames || decodedDuration + delay > maxDurationMs)) break;
+    if (kept > 0 && (kept >= maxFrames || keptDuration + delay > maxDurationMs)) break;
 
     // Give the event loop a turn before the next decode/encode burst.
     if (yieldEvery > 0 && i > 0 && i % yieldEvery === 0) await yieldToEventLoop();
@@ -323,34 +279,19 @@ export async function eachGifFrame(
     }
 
     previous = info;
-    decoded += 1;
-    decodedDuration += delay;
-    pending += delay;
-
-    // Fold a skipped run into the next visited frame, and always keep the last
-    // frame that will be walked so its delay is not lost.
-    const next = infos[i + 1];
-    const willStop =
-      !next || i >= lastSource || decoded >= maxFrames || decodedDuration + delayOf(next) > maxDurationMs;
-    const onStep = (decoded - 1) % step === 0;
-
-    if (!onStep && !willStop) continue;
+    kept += 1;
+    keptDuration += delay;
 
     imageData.data.set(pixels);
     ctx.putImageData(imageData, 0, 0);
 
-    visited += 1;
-    visitedDuration += pending;
-
-    const result = visit(canvas, pending, visited);
-    pending = 0;
-
+    const result = visit(canvas, delay, kept);
     const keepGoing = result && typeof result.then === 'function' ? await result : result;
 
     if (keepGoing === false) break;
   }
 
-  return visited > 0 ? { width, height, frames: visited, duration: visitedDuration } : null;
+  return kept > 0 ? { width, height, frames: kept, duration: keptDuration } : null;
 }
 
 /** Cover-crops `source` into `ctx` without distorting it. */
@@ -362,7 +303,7 @@ export function drawCover(ctx, source, width, height) {
   ctx.drawImage(source, (width - drawWidth) / 2, (height - drawHeight) / 2, drawWidth, drawHeight);
 }
 
-async function encodeAnimated(bytes, { width, height, maxFrames, maxDurationMs, frameStep = 1 }) {
+async function encodeAnimated(bytes, { width, height, maxFrames, maxDurationMs }) {
   const canvas = createCanvas(width, height);
   const ctx = canvas.getContext('2d');
   let encoder = null;
@@ -386,7 +327,7 @@ async function encodeAnimated(bytes, { width, height, maxFrames, maxDurationMs, 
         delay,
       });
     },
-    { maxFrames, maxDurationMs, maxSourceFrames: maxFrames, frameStep },
+    { maxFrames, maxDurationMs, maxSourceFrames: maxFrames },
   );
 
   if (!result || result.frames < 2 || !encoder) return null;
@@ -395,20 +336,14 @@ async function encodeAnimated(bytes, { width, height, maxFrames, maxDurationMs, 
 }
 
 /**
- * Re-encodes an uploaded GIF as an animated wallpaper at its derived
- * resolution: card proportions, starting at 800 px and capped at 1280 px wide.
+ * Re-encodes an uploaded GIF as an animated wallpaper at its own resolution.
  *
  * Frame count is chosen from the pixel-frame budget at the largest size, so a
  * step-down only shrinks pixels, never shortens the loop. Source delays are
  * kept (clamped to 30 fps), and a long GIF is trimmed at the 15 s / 450-frame
  * ceiling. If the encoded file still exceeds the byte cap, the width steps down
- * through `ANIMATED_STEP_WIDTHS` — including 640 and 512.
- *
- * If even the smallest width is too large, the frame rate is halved (then
- * quartered) instead: skipped frames are folded into their successor's delay,
- * so the loop still lasts the same and stays readable, just choppier. A choppy
- * animation beats a frozen first frame. Returns `null` only when every attempt
- * is too large.
+ * through `ANIMATED_STEP_WIDTHS`; only when even 800 px is too large does this
+ * return `null` and leave the still first frame.
  */
 export async function normaliseAnimatedGif(bytes, { maxBytes = ANIMATED_MAX_BYTES } = {}) {
   const info = readGifInfo(bytes);
@@ -421,18 +356,6 @@ export async function normaliseAnimatedGif(bytes, { maxBytes = ANIMATED_MAX_BYTE
 
   const maxFrames = animatedFrameBudget(base.width, base.height);
   const widths = [base.width, ...ANIMATED_STEP_WIDTHS.filter((width) => width < base.width)];
-  const finish = (width, height, out, frameStep = 1) => ({
-    buffer: out.buffer,
-    width,
-    height,
-    sourceWidth: info.width,
-    sourceHeight: info.height,
-    sourceDuration: info.duration,
-    frames: out.frames,
-    duration: out.duration,
-    frameStep,
-    trimmed: out.duration < info.duration,
-  });
 
   for (const width of widths) {
     const height = Math.max(2, Math.round((width * base.height) / base.width));
@@ -445,26 +368,18 @@ export async function normaliseAnimatedGif(bytes, { maxBytes = ANIMATED_MAX_BYTE
 
     if (!out) return null;
 
-    if (out.buffer.length <= maxBytes) return finish(width, height, out);
-  }
-
-  // Width alone cannot make room: keep the loop length and drop frames instead.
-  // The wider fallback is tried first at each frame rate, so the card stays as
-  // large as the byte cap allows.
-  for (const frameStep of [2, 4]) {
-    for (const width of ANIMATED_FALLBACK_WIDTHS) {
-      const height = Math.max(2, Math.round((width * base.height) / base.width));
-      const out = await encodeAnimated(bytes, {
+    if (out.buffer.length <= maxBytes) {
+      return {
+        buffer: out.buffer,
         width,
         height,
-        maxFrames,
-        maxDurationMs: ANIMATED_MAX_DURATION_MS,
-        frameStep,
-      });
-
-      if (!out) return null;
-
-      if (out.buffer.length <= maxBytes) return finish(width, height, out, frameStep);
+        sourceWidth: info.width,
+        sourceHeight: info.height,
+        sourceDuration: info.duration,
+        frames: out.frames,
+        duration: out.duration,
+        trimmed: out.duration < info.duration,
+      };
     }
   }
 

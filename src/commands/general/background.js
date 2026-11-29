@@ -34,7 +34,6 @@ import {
   setProfileBackground,
 } from '../../services/profile-store.js';
 import { designItemKey, ownedBackgroundIds, storeItem } from '../../services/store.js';
-import { ANIMATED_MIN_WIDTH } from '../../services/wallpaper-gif.js';
 
 const logger = createLogger('background');
 
@@ -456,9 +455,6 @@ async function handleCustom(ctx, client, attachment) {
             `${saved.animationWidth}x${saved.animationHeight}). ` +
             (saved.trimmed
               ? `المدة الأصلية ${clipLength(saved.sourceDuration)} وانقصت عشان تناسب حدود البوت. `
-              : '') +
-            (saved.animationWidth < ANIMATED_MIN_WIDTH || saved.frameStep > 1
-              ? 'صغّرنا المقاس أو الإطارات عشان حجم الملف. '
               : '')
           : saved.wasGif
             ? 'الـ GIF ما انحرك (كبير أو طويل)، فانحفظ أول إطار. '
