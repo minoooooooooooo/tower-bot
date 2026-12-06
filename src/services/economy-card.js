@@ -5,6 +5,7 @@ import { config, rootDir } from '../config.js';
 import { formatNumber } from '../lib/activity-format.js';
 import { zonedDate } from '../lib/dates.js';
 import { COLORS as EMBED_COLORS, embed } from '../lib/embeds.js';
+import { snapshotFields } from './economy.js';
 
 /**
  * The monthly economy card: one PNG per report, never per member.
@@ -257,26 +258,18 @@ export function renderEconomyCard(snapshot, { label = '', timeZone = null } = {}
 export const ECONOMY_CARD_NAME = 'economy.png';
 
 /**
- * The message that carries the card. The embed repeats the three numbers a
- * reader checks first, so the report is still useful while the image loads (or
- * if a client refuses to render it).
+ * The message that carries the card. The embed repeats the same numbers with
+ * the same one-line-per-metric layout, so the report is still readable while
+ * the image loads (or if a client refuses to render it).
  */
 export function economyReportPayload(snapshot, { label = '', timeZone = null } = {}) {
   const buffer = renderEconomyCard(snapshot, { label, timeZone });
-  const notes = snapshot.notes?.length
-    ? snapshot.notes.map((note) => `• ${note}`).join('\n')
-    : 'كل المؤشرات داخل النطاق المستهدف.';
 
   return {
     embeds: [
       embed({
         title: label ? `نشرة ${label}` : 'نشرة البرج الاقتصادية',
-        description: notes,
-        fields: [
-          { name: 'المتداول', value: `**${formatNumber(snapshot.circulating)}**`, inline: true },
-          { name: 'المطبوع', value: `**${formatNumber(snapshot.minted)}**`, inline: true },
-          { name: 'المحروق', value: `**${formatNumber(snapshot.burned)}**`, inline: true },
-        ],
+        fields: snapshotFields(snapshot),
         color: EMBED_COLORS.primary,
         image: `attachment://${ECONOMY_CARD_NAME}`,
         footer: '11/10 · التقرير الاقتصادي الشهري',

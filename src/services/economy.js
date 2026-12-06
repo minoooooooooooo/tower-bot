@@ -19,7 +19,7 @@ export const DEFAULT_PERIOD = '30d';
 export const PERIODS = ['30d', 'month'];
 
 export const PERIOD_LABELS = {
-  '30d': 'آخر ٣٠ يومًا',
+  '30d': 'آخر 30 يومًا',
   month: 'الشهر الماضي',
 };
 
@@ -205,6 +205,64 @@ function periodNotes({ minted, burned, burnRatio, refunded, grossBurned, top10Sh
   }
 
   return notes;
+}
+
+/**
+ * The same numbers for every surface, one metric per line with the label
+ * first. Discord lays inline fields out left-to-right even in Arabic, so a
+ * three-column grid of label/number pairs scrambles the reading order; stacked
+ * lines never do.
+ */
+export function snapshotFields(snapshot, { notes = true } = {}) {
+  const line = (label, value) => `${label} **${value}**`;
+  const percent = (value) =>
+    value === null || value === undefined || !Number.isFinite(Number(value))
+      ? '—'
+      : `${Math.round(Number(value) * 100)}%`;
+  const decimal = (value) =>
+    (Number(value) || 0).toLocaleString('en-US', {
+      minimumFractionDigits: 1,
+      maximumFractionDigits: 1,
+    });
+  const count = (value) => (Number(value) || 0).toLocaleString('en-US');
+
+  const fields = [
+    {
+      name: '🪙 العرض',
+      value: [
+        line('المتداول', count(snapshot.circulating)),
+        line('أعضاء عندهم رصيد', count(snapshot.holders)),
+        line('الوسيط', count(snapshot.median)),
+      ].join('\n'),
+    },
+    {
+      name: '🔁 الحركة',
+      value: [
+        line('المطبوع', count(snapshot.minted)),
+        line('المحروق', count(snapshot.burned)),
+        line('نسبة الحرق', percent(snapshot.burnRatio)),
+        line('التحويلات', count(snapshot.transferVolume)),
+        line('حركات التحويل', count(snapshot.transferCount)),
+      ].join('\n'),
+    },
+    {
+      name: '📊 الدخل',
+      value: [
+        line('دخل الأسبوع الوسيط', decimal(snapshot.medianWeekly)),
+        line('مشترون', count(snapshot.buyers)),
+        line('أغنى 10%', percent(snapshot.top10Share)),
+      ].join('\n'),
+    },
+  ];
+
+  if (notes && snapshot.notes?.length) {
+    fields.push({
+      name: '📝 قراءة',
+      value: snapshot.notes.slice(0, 3).map((note) => `• ${note}`).join('\n'),
+    });
+  }
+
+  return fields;
 }
 
 /**

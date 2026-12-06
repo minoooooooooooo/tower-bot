@@ -17,6 +17,7 @@ import {
   markReportPosted,
   resolvePeriod,
   setEconomyChannel,
+  snapshotFields,
 } from '../../services/economy.js';
 import { economyReportPayload } from '../../services/economy-card.js';
 import { done, fail } from './_shared.js';
@@ -75,19 +76,6 @@ function parsePrefix(args) {
   return { mode, period, rest };
 }
 
-function percent(value) {
-  if (value === null || value === undefined || !Number.isFinite(Number(value))) return '—';
-
-  return `${Math.round(Number(value) * 100)}%`;
-}
-
-function decimal(value) {
-  return (Number(value) || 0).toLocaleString('en-US', {
-    minimumFractionDigits: 1,
-    maximumFractionDigits: 1,
-  });
-}
-
 function usage(ctx) {
   if (ctx.isSlash) {
     return 'استخدم `/economy`، أو `/economy post`، أو `/economy log channel:#سجل`، أو `/economy report channel:#تقارير`.';
@@ -140,38 +128,11 @@ async function requireSendable(ctx, channel, { attach = false } = {}) {
 }
 
 function snapshotEmbed(snapshot, label) {
-  const notes = snapshot.notes?.length
-    ? snapshot.notes.map((entry) => `• ${entry}`).join('\n')
-    : 'كل المؤشرات داخل النطاق المستهدف.';
-
   return embed({
     title: `اقتصاد العملات · ${label}`,
-    description: notes,
     color: COLORS.primary,
-    fields: [
-      {
-        name: 'المتداول',
-        value: `**${formatNumber(snapshot.circulating)}**\n${formatNumber(snapshot.holders)} عضو`,
-        inline: true,
-      },
-      { name: 'المطبوع', value: `**${formatNumber(snapshot.minted)}**`, inline: true },
-      { name: 'المحروق', value: `**${formatNumber(snapshot.burned)}**`, inline: true },
-      { name: 'نسبة الحرق', value: `**${percent(snapshot.burnRatio)}**`, inline: true },
-      { name: 'أغنى 10%', value: `**${percent(snapshot.top10Share)}**`, inline: true },
-      { name: 'الوسيط', value: `**${formatNumber(snapshot.median)}**`, inline: true },
-      {
-        name: 'دخل الأسبوع الوسيط',
-        value: `**${decimal(snapshot.medianWeekly)}**`,
-        inline: true,
-      },
-      { name: 'مشترون', value: `**${formatNumber(snapshot.buyers)}**`, inline: true },
-      {
-        name: 'تحويلات',
-        value: `**${formatNumber(snapshot.transferVolume)}** · ${formatNumber(snapshot.transferCount)} حركة`,
-        inline: true,
-      },
-    ],
-    footer: `${snapshot.days} يومًا · ${formatNumber(snapshot.transactions)} حركة في السجل`,
+    fields: snapshotFields(snapshot),
+    footer: `${formatNumber(snapshot.days)} يومًا · ${formatNumber(snapshot.transactions)} حركة مسجّلة`,
   });
 }
 
