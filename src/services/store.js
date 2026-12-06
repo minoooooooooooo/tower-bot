@@ -3,6 +3,7 @@ import { getDb } from '../lib/db.js';
 import { createLogger } from '../lib/logger.js';
 import { parseColor } from '../commands/general/color.js';
 import { recordCoinTransaction } from './coin-ledger.js';
+import { logPurchase } from './economy-log.js';
 import {
   MAX_EMOJI_BYTES,
   EMOJI_NAME_PATTERN,
@@ -638,6 +639,17 @@ export async function buyStoreItem({
   }
 
   logger.info(`Store: ${userId} bought ${item.key} x${qty} for ${totalPrice} coins in ${id}`);
+
+  // Public record of the burn. Best-effort: the purchase is already committed.
+  void logPurchase({
+    guildId: id,
+    userId,
+    itemName: item.name,
+    itemKey: item.key,
+    price: totalPrice,
+    quantity: qty,
+    balance,
+  });
 
   return {
     ok: true,

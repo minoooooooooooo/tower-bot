@@ -1,17 +1,18 @@
 # Handoff — Discord bot
 
-Last updated: 2026-11-18. Read this before continuing work. It exists so a fresh
+Last updated: 2026-12-06. Read this before continuing work. It exists so a fresh
 OpenCode session can resume without the original conversation.
 
 ## Status
 
-The bot is **built and running locally** from `start.bat`. Forty-six commands are
+The bot is **built and running locally** from `start.bat`. Forty-seven commands are
 implemented: `/ping`, `/help`, `/botinfo`, `/color`, `/colors`, `/birthday`, `/welcome`,
 `/clear`, `/top`, `/rank`, `/topchannels`, `/compare`, `/serverstats`, `/topemojis`, `/summary`, `/watch`,
 `/glossary`, `/autoreport`, `/alias`, the profile lookup and moderation packages, the
 generated profile cards (`/profile`, `/profile-edit`, `/background`), `/rank`, the emoji package
-(`/topemojis`, `/emojibackfill`), the ticket package (`/ticket`) and the exile package
-(`/exile-setup`, `/exile-role`, `/exile`, `/exile-release`, `/exile-list`, `/exile-log`).
+(`/topemojis`, `/emojibackfill`), the ticket package (`/ticket`), the exile package
+(`/exile-setup`, `/exile-role`, `/exile`, `/exile-release`, `/exile-list`, `/exile-log`) and the
+economy package (`/economy`).
 
 **Source is on GitHub:** <https://github.com/minoooooooooooo/tower-bot>
 (public, branch `main`). Pushed 2026-10-31 with Git 2.56.0 + `gh` browser auth; no
@@ -34,9 +35,9 @@ undeletable. The server was deleted and recreated; the new node logged in on the
 first attempt. Current state (boot 10:29 UTC): Node **26.12.1**, `Logged in as
 11/10#8627`, `SQLite ready at /home/container/data/bot.db`, scheduler running,
 slash commands registered instantly in "𝗧𝗵𝗲 𝗧𝗼𝘄𝗲𝗿 v2". The process now loads
-**54 commands / 8 events** (birthday, welcome, clear, lock/unlock, colors, color, activity,
+**55 commands / 8 events** (birthday, welcome, clear, lock/unlock, colors, color, activity,
 emoji stats, profile lookups and cards, backgrounds, nicknames, roles, moderation, summary, watch,
-glossary, autoreport, alias, tickets, and the six exile commands). The profile cards add `@napi-rs/canvas`, so the panel
+glossary, autoreport, alias, tickets, the six exile commands, and `/economy`). The profile cards add `@napi-rs/canvas`, so the panel
 must run an install on the next restart before `/profile` can import.
 
 The profile card's status panel also reads **live presence**, so the bot now
@@ -970,6 +971,20 @@ Behavior that must be preserved:
 - Max 10 schedules per server; mutations need **Manage Server**, `list` is open to everyone.
 - `zonedClock` in `lib/dates.js` supplies the wall clock; `dailyInstant` converts a local midnight via `zonedMidnightUnix` so the report fires at the right minute in `Asia/Riyadh`, DST zones included.
 
+`/economy` (prefix `:-economy`, alias `econ`) subcommands: `show`, `post`, `log`, `report`.
+
+- **Phase 0 of the economy study is measurement, so nothing new is stored.** `economySnapshot` in `services/economy.js` computes every number from the two tables that already exist: `coin_transactions` (the ledger `/coin-log` reads) and `profiles.coins` (balances). There is no `economy_meta` table, no second ledger and no cached totals to drift.
+- **Minted is every coin created, burned is every coin destroyed.** Minted = `earn` + `backfill` + `admin_add` + positive `adjust`; burned = `purchase` + `admin_remove` + negative `adjust` − `refund`, because a refund un-burns a purchase. Transfers (`transfer_in`/`transfer_out`) never count on either side: they move coins, they do not print or destroy them, and counting them would double every movement.
+- **`show` takes `30d` (rolling) or `month` (the calendar month that just ended).** The window is half-open `[since, until)`, built from `zonedMidnightUnix` in the guild's own time zone, so a report for November covers local November and not UTC November. `previousMonth` is unit-tested across a year boundary and against a zone behind UTC.
+- **The numbers are the study's five signals:** circulating supply and holders, minted vs burned with a burn ratio, the top-10% share of the supply, the median balance, and the median member's weekly income from level rewards (`earn` rows divided by the weeks in the window). `periodNotes` turns the thresholds into one-line Arabic findings instead of leaving the admin to read a table.
+- **The monthly report card is one PNG per month** (`services/economy-card.js`, 1000×640, `@napi-rs/canvas`), posted with an embed that repeats circulating/minted/burned and the same notes, so the message is readable before the image loads. Arabic is shaped by Skia and drawn right-aligned with an RLM anchor; labels and numbers are drawn as separate strings so bidi never reorders a number.
+- **The report is idempotent per calendar month.** `economy_settings.last_report_month` holds the local `YYYY-MM` already published; `startEconomyScheduler` (30-minute tick, one immediate tick) skips guilds whose month matches. A failed send is retried on the next tick, but a deleted channel is marked anyway so a dead channel cannot retry forever. `/economy post month` marks the month too, so a manual publication is not repeated half an hour later.
+- **The public log covers transfers and purchases only.** Level rewards would be dozens of messages a day and the one-time backfill is history, so those stay in `/coin-log`. `services/economy-log.js` is wired from `transferCoins` and `buyStoreItem` as best-effort `void` calls: the coins already moved or the purchase is already committed, so a missing channel or permission is logged once an hour and never turns a success into an error.
+- **One settings row per guild, not new columns on `guild_settings`.** `economy_settings` (`log_channel_id`, `report_channel_id`, `last_report_month`, `updated_at`) is created by the schema and needs no `ALTER TABLE`, which keeps the two channels and the publish marker in one place. An unset channel means the feature is off, not broken.
+- `/economy` needs **Manage Server**, both to read the numbers and to set channels. Choosing a channel checks View Channel, Send Messages and Embed Links (plus Attach Files for the report) before saving, so a wrong channel is refused at the command instead of failing at midnight on the first of the month.
+- **The transfer law is enforced in `transferCoins`, not in the command.** Four settings live on `coin_settings`: sender cap per rolling 7 days (default 100), receiver cap (300), minimum Discord account age (30 days) and a large-transfer alert threshold (200). `0` disables any of them. The sums come from `coin_transactions`, so the caps need no new table and survive a restart; the age check takes the account dates from the command and skips a missing one rather than guessing from a cold cache. A transfer at or above the alert threshold posts a red alert to the economy log channel (silent if no channel is configured).
+- **`/coins-config` is the transfer-law surface:** `on`/`off`/`status`, plus `cap|receive|age|alert <value>` (0 = open). The status reply always prints all four numbers, so nobody has to remember the defaults.
+
 ## Key decisions
 
 - **Node 26.13 LTS portable** in `.tools/node` (no admin install, no system changes).
@@ -1031,6 +1046,11 @@ Behavior that must be preserved:
 - **A channel locked by hand is reported as locked, not snapshotted.** If the bot has no row and every lock permission is already denied, `/lock` answers **Already locked** without writing anything, so a later `/unlock` opens it instead of restoring the manual lock. A missing row on unlock clears the lock bits and says the earlier state was unknown.
 - **Categories are refused.** Denying `SendMessages` on a category silently changes every child channel at once and mixes voice and text rules; the reply points at the children instead. Threads are refused for a mechanical reason: `ThreadChannel` in discord.js has no overwrite manager, and a thread follows its parent, so `/lock` in a thread tells the moderator to lock the parent.
 - **Replies are plain Arabic text, not embeds.** The operator wants short answers and a fully Arabic bot. A translation dictionary was rejected: the server has one language, so a second lookup table would add a file to edit for every command and a way for keys to drift. Instead `src/lib/replies.js` renders `✅ **عنوان**` plus one optional line, and the Arabic lives next to the logic it explains. The icon replaces the embed colour, so tone survives. Commands that are really tables (`/help`, `/store`, `/coin-log`, `/exile-list`, `/perm list`, `/store-config list`) keep their embeds until a text layout is approved. Command names, aliases and `usage` stay English, because the prefix parser and slash names are Latin; descriptions and options are Arabic. `RLM` (`\u200F`) is exported for lines that mix Arabic with a mention, id or number, and every mixed line was checked for reordering — the failure mode is visual, so it needs eyes, not tests.
+- **The coin economy stays in this bot.** The study (an Arabic PDF the operator supplied, "دراسة تطوير اقتصاد عملة البرج") assumed the coin would be handed to the Vex economy in **E Bot**; the operator changed course after seeing that this bot already owns the balance (`profiles.coins`), the ledger (`coin_transactions`), the store and the level pipeline. Splitting the balance across two bots would mean one authoritative copy, one mirror, and a reconciliation job for a benefit nobody asked for. "بوت عماد" in the study means E Bot, and "11/10" means this bot.
+- **Economy work starts with measurement, not mechanics.** Phase 0 is `/economy` + a public log + a monthly card; minting rates, caps, a floor price or a market must wait until minted/burned numbers exist for at least one full month. Building a sink before knowing the source is how a currency gets a second, unrelated balance.
+- **The mint rate is uncapped on purpose, and any future cap must be a cutover.** 5 points → 1 XP, 100 XP → 1 level, 5 coins per level is **1 coin per 100 linked Vex+Nightmare points**, with no ceiling. `profiles.level_coins_paid` is the ratchet that says what has already been paid, so introducing a cap must pay new levels under the new rule from a chosen level onward. Recomputing `level_coins_paid` from scratch would retroactively change every balance and every purchase.
+- **`/coins` still has no transfer law.** There is no weekly cap, no account-age check and (before this change) no public record. The public log now makes transfers **visible**, which is the measurement half; a cap is a product decision that belongs with the Phase 1 numbers, and it must land in `transferCoins` (the single write path) rather than in the command.
+- **Escrow does not exist yet.** An auction or a contract needs a held-balance primitive (a row that removes coins from `profiles.coins` without recording them as burned). Neither is built; `coin_transactions` only knows final movements.
 
 ## Known issues / caveats
 
@@ -1107,6 +1127,10 @@ Behavior that must be preserved:
 - [ ] **Tower Control Center:** push this commit, restart Wispbyte, then add `TCC_URL` and `TCC_AGENT_SECRET` (the site owner's exact values) to the host `.env` and restart again. Confirm the console prints `[tcc] Tower Control Center agent started`.
 - [ ] Confirm the website shows the bot online, then test one read command (member lookup or stats) and one write command (send an embed) before trusting the rest. Only enable TCC if you trust the site owner: it can write files, deploy, restore the database and restart the bot. See `docs/tcc.md`.
 - [ ] If the close button still feels slow after this deploy, read the `[ticket] transcript` timing line in the console; the rename is already skipped when Discord rate-limits it.
+- [ ] **Set up the economy surfaces on the host:** restart so the new build pulls, then `/economy log channel:#coin-log` (or whatever the public log channel is) and `/economy report channel:#economy-reports`. Both channels need **View Channel**, **Send Messages** and **Embed Links**; the report channel also needs **Attach Files** or the monthly card will not upload. Leaving a channel empty simply turns that surface off.
+- [ ] Run `/economy` and `/economy period:month` as an admin and confirm the numbers look sane against `/coin-log` totals; run it as a non-admin and confirm the refusal. Paste a small transfer and a store purchase in the log channel and confirm both appear there (not in `/coin-log`'s channel, which is a separate view of the same ledger).
+- [ ] Test `/economy post period:month` and confirm one card arrives in the report channel; then confirm the scheduler does not post the same month again after a restart (it is recorded in `economy_settings.last_report_month`).
+- [ ] Decide the three open Phase 1 questions after the first month of numbers: who is the economy minister (who may change prices), which privileges the price floor applies to, and whether a price change needs a delay/cool-down before it takes effect. None of them are code yet.
 
 ### Arabic conversion batches
 
@@ -1127,6 +1151,7 @@ Behavior that must be preserved:
 - Load test with a fake token: 51 commands, 8 events, clean login failure.
 - Coin ledger test on a temp DB: an admin credit, a paid design purchase, a role delivery that fails (purchase + refund rows), a member-to-member transfer (two rows with a shared `transferId`), a level reward (11 levels → 50 coins), and an opening balance for a pre-ledger balance. `coinTotals` and the type filter matched the rows, and `/coin-log` rendered the balance, in/out totals and the signed history lines (transfer, purchase, admin/opening). The guild-wide query returns every member’s rows with a distinct-member count; the `global:true` command path is Manage Server only. The formatter test checks bold signed amounts/balances, compact ages, zero out rendered as `0` (not `-0`), and an LRM-pinned LTR line so an Arabic mention name cannot flip the amount to the right.
 - Store integration test on a temp DB (126 checks): catalogue and paid-design items, per-guild price/visibility overrides, funds/limit/disabled refusals, atomic charge + purchase row, XP/behaviour/title delivery, design ownership, role creation and assignment, emoji name/type/size/slot checks, refund after a failed delivery, `reset-user` + rebuy, sales totals, `/store` and `/store-config` slash and prefix paths, and selecting a bought design on `/background`.
+- Economy snapshot test on a temp DB (30 checks): a seeded guild with ten balances and nine ledger rows produced the expected circulating supply (986), holder count (8), top-10% share (50.7% — one holder), median (35), minted (197), burned (25 after the refund), burn ratio, transfer volume/count, purchases, transaction count, earners, weekly median income and buyer count; `medianOf` for even/odd/empty input; `previousMonth` for the month key, Arabic label, UTC boundaries, a year rollover and a zone behind UTC (Nov 30th in Los Angeles is still October); the rolling 30-day window; settings defaults/save/clear and `reportGuilds`; and a rendered card that starts with the PNG signature. The card was inspected visually: Arabic shaped, right-to-left tile order, and the burn bar coloured by the ratio.
 - Activity integration test on a temp DB (41 checks): storefront shape (guild/user/balance/level, `behavior-1` price and stacking, rarity banding, the full background collection with locked/unlocked/selected flags), buying through `buyFromActivity` (3 behaviour points for 300 coins with the balance after, custom role created, emoji uploaded from a `data:` URL, an SVG data URL refused), stock checks before charging, `equipFromActivity` refusing a locked paid design and accepting Classic, and the HTTP layer (consent-free `/api/config`, `/healthz`, HTML/CSS/JS and the vendored SDK served, a background image served as `image/jpeg`, `/api/store` refusing an unauthenticated call with 401, and the `/.proxy` prefix stripped).
 - Activity linked-level regression test on a temp DB with a stubbed E Bot 1 attachment: with 2,500 linked Vex points and no local points, `profileLevel` is 1 without the linked map and 6 with it; `storefront` reports level 6 and unlocks Ember (`tier-05`); `equipFromActivity` equips Ember, switches to Classic and re-equips Ember successfully.
 - Coin mark check: `assets/profile/coin.png` is 512×512 with a transparent background (trimmed to the artwork); the demo storefront loads the wallet icon and all five price pills from `assets/coin.png` at 18/17 px with no console errors; a profile-card render places the logo beside `1,234` and still returns a PNG. The card draws the mark at 76 px; the still PNG uses `saturate(1.35) contrast(1.08)` and the animated overlay uses `saturate(2.2) contrast(1.3) hue-rotate(6deg)`. A regression render over a dark panning wallpaper confirms every GIF frame keeps an intact octagon and white tower instead of white/dark blobs (the earlier 1.35 lift was not enough on dark wallpapers).

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { getDb } from '../lib/db.js';
 import { createLogger } from '../lib/logger.js';
 import { recordCoinTransaction } from './coin-ledger.js';
+import { logTransfer, logTransferAlert } from './economy-log.js';
 
 const logger = createLogger('profile');
 
@@ -243,6 +244,71 @@ export function transferEnabled(guildId) {
   return row ? row.transfer_enabled !== 0 : true;
 }
 
+/**
+ * The transfer law: how much one member may send per rolling week, how much one
+ * member may receive, the minimum Discord account age, and the amount that
+ * triggers a staff alert. `0` disables a limit.
+ *
+ * The caps are per rolling seven days rather than a calendar week so they match
+ * the "last 7 days" windows used everywhere else in the bot.
+ */
+export const TRANSFER_LIMITS = {
+  weeklyCap: 100,
+  receiveCap: 300,
+  minAgeDays: 30,
+  alertThreshold: 200,
+};
+
+const TRANSFER_LIMIT_COLUMNS = {
+  weeklyCap: 'transfer_weekly_cap',
+  receiveCap: 'transfer_receive_cap',
+  minAgeDays: 'transfer_min_age_days',
+  alertThreshold: 'transfer_alert_threshold',
+};
+
+export function transferLimits(guildId) {
+  const row = getDb()
+    .prepare(
+      `SELECT transfer_weekly_cap, transfer_receive_cap,
+              transfer_min_age_days, transfer_alert_threshold
+         FROM coin_settings
+        WHERE guild_id = ?`,
+    )
+    .get(guildId);
+
+  if (!row) return { ...TRANSFER_LIMITS };
+
+  return {
+    weeklyCap: Math.max(0, Number(row.transfer_weekly_cap) || 0),
+    receiveCap: Math.max(0, Number(row.transfer_receive_cap) || 0),
+    minAgeDays: Math.max(0, Number(row.transfer_min_age_days) || 0),
+    alertThreshold: Math.max(0, Number(row.transfer_alert_threshold) || 0),
+  };
+}
+
+/** Sets one limit. `value` is clamped to a whole number of coins or days. */
+export function setTransferLimit(guildId, field, value) {
+  const column = TRANSFER_LIMIT_COLUMNS[field];
+
+  if (!column) throw new Error(`Unknown transfer limit "${field}".`);
+
+  const now = Date.now();
+
+  getDb()
+    .prepare(
+      `INSERT INTO coin_settings (guild_id, updated_at)
+       VALUES (?, ?)
+       ON CONFLICT (guild_id) DO NOTHING`,
+    )
+    .run(guildId, now);
+
+  getDb()
+    .prepare(`UPDATE coin_settings SET ${column} = ?, updated_at = ? WHERE guild_id = ?`)
+    .run(Math.max(0, Math.trunc(Number(value) || 0)), now, guildId);
+
+  return transferLimits(guildId);
+}
+
 /** Turns coin transfers on or off for this guild. */
 export function setTransferEnabled(guildId, enabled) {
   const now = Date.now();
@@ -265,7 +331,7 @@ export function setTransferEnabled(guildId, enabled) {
  * sender's balance is checked first, so a failed transfer leaves both sides
  * untouched. Returns the new balances.
  */
-export function transferCoins(guildId, fromUserId, toUserId, amount) {
+export function transferCoins(guildId, fromUserId, toUserId, amount, options = {}) {
   const value = Number(amount);
 
   if (!Number.isSafeInteger(value) || value <= 0) {
@@ -278,6 +344,74 @@ export function transferCoins(guildId, fromUserId, toUserId, amount) {
 
   const db = getDb();
   const now = Date.now();
+  const limits = transferLimits(guildId);
+
+  // Account age is a mule-account guard, so it is checked before any coins
+  // move. A missing date is skipped rather than guessed: a cold cache must not
+  // block a legitimate transfer.
+  if (limits.minAgeDays > 0) {
+    for (const [userId, createdAt] of [
+      [fromUserId, options.fromAccountCreatedAt],
+      [toUserId, options.toAccountCreatedAt],
+    ]) {
+      const created = Number(createdAt);
+
+      if (!Number.isFinite(created) || created <= 0) continue;
+
+      const days = Math.floor((now - created) / 86_400_000);
+
+      if (days < limits.minAgeDays) {
+        return {
+          ok: false,
+          reason: 'age',
+          days,
+          minDays: limits.minAgeDays,
+          isSender: userId === fromUserId,
+        };
+      }
+    }
+  }
+
+  const weekAgo = now - 7 * 86_400_000;
+  const sum = (userId, type) =>
+    Number(
+      db
+        .prepare(
+          `SELECT COALESCE(SUM(ABS(amount)), 0) AS total
+             FROM coin_transactions
+            WHERE guild_id = ? AND user_id = ? AND type = ? AND created_at >= ?`,
+        )
+        .get(guildId, userId, type, weekAgo)?.total,
+    ) || 0;
+
+  if (limits.weeklyCap > 0) {
+    const used = sum(fromUserId, 'transfer_out');
+
+    if (used + value > limits.weeklyCap) {
+      return {
+        ok: false,
+        reason: 'weekly-cap',
+        used,
+        cap: limits.weeklyCap,
+        remaining: Math.max(0, limits.weeklyCap - used),
+      };
+    }
+  }
+
+  if (limits.receiveCap > 0) {
+    const used = sum(toUserId, 'transfer_in');
+
+    if (used + value > limits.receiveCap) {
+      return {
+        ok: false,
+        reason: 'receive-cap',
+        used,
+        cap: limits.receiveCap,
+        remaining: Math.max(0, limits.receiveCap - used),
+      };
+    }
+  }
+
   const transferId = randomUUID();
   const read = db.prepare(
     'SELECT coins FROM profiles WHERE guild_id = ? AND user_id = ?',
@@ -336,6 +470,31 @@ export function transferCoins(guildId, fromUserId, toUserId, amount) {
   }
 
   logger.info(`Coins: ${fromUserId} sent ${value} to ${toUserId} in ${guildId}`);
+
+  // The public log is best-effort: the coins already moved, so a missing
+  // channel or permission must never turn a successful transfer into an error.
+  void logTransfer({
+    guildId,
+    fromId: fromUserId,
+    toId: toUserId,
+    amount: value,
+    fromBalance,
+    toBalance,
+  });
+
+  // A large transfer is legal but worth a human look: the study asks for an
+  // alert, and the public log alone is easy to miss.
+  if (limits.alertThreshold > 0 && value >= limits.alertThreshold) {
+    void logTransferAlert({
+      guildId,
+      fromId: fromUserId,
+      toId: toUserId,
+      amount: value,
+      fromBalance,
+      toBalance,
+    });
+  }
+
   return { ok: true, fromBalance, toBalance };
 }
 

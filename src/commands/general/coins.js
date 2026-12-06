@@ -219,7 +219,10 @@ export default {
       let result;
 
       try {
-        result = transferCoins(ctx.guildId, senderId, targetUser.id, amount);
+        result = transferCoins(ctx.guildId, senderId, targetUser.id, amount, {
+          fromAccountCreatedAt: ctx.user.createdAt?.getTime?.() ?? null,
+          toAccountCreatedAt: targetUser.createdAt?.getTime?.() ?? null,
+        });
       } catch {
         await ctx.reply(
           errorReply('ما قدرت أرسل العملات', 'كتابة قاعدة البيانات فشلت. جرّب مرة ثانية.'),
@@ -234,6 +237,40 @@ export default {
               'ما عندك عملات كافية',
               `عندك **${formatNumber(result.balance)}** عملة، فما تقدر ترسل ` +
                 `**${formatNumber(amount)}**.`,
+            ),
+          );
+          return;
+        }
+
+        if (result.reason === 'weekly-cap') {
+          await ctx.reply(
+            warnReply(
+              'تجاوزت سقف التحويل',
+              `تقدر ترسل **${formatNumber(result.cap)}** عملة كل ٧ أيام، ` +
+                `وباقي لك **${formatNumber(result.remaining)}**.\n` +
+                `جرّب مبلغ أصغر، أو انتظر لين يمر أسبوع.`,
+            ),
+          );
+          return;
+        }
+
+        if (result.reason === 'receive-cap') {
+          await ctx.reply(
+            warnReply(
+              'المستلم وصل سقفه',
+              `هذا العضو استلم **${formatNumber(result.cap)}** عملة في آخر ٧ أيام، ` +
+                `فما يقدر يستلم أكثر الحين.`,
+            ),
+          );
+          return;
+        }
+
+        if (result.reason === 'age') {
+          await ctx.reply(
+            warnReply(
+              'الحساب جديد',
+              `${result.isSender ? 'حسابك' : 'حساب المستلم'} عمره **${result.days}** يوم، ` +
+                `والتحويل يحتاج **${result.minDays}** يوم على الأقل.`,
             ),
           );
           return;

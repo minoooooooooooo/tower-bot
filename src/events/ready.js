@@ -6,6 +6,8 @@ import { createLogger } from '../lib/logger.js';
 import { startBirthdayScheduler } from '../services/birthday-scheduler.js';
 import { startSummaryScheduler } from '../services/summary-scheduler.js';
 import { startModerationScheduler } from '../services/moderation-scheduler.js';
+import { initEconomyLog } from '../services/economy-log.js';
+import { startEconomyScheduler } from '../services/economy-scheduler.js';
 import { linkedPoints } from '../services/ebot-vex.js';
 import { ensureCoinBackfill } from '../services/profile-store.js';
 import {
@@ -31,6 +33,11 @@ export default {
     startBirthdayScheduler(client);
     startSummaryScheduler(client);
     startModerationScheduler(client);
+
+    // The public coin log posts through this reference; the monthly economy
+    // report runs on its own tick and is idempotent per calendar month.
+    initEconomyLog(client);
+    startEconomyScheduler(client);
 
     try {
       await reconcileVoiceSessions(client);

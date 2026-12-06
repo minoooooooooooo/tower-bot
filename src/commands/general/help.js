@@ -12,6 +12,7 @@ const CATEGORY_LABELS = {
   Profile: 'الملف',
   Community: 'المجتمع',
   Activity: 'النشاط',
+  Economy: 'الاقتصاد',
 };
 
 function categoryLabel(category) {

@@ -684,6 +684,18 @@ const SCHEMA = `
 
   CREATE UNIQUE INDEX IF NOT EXISTS idx_tickets_number
     ON tickets (guild_id, type_key, number);
+
+  -- Where the coin economy reports go. The public log receives every transfer
+  -- and every purchase (a burn); the report channel receives the monthly card.
+  -- last_report_month is the local 'YYYY-MM' already posted, so a restart can
+  -- never publish the same month twice.
+  CREATE TABLE IF NOT EXISTS economy_settings (
+    guild_id          TEXT PRIMARY KEY,
+    log_channel_id    TEXT,
+    report_channel_id TEXT,
+    last_report_month TEXT,
+    updated_at        INTEGER NOT NULL
+  );
 `;
 
 // Columns added after the first release. `CREATE TABLE IF NOT EXISTS` does not
@@ -719,6 +731,12 @@ const COLUMN_MIGRATIONS = [
   ['profiles', 'xp_penalty', 'INTEGER NOT NULL DEFAULT 0'],
   ['profiles', 'xp_seen', 'INTEGER NOT NULL DEFAULT 0'],
   ['profiles', 'xp_adjust', 'INTEGER NOT NULL DEFAULT 0'],
+  // The transfer law. 0 turns a limit off; the defaults are deliberately
+  // generous because the alternative (no limit at all) was the real hole.
+  ['coin_settings', 'transfer_weekly_cap', 'INTEGER NOT NULL DEFAULT 100'],
+  ['coin_settings', 'transfer_receive_cap', 'INTEGER NOT NULL DEFAULT 300'],
+  ['coin_settings', 'transfer_min_age_days', 'INTEGER NOT NULL DEFAULT 30'],
+  ['coin_settings', 'transfer_alert_threshold', 'INTEGER NOT NULL DEFAULT 200'],
   ['profile_meta', 'coins_seeded_at', 'INTEGER'],
 ];
 

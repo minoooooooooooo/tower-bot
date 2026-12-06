@@ -191,10 +191,14 @@ const ARABIC_MONTHS = [
  * "14 مايو" for an Arabic sentence. The birthday list keeps `formatListDate`
  * because its column is aligned on the English month width.
  */
-export function formatArabicMonthDay(month, day) {
+export function arabicMonthName(month) {
   const index = Math.min(11, Math.max(0, Number(month ?? 1) - 1));
 
-  return `${day} ${ARABIC_MONTHS[index]}`;
+  return ARABIC_MONTHS[index];
+}
+
+export function formatArabicMonthDay(month, day) {
+  return `${day} ${arabicMonthName(month)}`;
 }
 
 /**
