@@ -18,9 +18,27 @@ import {
   storeSales,
   voidMemberPurchases,
 } from '../../services/store.js';
+import {
+  clearRentalRole,
+  rentDays,
+  rentPrice,
+  rentable,
+  rentalRoleId,
+  setRentalRole,
+  syncGuildRentalRole,
+} from '../../services/rentals.js';
 import { STORE_TYPE_LABELS } from '../../services/store-catalog.js';
 
-const SUBCOMMANDS = new Set(['list', 'price', 'enable', 'disable', 'reset', 'reset-user']);
+const SUBCOMMANDS = new Set([
+  'list',
+  'price',
+  'rent',
+  'rental-role',
+  'enable',
+  'disable',
+  'reset',
+  'reset-user',
+]);
 
 const SUBCOMMAND_ALIASES = {
   show: 'list',
@@ -28,6 +46,9 @@ const SUBCOMMAND_ALIASES = {
   status: 'list',
   set: 'price',
   cost: 'price',
+  'rent-price': 'rent',
+  role: 'rental-role',
+  'renter-role': 'rental-role',
   on: 'enable',
   off: 'disable',
   clear: 'reset',
@@ -39,6 +60,10 @@ const SUBCOMMAND_ALIASES = {
 
 function ephemeral(payload) {
   return { ...payload, flags: MessageFlags.Ephemeral };
+}
+
+function periodLabel(days) {
+  return days === 7 ? '7 أيام' : `${days} يومًا`;
 }
 
 async function requireManageServer(ctx) {
@@ -86,13 +111,27 @@ function listPage(ctx, page, pages) {
       ? `**${formatNumber(item.price)}** كوينز`
       : `**${formatNumber(item.price)}** كوينز (الأساسي ${formatNumber(item.defaultPrice)})`;
 
+  const rentText = (item) => {
+    if (!rentable(item)) return '';
+
+    const rent = rentPrice(item);
+    const label = item.type === 'role' ? 'إيجار فقط' : `إيجار ${rentDays(item)} يوم`;
+
+    return ` · ${label} ${formatNumber(rent)} كوينز`;
+  };
+
+  // The role has no permanent price any more, so showing 120 next to its
+  // 5-coin rent would only confuse the staff member reading the list.
+  const priceLabel = (item) =>
+    item.type === 'role' ? rentText(item).replace(/^ · /, '') : `${priceText(item)}${rentText(item)}`;
+
   const plainField = (item) => {
     const sold = sales.get(item.key);
 
     return {
       name: `\`${item.key}\` · ${item.name}`,
       value:
-        `${STORE_TYPE_LABELS[item.type] ?? item.type} · ${priceText(item)} · ${item.enabled ? 'مفعّل' : '**مقفّل**'}` +
+        `${STORE_TYPE_LABELS[item.type] ?? item.type} · ${priceLabel(item)} · ${item.enabled ? 'مفعّل' : '**مقفّل**'}` +
         ` · ${sold ? `${sold.count} مبيعة (${formatNumber(sold.coins)} كوينز)` : 'ما انباع'}`,
       inline: false,
     };
@@ -102,7 +141,7 @@ function listPage(ctx, page, pages) {
     const sold = sales.get(item.key);
 
     return (
-      `\`${item.key}\` · ${formatNumber(item.price)}` +
+      `\`${item.key}\` · ${formatNumber(item.price)}${rentText(item)}` +
       `${item.enabled ? '' : ' · **مقفّل**'}` +
       `${sold ? ` · ${sold.count} مبيعة` : ''}`
     );
@@ -144,16 +183,22 @@ function listPage(ctx, page, pages) {
     });
   }
 
+  const renterRole = rentalRoleId(ctx.guildId);
+  const renterName = renterRole
+    ? ctx.guild?.roles?.cache?.get(renterRole)?.name ?? renterRole
+    : null;
+
   const card = embed({
     title: 'إعدادات المتجر',
     description:
       'الأسعار والظهور محفوظة لكل سيرفر على حدة. الخلفيات تنضاف وتتعدّل وتنحذف من ' +
-      '**إدارة السيرفر** داخل متجر النشاط ← الخلفيات.',
+      '**إدارة السيرفر** داخل متجر النشاط ← الخلفيات.\n' +
+      (renterName ? `رتبة المستأجرين: **${renterName}**` : 'رتبة المستأجرين: **ما تحددت**'),
     color: COLORS.primary,
     fields,
     footer: [
       pages > 1 ? `صفحة ${page} / ${pages}` : null,
-      `تغيّره بـ ${ctx.isSlash ? '/store-config' : `${config.prefix}store-config`} price|enable|disable|reset`,
+      `تغيّره بـ ${ctx.isSlash ? '/store-config' : `${config.prefix}store-config`} price|rent|rental-role|enable|disable|reset`,
     ]
       .filter(Boolean)
       .join(' · '),
@@ -199,6 +244,116 @@ async function handlePrice(ctx) {
       okReply(
         'تم تغيير السعر',
         `**${item.name}** الحين بـ **${formatNumber(updated.price)}** كوينز (الأساسي ${formatNumber(updated.defaultPrice)}).`,
+      ),
+    ),
+  );
+}
+
+async function handleRent(ctx) {
+  const query = itemOf(ctx);
+  const raw = ctx.isSlash ? ctx.getInteger('price') : Number(prefixRest(ctx)[1]);
+
+  const item = query ? findStoreItem(ctx.guildId, query) : null;
+
+  if (!item) {
+    await ctx.fail(ephemeral(unknownItem(ctx, query ?? '')));
+    return;
+  }
+
+  if (!rentable(item)) {
+    await ctx.fail(
+      ephemeral(warnReply('ما ينفع إيجار', `**${item.name}** يُشترى شراء دائم بس.`)),
+    );
+    return;
+  }
+
+  if (!Number.isSafeInteger(raw) || raw < 0) {
+    await ctx.fail(
+      ephemeral(
+        errorReply(
+          'سعر غير صحيح',
+          `حط عدد كوينز صحيح، مثل \`${ctx.isSlash ? '/store-config rent item:design:tier-20 price:20' : `${config.prefix}store-config rent design:tier-20 20`}\`. حط \`0\` يرجع للسعر الافتراضي.`,
+        ),
+      ),
+    );
+    return;
+  }
+
+  const updated = setStoreOverride(ctx.guildId, item.key, { rentPrice: raw === 0 ? null : raw });
+
+  await ctx.reply(
+    ephemeral(
+      okReply(
+        raw === 0 ? 'رجع سعر الإيجار الافتراضي' : 'تم تغيير سعر الإيجار',
+        `**${item.name}** إيجاره ${periodLabel(rentDays(item))} صار **${formatNumber(rentPrice(updated))}** كوينز.`,
+      ),
+    ),
+  );
+}
+
+async function handleRentalRole(ctx) {
+  const role = ctx.isSlash ? ctx.getRole('role') : null;
+  const token = ctx.isSlash ? null : prefixRest(ctx)[0];
+
+  if (ctx.isSlash && !role) {
+    await clearRentalRole(ctx.client, ctx.guildId);
+    await ctx.reply(
+      ephemeral(okReply('انلغت رتبة المستأجرين', 'ما عاد تنعطى لأي مستأجر جديد.')),
+    );
+    return;
+  }
+
+  if (!ctx.isSlash && !token) {
+    const current = rentalRoleId(ctx.guildId);
+    const currentName = current
+      ? ctx.guild?.roles?.cache?.get(current)?.name ?? current
+      : null;
+
+    await ctx.reply(
+      ephemeral(
+        okReply(
+          'رتبة المستأجرين',
+          currentName
+            ? `الحين **${currentName}**. تغيّرها بـ \`${config.prefix}store-config rental-role @الرتبة\`، وتلغيها بـ \`none\`.`
+            : `ما تحددت. حددها بـ \`${config.prefix}store-config rental-role @الرتبة\`.`,
+        ),
+      ),
+    );
+    return;
+  }
+
+  if (!ctx.isSlash && /^(none|off|clear|0)$/i.test(token)) {
+    await clearRentalRole(ctx.client, ctx.guildId);
+    await ctx.reply(
+      ephemeral(okReply('انلغت رتبة المستأجرين', 'ما عاد تنعطى لأي مستأجر جديد.')),
+    );
+    return;
+  }
+
+  const target =
+    role ??
+    ctx.guild?.roles?.cache?.get(String(token ?? '').match(/\d{17,20}/)?.[0] ?? '');
+
+  if (!target) {
+    await ctx.fail(
+      ephemeral(
+        errorReply(
+          'ما لقيت الرتبة',
+          `منشن الرتبة أو حط آيديها، مثل \`${ctx.isSlash ? '/store-config rental-role role:@مستأجر' : `${config.prefix}store-config rental-role @مستأجر`}\`.`,
+        ),
+      ),
+    );
+    return;
+  }
+
+  setRentalRole(ctx.guildId, target.id);
+  await syncGuildRentalRole(ctx.client, ctx.guildId);
+
+  await ctx.reply(
+    ephemeral(
+      okReply(
+        'تم تحديد رتبة المستأجرين',
+        `**${target.name}** تنعطى لكل من عنده إيجار شغّال، وتنشال أول ما ينتهي آخر إيجار.`,
       ),
     ),
   );
@@ -360,6 +515,36 @@ export default {
     )
     .addSubcommand((sub) =>
       sub
+        .setName('rent')
+        .setDescription('حدّد سعر إيجار صنف')
+        .addStringOption((option) =>
+          option
+            .setName('item')
+            .setDescription('مفتاح الصنف')
+            .setRequired(true)
+            .setAutocomplete(true),
+        )
+        .addIntegerOption((option) =>
+          option
+            .setName('price')
+            .setDescription('كوينز لكل فترة (0 يرجع للسعر الافتراضي)')
+            .setMinValue(0)
+            .setRequired(true),
+        ),
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName('rental-role')
+        .setDescription('الرتبة اللي تظهر على اللي عندهم إيجار شغّال')
+        .addRoleOption((option) =>
+          option
+            .setName('role')
+            .setDescription('الرتبة (اتركها فاضية عشان تلغيها)')
+            .setRequired(false),
+        ),
+    )
+    .addSubcommand((sub) =>
+      sub
         .setName('enable')
         .setDescription('رجّع صنف مخفي للمتجر')
         .addStringOption((option) =>
@@ -414,7 +599,7 @@ export default {
   aliases: ['store-admin', 'shop-config'],
   description: 'غيّر أسعار المتجر أو اخفِ الأصناف',
   category: 'Moderation',
-  usage: 'store-config [list | price <key> <coins> | enable|disable|reset <key> | reset-user <@member> [key]]',
+  usage: 'store-config [list | price <key> <coins> | rent <key> <coins> | rental-role [@role] | enable|disable|reset <key> | reset-user <@member> [key]]',
   cooldown: 3,
   guildOnly: true,
   permissions: ['ManageGuild'],
@@ -444,6 +629,10 @@ export default {
     switch (subcommandOf(ctx)) {
       case 'price':
         return handlePrice(ctx);
+      case 'rent':
+        return handleRent(ctx);
+      case 'rental-role':
+        return handleRentalRole(ctx);
       case 'enable':
         return handleToggle(ctx, true);
       case 'disable':

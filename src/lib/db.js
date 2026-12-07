@@ -479,6 +479,33 @@ const SCHEMA = `
   CREATE INDEX IF NOT EXISTS store_purchases_member
     ON store_purchases (guild_id, user_id, item_key);
 
+  -- One live row per rented item per member. Renewal pushes expires_at forward
+  -- in place, so "how long do I have left" is one row, not a chain. The money
+  -- history stays in store_purchases; detail carries what to revoke at expiry.
+  CREATE TABLE IF NOT EXISTS store_rentals (
+    guild_id    TEXT    NOT NULL,
+    user_id     TEXT    NOT NULL,
+    item_key    TEXT    NOT NULL,
+    purchase_id INTEGER,
+    detail      TEXT,
+    started_at  INTEGER NOT NULL,
+    expires_at  INTEGER NOT NULL,
+    reminders   TEXT,
+    status      TEXT    NOT NULL DEFAULT 'active',
+    updated_at  INTEGER NOT NULL,
+    PRIMARY KEY (guild_id, user_id, item_key)
+  );
+
+  CREATE INDEX IF NOT EXISTS store_rentals_due
+    ON store_rentals (status, expires_at);
+
+  -- The role that marks members who currently rent something from the store.
+  CREATE TABLE IF NOT EXISTS store_settings (
+    guild_id       TEXT PRIMARY KEY,
+    rental_role_id TEXT,
+    updated_at     INTEGER NOT NULL
+  );
+
   -- A paid character-name reservation. A pending row can be renamed by its
   -- owner for free and is listed for managers in the store's Characters tab.
   -- status is pending, approved, rejected or cancelled.
@@ -731,6 +758,10 @@ const COLUMN_MIGRATIONS = [
   ['profiles', 'xp_penalty', 'INTEGER NOT NULL DEFAULT 0'],
   ['profiles', 'xp_seen', 'INTEGER NOT NULL DEFAULT 0'],
   ['profiles', 'xp_adjust', 'INTEGER NOT NULL DEFAULT 0'],
+  // Rentals: existing purchases are permanent by definition, so the default
+  // keeps every row bought before this feature grandfathered.
+  ['store_purchases', 'mode', "TEXT NOT NULL DEFAULT 'permanent'"],
+  ['store_items', 'rent_price', 'INTEGER'],
   // The transfer law. 0 turns a limit off; the defaults are deliberately
   // generous because the alternative (no limit at all) was the real hole.
   ['coin_settings', 'transfer_weekly_cap', 'INTEGER NOT NULL DEFAULT 100'],

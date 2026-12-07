@@ -19,6 +19,7 @@ import {
 import { errorReply, okReply, warnReply } from '../../lib/replies.js';
 import { resolveUser } from '../../lib/resolve.js';
 import { backgroundById } from '../../services/profile-backgrounds.js';
+import { rentDays, rentPrice, rentable } from '../../services/rentals.js';
 import {
   buyStoreItem,
   findStoreItem,
@@ -66,14 +67,28 @@ function needsText(item) {
   return parts.length ? ` · يحتاج ${parts.join(' + ')}` : '';
 }
 
+function periodLabel(days) {
+  return days === 7 ? '7 أيام' : `${days} يومًا`;
+}
+
+function stamp(ms) {
+  return `<t:${Math.floor(Number(ms) / 1000)}:f>`;
+}
+
 function itemLine(item, owned) {
   const bought = item.type === 'background' && owned?.has(item.backgroundId);
   const mark = bought ? '✅' : '•';
   const limit = item.limit > 0 ? ` · أقصى ${item.limit}` : '';
   const stack = item.stackable ? ' لكل وحدة' : '';
+  const rent = rentable(item) ? rentPrice(item) : null;
+  const price =
+    item.type === 'role'
+      ? `إيجار ${periodLabel(rentDays(item))} ${formatNumber(rent)} عملة`
+      : `${formatNumber(item.price)} عملة${stack}${limit}` +
+        (rent === null ? '' : ` · إيجار ${periodLabel(rentDays(item))} ${formatNumber(rent)} عملة`);
 
   return (
-    `${mark} \`${item.key}\` — **${item.name}** · ${formatNumber(item.price)} عملة${stack}${limit}` +
+    `${mark} \`${item.key}\` — **${item.name}** · ${price}` +
     `${bought ? ' · مملوك' : ''}${needsText(item)}`
   );
 }
@@ -81,8 +96,12 @@ function itemLine(item, owned) {
 function backgroundLine(item, owned) {
   const bought = owned?.has(item.backgroundId);
   const name = item.name.replace(/\s+background$/i, '');
+  const rent = rentPrice(item);
 
-  return `${bought ? '✅' : '•'} ${name} · ${formatNumber(item.price)}`;
+  return (
+    `${bought ? '✅' : '•'} ${name} · ${formatNumber(item.price)}` +
+    (rent === null ? '' : ` · إيجار ${periodLabel(rentDays(item))} ${formatNumber(rent)} عملة`)
+  );
 }
 
 /** Catalogue order: groups follow TYPE_ORDER, the same order the old embed used. */
@@ -233,38 +252,80 @@ async function handleOwned(ctx, client) {
   const spent = purchases.reduce((total, row) => total + row.price, 0);
   const pages = Math.max(1, Math.ceil(purchases.length / PAGER_PAGE_SIZE));
   const title = target.id === ctx.user.id ? 'مشترياتك' : `<@${target.id}> · المشتريات`;
+  const now = Date.now();
 
   const render = (page) => {
     const start = (page - 1) * PAGER_PAGE_SIZE;
-    const lines = purchases.slice(start, start + PAGER_PAGE_SIZE).map((row) => {
+    const slice = purchases.slice(start, start + PAGER_PAGE_SIZE);
+    const lines = slice.map((row) => {
       const item = catalog.get(row.item_key);
-      return `• **${item?.name ?? row.item_key}** — ${formatNumber(row.price)} عملة${detailLine(item, row.detail)}`;
+      const name = `**${item?.name ?? row.item_key}**`;
+
+      if (row.mode !== 'rent') {
+        return `• ${name} — ${formatNumber(row.price)} عملة${detailLine(item, row.detail)}`;
+      }
+
+      const live = row.rental_status === 'active' && Number(row.expiresAt) > now;
+
+      return live
+        ? `• ${name} — إيجار · ينتهي <t:${Math.floor(Number(row.expiresAt) / 1000)}:R>`
+        : `• ${name} — انتهى الإيجار${detailLine(item, row.detail)}`;
     });
 
-    return {
-      embeds: [
-        embed({
-          title,
-          description:
-            lines.length > 0
-              ? lines.join('\n')
-              : `ما اشتريت شي بعد. شوف المعروض بـ \`${ctx.isSlash ? '/store' : `${config.prefix}store`}\`.`,
-          color: COLORS.primary,
-          footer: [
-            purchases.length > 0
-              ? `${purchases.length} مشترى · ${formatNumber(spent)} عملة مصروفة`
-              : null,
-            pages > 1 ? `صفحة ${page} / ${pages}` : null,
-          ]
-            .filter(Boolean)
-            .join(' · ') || undefined,
-        }),
-      ],
-      allowedMentions: { parse: [] },
-    };
+    // One renew button per live rental on this page, under the pager.
+    const renewButtons = slice
+      .filter(
+        (row) =>
+          row.mode === 'rent' &&
+          row.rental_status === 'active' &&
+          Number(row.expiresAt) > now,
+      )
+      .slice(0, 20)
+      .map((row) => {
+        const item = catalog.get(row.item_key);
+
+        return new ButtonBuilder()
+          .setCustomId(`rent:renew:${target.id}:${row.item_key}`)
+          .setLabel(`تجديد ${item?.name ?? row.item_key}`.slice(0, 80))
+          .setEmoji('♻️')
+          .setStyle(ButtonStyle.Secondary);
+      });
+    const rows = [];
+
+    for (let index = 0; index < renewButtons.length; index += 5) {
+      rows.push(new ActionRowBuilder().addComponents(renewButtons.slice(index, index + 5)));
+    }
+
+    return withPager({
+      id: 'store-owned',
+      page,
+      pages,
+      extraRows: rows,
+      payload: {
+        embeds: [
+          embed({
+            title,
+            description:
+              lines.length > 0
+                ? lines.join('\n')
+                : `ما اشتريت شي بعد. شوف المعروض بـ \`${ctx.isSlash ? '/store' : `${config.prefix}store`}\`.`,
+            color: COLORS.primary,
+            footer: [
+              purchases.length > 0
+                ? `${purchases.length} مشترى · ${formatNumber(spent)} عملة مصروفة`
+                : null,
+              pages > 1 ? `صفحة ${page} / ${pages}` : null,
+            ]
+              .filter(Boolean)
+              .join(' · ') || undefined,
+          }),
+        ],
+        allowedMentions: { parse: [] },
+      },
+    });
   };
 
-  const sent = await respond(ctx, withPager({ id: 'store-owned', page: 1, pages, payload: render(1) }));
+  const sent = await respond(ctx, render(1));
 
   await attachPager({
     ctx,
@@ -295,6 +356,17 @@ function splitRoleArgs(tokens) {
 
 function successText(result, ctx) {
   const { item, detail } = result;
+
+  if (result.mode === 'rent') {
+    const until = stamp(result.expiresAt);
+
+    return okReply(
+      result.renewal ? 'تجدد الإيجار' : 'بدأ الإيجار',
+      `**${item.name}** ${result.renewal ? 'صار ينتهي' : 'لين'} ${until} ` +
+        `(${periodLabel(result.rentalDays)}).` +
+        (item.type === 'role' ? ' الرتبة تنشال تلقائيًا وقتها.' : ''),
+    );
+  }
 
   switch (item.type) {
     case 'xp':
@@ -358,6 +430,16 @@ const FAILURES = {
   slots: (result) => errorReply('ما فيه خانات إيموجي فاضية', result.message),
   permission: (result) => errorReply('صلاحية ناقصة', result.message),
   guild: () => errorReply('مو في سيرفر', 'المتجر يشتغل داخل السيرفر بس.'),
+  'no-rent': (result) =>
+    warnReply('ما ينفع إيجار', `**${result.item.name}** يُشترى شراء دائم بس.`),
+  owned: (result) =>
+    warnReply('تملكه من قبل', `**${result.item.name}** عندك نسخة دائمة، ما تحتاج تستأجره.`),
+  'not-rented': (result) =>
+    warnReply(
+      'ما فيه إيجار شغّال',
+      `إيجار **${result.item.name}** انتهى. استأجره من جديد بـ ` +
+        `\`${config.prefix}store buy ${result.item.key} rent\`.`,
+    ),
   database: (result) =>
     errorReply(
       'ما كملت عملية الشراء',
@@ -395,6 +477,12 @@ async function handleBuy(ctx, client) {
   let rest = ctx.isSlash ? [] : ctx.args.slice(2);
   let name = slashName;
   let color = slashColor;
+  let mode = ctx.isSlash ? ctx.getString('mode') ?? 'permanent' : 'permanent';
+
+  // Prefix shorthand: a trailing `rent` / `permanent` picks the mode.
+  if (!ctx.isSlash && rest.length > 0 && /^(rent|permanent)$/i.test(rest.at(-1))) {
+    mode = rest.pop().toLowerCase();
+  }
 
   // Prefix shorthand: a trailing whole number is the quantity for stackable
   // items, e.g. `:-store buy behavior-1 5`.
@@ -434,6 +522,7 @@ async function handleBuy(ctx, client) {
       color,
       attachment,
       quantity,
+      mode,
     });
   } catch (error) {
     await ctx.fail(
@@ -485,6 +574,16 @@ export default {
         )
         .addStringOption((option) =>
           option
+            .setName('mode')
+            .setDescription('إيجار أو شراء دائم (الرتبة إيجار فقط)')
+            .setRequired(false)
+            .addChoices(
+              { name: 'إيجار', value: 'rent' },
+              { name: 'شراء دائم', value: 'permanent' },
+            ),
+        )
+        .addStringOption((option) =>
+          option
             .setName('name')
             .setDescription('اسم الرتبة أو الإيموجي، أو اللقب اللي تبي تحطه')
             .setRequired(false)
@@ -520,7 +619,7 @@ export default {
   aliases: ['shop'],
   description: 'اصرف عملات على ترقيات ملفك وسيرفرك',
   category: 'Profile',
-  usage: 'store [browse | buy <key> [name] [colour] [quantity] | owned [@member]]',
+  usage: 'store [browse | buy <key> [name] [colour] [quantity] [rent|permanent] | owned [@member]]',
   cooldown: 3,
   guildOnly: true,
 

@@ -5,6 +5,15 @@ import { parseColor } from '../commands/general/color.js';
 import { recordCoinTransaction } from './coin-ledger.js';
 import { logPurchase } from './economy-log.js';
 import {
+  grantRental,
+  rentDays,
+  rentPrice,
+  rentable,
+  rentalFor,
+  renewalPrice,
+  syncRentalRole,
+} from './rentals.js';
+import {
   MAX_EMOJI_BYTES,
   EMOJI_NAME_PATTERN,
   backgroundIdFromKey,
@@ -55,7 +64,7 @@ function parseDetail(row) {
 function overrideRow(guildId, key) {
   return (
     db()
-      .prepare('SELECT price, enabled FROM store_items WHERE guild_id = ? AND item_key = ?')
+      .prepare('SELECT price, enabled, rent_price FROM store_items WHERE guild_id = ? AND item_key = ?')
       .get(guildId, key) ?? null
   );
 }
@@ -69,6 +78,10 @@ export function storeCatalog(guildId) {
       ...item,
       defaultPrice: item.price,
       price: row && row.price !== null ? Number(row.price) : item.price,
+      rentPrice:
+        row && row.rent_price !== null && row.rent_price !== undefined
+          ? Number(row.rent_price)
+          : null,
       enabled: row && row.enabled !== null ? row.enabled !== 0 : true,
       overridden: Boolean(row),
     };
@@ -105,14 +118,16 @@ export function setStoreOverride(guildId, key, patch = {}) {
   const current = overrideRow(guildId, key);
   const price = 'price' in patch ? patch.price : (current?.price ?? null);
   const enabled = 'enabled' in patch ? patch.enabled : (current?.enabled ?? null);
+  const rentPrice = 'rentPrice' in patch ? patch.rentPrice : (current?.rent_price ?? null);
 
   db()
     .prepare(
-      `INSERT INTO store_items (guild_id, item_key, price, enabled, updated_at)
-       VALUES (?, ?, ?, ?, ?)
+      `INSERT INTO store_items (guild_id, item_key, price, enabled, rent_price, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?)
        ON CONFLICT (guild_id, item_key) DO UPDATE SET
          price = excluded.price,
          enabled = excluded.enabled,
+         rent_price = excluded.rent_price,
          updated_at = excluded.updated_at`,
     )
     .run(
@@ -120,6 +135,9 @@ export function setStoreOverride(guildId, key, patch = {}) {
       key,
       price === null || price === undefined ? null : Math.max(0, Math.trunc(Number(price) || 0)),
       enabled === null || enabled === undefined ? null : enabled ? 1 : 0,
+      rentPrice === null || rentPrice === undefined
+        ? null
+        : Math.max(0, Math.trunc(Number(rentPrice) || 0)),
       Date.now(),
     );
 
@@ -149,38 +167,75 @@ export function storeSales(guildId) {
 
 /* ── Purchases ───────────────────────────────────────────────────────────── */
 
-function fulfilledCount(guildId, userId, key) {
-  const row = db()
+/**
+ * How many of an item this member owns, counting a live rental as one. A
+ * renewal writes another purchase row, so counting purchases would make a
+ * renewal look like a second copy and trip the limit.
+ */
+function entitlementCount(guildId, userId, key, now = Date.now()) {
+  const permanent = db()
     .prepare(
       `SELECT COUNT(*) AS count FROM store_purchases
-        WHERE guild_id = ? AND user_id = ? AND item_key = ? AND status = ?`,
+        WHERE guild_id = ? AND user_id = ? AND item_key = ? AND status = ? AND mode = 'permanent'`,
     )
     .get(guildId, userId, key, FULFILLED);
 
-  return Number(row?.count) || 0;
-}
-
-/** Everything one member owns, newest first. */
-export function memberPurchases(guildId, userId) {
-  return db()
+  const rented = db()
     .prepare(
-      `SELECT id, item_key, price, detail, created_at
-         FROM store_purchases
-        WHERE guild_id = ? AND user_id = ? AND status = ?
-        ORDER BY created_at DESC, id DESC`,
+      `SELECT COUNT(*) AS count FROM store_rentals
+        WHERE guild_id = ? AND user_id = ? AND item_key = ? AND status = 'active' AND expires_at > ?`,
     )
-    .all(guildId, userId, FULFILLED)
-    .map((row) => ({ ...row, detail: parseDetail(row) }));
+    .get(guildId, userId, key, now);
+
+  return (Number(permanent?.count) || 0) + (Number(rented?.count) || 0);
 }
 
-/** Design ids this member bought, used by `/background` and the card. */
-export function ownedBackgroundIds(guildId, userId) {
+/** Everything one member owns, newest first. Rentals carry their deadline. */
+export function memberPurchases(guildId, userId) {
+  const rows = db()
+    .prepare(
+      `SELECT p.id, p.item_key, p.price, p.detail, p.created_at, p.mode,
+              r.expires_at, r.status AS rental_status
+         FROM store_purchases p
+         LEFT JOIN store_rentals r
+           ON r.guild_id = p.guild_id AND r.user_id = p.user_id AND r.item_key = p.item_key
+        WHERE p.guild_id = ? AND p.user_id = ? AND p.status = ?
+        ORDER BY p.created_at DESC, p.id DESC`,
+    )
+    .all(guildId, userId, FULFILLED);
+
+  // A renewal writes a purchase row too; the owned view shows one line per
+  // rental (the newest), not the whole renewal chain.
+  const seenRentals = new Set();
+
+  return rows
+    .filter((row) => {
+      if (row.mode !== 'rent') return true;
+      if (seenRentals.has(row.item_key)) return false;
+
+      seenRentals.add(row.item_key);
+      return true;
+    })
+    .map((row) => ({
+      ...row,
+      detail: parseDetail(row),
+      expiresAt: row.expires_at === null ? null : Number(row.expires_at),
+    }));
+}
+
+/** Design ids this member owns or currently rents. */
+export function ownedBackgroundIds(guildId, userId, now = Date.now()) {
   const rows = db()
     .prepare(
       `SELECT item_key FROM store_purchases
-        WHERE guild_id = ? AND user_id = ? AND status = ? AND item_key LIKE 'design:%'`,
+        WHERE guild_id = ? AND user_id = ? AND status = ? AND mode = 'permanent'
+          AND item_key LIKE 'design:%'
+       UNION
+       SELECT item_key FROM store_rentals
+        WHERE guild_id = ? AND user_id = ? AND status = 'active' AND expires_at > ?
+          AND item_key LIKE 'design:%'`,
     )
-    .all(guildId, userId, FULFILLED);
+    .all(guildId, userId, FULFILLED, guildId, userId, now);
 
   const ids = new Set();
 
@@ -404,6 +459,7 @@ export async function buyStoreItem({
   color = null,
   attachment = null,
   quantity = 1,
+  mode = 'permanent',
 }) {
   const item = findStoreItem(guildId, key);
   const id = guildId;
@@ -412,13 +468,49 @@ export async function buyStoreItem({
   if (!item.enabled) return { ok: false, reason: 'disabled', item };
   if (item.price < 0) return { ok: false, reason: 'unpriced', item };
 
+  // The custom role is rent-only by design; everything else defaults to a
+  // permanent purchase and opts into rent with `mode`.
+  const rentalMode = item.type === 'role' || mode === 'rent';
+
+  if (rentalMode && !rentable(item)) {
+    return { ok: false, reason: 'no-rent', item };
+  }
+
+  const liveRental = rentalMode ? rentalFor(id, userId, item.key) : null;
+  const renewal = Boolean(
+    liveRental && liveRental.status === 'active' && liveRental.expiresAt > Date.now(),
+  );
+
+  // Renting something already owned permanently would burn coins for nothing.
+  if (rentalMode && !renewal) {
+    const permanent = db()
+      .prepare(
+        `SELECT 1 AS owned FROM store_purchases
+          WHERE guild_id = ? AND user_id = ? AND item_key = ? AND status = ? AND mode = 'permanent'
+          LIMIT 1`,
+      )
+      .get(id, userId, item.key, FULFILLED);
+
+    if (permanent) return { ok: false, reason: 'owned', item };
+  }
+
   // Only stackable items honour a quantity; everything else is one per buy.
-  const qty = item.stackable
+  const qty = item.stackable && !rentalMode
     ? Math.min(MAX_STACK, Math.max(1, Math.trunc(Number(quantity) || 1)))
     : 1;
-  const totalPrice = item.price * qty;
+  const unitPrice = rentalMode
+    ? renewal
+      ? renewalPrice(item)
+      : rentPrice(item)
+    : item.price;
 
-  if (item.limit > 0 && fulfilledCount(id, userId, item.key) >= item.limit) {
+  if (unitPrice === null) return { ok: false, reason: 'no-rent', item };
+
+  const totalPrice = unitPrice * qty;
+  const rentalDays = rentalMode ? rentDays(item) : 0;
+
+  // A renewal extends the same entitlement, so it never trips the limit.
+  if (!renewal && item.limit > 0 && entitlementCount(id, userId, item.key) >= item.limit) {
     return { ok: false, reason: 'limit', item, limit: item.limit };
   }
 
@@ -427,7 +519,7 @@ export async function buyStoreItem({
   let emojiKind = 'image/png';
   let title = null;
 
-  if (item.type === 'role') {
+  if (item.type === 'role' && !renewal) {
     roleName = cleanRoleName(name);
 
     if (!roleName) {
@@ -459,7 +551,7 @@ export async function buyStoreItem({
     }
   }
 
-  if (item.type === 'emoji') {
+  if (item.type === 'emoji' && !renewal) {
     emojiName = String(name ?? '').trim();
 
     if (!EMOJI_NAME_PATTERN.test(emojiName)) {
@@ -525,7 +617,7 @@ export async function buyStoreItem({
     }
   }
 
-  if (item.type === 'title') {
+  if (item.type === 'title' && !renewal) {
     title = cleanTitle(name);
 
     if (!title) {
@@ -566,10 +658,10 @@ export async function buyStoreItem({
     const info = db()
       .prepare(
         `INSERT INTO store_purchases
-           (guild_id, user_id, item_key, price, status, detail, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, NULL, ?, ?)`,
+           (guild_id, user_id, item_key, price, status, mode, detail, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?)`,
       )
-      .run(id, userId, item.key, totalPrice, PENDING, now, now);
+      .run(id, userId, item.key, totalPrice, PENDING, rentalMode ? 'rent' : 'permanent', now, now);
 
     purchaseId = Number(info.lastInsertRowid);
     balance -= totalPrice;
@@ -587,7 +679,9 @@ export async function buyStoreItem({
         itemName: item.name,
         itemType: item.type,
         quantity: qty,
-        unitPrice: item.price,
+        unitPrice,
+        mode: rentalMode ? 'rent' : 'permanent',
+        renewal,
       },
     });
 
@@ -601,17 +695,19 @@ export async function buyStoreItem({
   let detail;
 
   try {
-    detail = await deliver({
-      item,
-      guild,
-      guildId: id,
-      userId,
-      member,
-      name: item.type === 'role' ? roleName : item.type === 'emoji' ? emojiName : title,
-      color,
-      attachment,
-      quantity: qty,
-    });
+    detail = renewal
+      ? liveRental.detail
+      : await deliver({
+          item,
+          guild,
+          guildId: id,
+          userId,
+          member,
+          name: item.type === 'role' ? roleName : item.type === 'emoji' ? emojiName : title,
+          color,
+          attachment,
+          quantity: qty,
+        });
   } catch (error) {
     logger.warn(`Delivery failed for ${item.key} to ${userId}: ${error?.message ?? error}`);
 
@@ -630,7 +726,39 @@ export async function buyStoreItem({
     };
   }
 
+  let expiresAt = null;
+  let renewed = false;
+  let retired = false;
+
   try {
+    if (rentalMode) {
+      const granted = grantRental({
+        guildId: id,
+        userId,
+        itemKey: item.key,
+        purchaseId,
+        detail,
+        days: rentalDays,
+      });
+
+      expiresAt = granted.expiresAt;
+      renewed = granted.renewed;
+    } else {
+      // Buying the permanent version retires any live rental without revoking:
+      // the entitlement stays, only the clock stops.
+      const live = rentalFor(id, userId, item.key);
+
+      if (live && live.status === 'active') {
+        retired = true;
+        db()
+          .prepare(
+            `UPDATE store_rentals SET status = 'expired', updated_at = ?
+              WHERE guild_id = ? AND user_id = ? AND item_key = ?`,
+          )
+          .run(Date.now(), id, userId, item.key);
+      }
+    }
+
     db()
       .prepare('UPDATE store_purchases SET status = ?, detail = ?, updated_at = ? WHERE id = ?')
       .run(FULFILLED, JSON.stringify(detail ?? {}), Date.now(), purchaseId);
@@ -638,7 +766,15 @@ export async function buyStoreItem({
     logger.error(`Could not finish purchase ${purchaseId}`, error);
   }
 
-  logger.info(`Store: ${userId} bought ${item.key} x${qty} for ${totalPrice} coins in ${id}`);
+  // A rental is only useful if the badge that marks renters follows it.
+  if (rentalMode || retired) {
+    await syncRentalRole(guild?.client ?? null, id, userId);
+  }
+
+  logger.info(
+    `Store: ${userId} ${renewal ? 'renewed' : 'bought'} ${item.key} ` +
+      `(${rentalMode ? 'rent' : 'permanent'}) for ${totalPrice} coins in ${id}`,
+  );
 
   // Public record of the burn. Best-effort: the purchase is already committed.
   void logPurchase({
@@ -656,11 +792,32 @@ export async function buyStoreItem({
     item,
     purchaseId,
     price: totalPrice,
-    unitPrice: item.price,
+    unitPrice,
     quantity: qty,
     balance,
+    mode: rentalMode ? 'rent' : 'permanent',
+    renewal,
+    renewed,
+    rentalDays,
+    expiresAt,
     detail: detail ?? {},
   };
+}
+
+/** Renews a live rental. Renewal stacks the period onto the current deadline. */
+export async function renewStoreRental({ guild = null, guildId, userId, member = null, key }) {
+  const item = findStoreItem(guildId, key);
+
+  if (!item) return { ok: false, reason: 'unknown', query: key };
+  if (!rentable(item)) return { ok: false, reason: 'no-rent', item };
+
+  const rental = rentalFor(guildId, userId, item.key);
+
+  if (!rental || rental.status !== 'active' || rental.expiresAt <= Date.now()) {
+    return { ok: false, reason: 'not-rented', item };
+  }
+
+  return buyStoreItem({ guild, guildId, userId, member, key: item.key, mode: 'rent' });
 }
 
 /** Marks a member's fulfilled purchases as void so they can buy again. */
