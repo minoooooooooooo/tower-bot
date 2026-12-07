@@ -506,6 +506,29 @@ const SCHEMA = `
     updated_at     INTEGER NOT NULL
   );
 
+  -- Friday rotations: a staff-defined bundle of catalogue items sold at a
+  -- discount for one week. Items live as JSON because a rotation is read and
+  -- written as one unit; the state row records which bundle is live and until
+  -- when, so a restart cannot re-pick mid-week.
+  CREATE TABLE IF NOT EXISTS store_rotations (
+    guild_id     TEXT    NOT NULL,
+    rotation_key TEXT    NOT NULL,
+    name         TEXT    NOT NULL,
+    discount     INTEGER NOT NULL,
+    items        TEXT,
+    enabled      INTEGER NOT NULL DEFAULT 1,
+    updated_at   INTEGER NOT NULL,
+    PRIMARY KEY (guild_id, rotation_key)
+  );
+
+  CREATE TABLE IF NOT EXISTS store_rotation_state (
+    guild_id     TEXT PRIMARY KEY,
+    rotation_key TEXT,
+    period_start INTEGER,
+    period_end   INTEGER,
+    updated_at   INTEGER NOT NULL
+  );
+
   -- A paid character-name reservation. A pending row can be renamed by its
   -- owner for free and is listed for managers in the store's Characters tab.
   -- status is pending, approved, rejected or cancelled.

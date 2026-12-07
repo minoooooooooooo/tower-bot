@@ -21,6 +21,11 @@ import { resolveUser } from '../../lib/resolve.js';
 import { backgroundById } from '../../services/profile-backgrounds.js';
 import { rentDays, rentPrice, rentable } from '../../services/rentals.js';
 import {
+  activeRotation,
+  applyDiscount,
+  rotationDiscount,
+} from '../../services/store-rotation.js';
+import {
   buyStoreItem,
   findStoreItem,
   memberPurchases,
@@ -75,17 +80,28 @@ function stamp(ms) {
   return `<t:${Math.floor(Number(ms) / 1000)}:f>`;
 }
 
-function itemLine(item, owned) {
+function priceLabel(base, percent) {
+  const sale = applyDiscount(base, percent);
+
+  return percent > 0 && sale < base
+    ? `~~${formatNumber(base)}~~ ${formatNumber(sale)}`
+    : formatNumber(base);
+}
+
+function itemLine(item, owned, rotation) {
   const bought = item.type === 'background' && owned?.has(item.backgroundId);
   const mark = bought ? '✅' : '•';
   const limit = item.limit > 0 ? ` · أقصى ${item.limit}` : '';
   const stack = item.stackable ? ' لكل وحدة' : '';
   const rent = rentable(item) ? rentPrice(item) : null;
+  const percent = rotationDiscount(rotation, item.key);
   const price =
     item.type === 'role'
-      ? `إيجار ${periodLabel(rentDays(item))} ${formatNumber(rent)} عملة`
-      : `${formatNumber(item.price)} عملة${stack}${limit}` +
-        (rent === null ? '' : ` · إيجار ${periodLabel(rentDays(item))} ${formatNumber(rent)} عملة`);
+      ? `إيجار ${periodLabel(rentDays(item))} ${priceLabel(rent, percent)} عملة`
+      : `${priceLabel(item.price, percent)} عملة${stack}${limit}` +
+        (rent === null
+          ? ''
+          : ` · إيجار ${periodLabel(rentDays(item))} ${priceLabel(rent, percent)} عملة`);
 
   return (
     `${mark} \`${item.key}\` — **${item.name}** · ${price}` +
@@ -93,14 +109,17 @@ function itemLine(item, owned) {
   );
 }
 
-function backgroundLine(item, owned) {
+function backgroundLine(item, owned, rotation) {
   const bought = owned?.has(item.backgroundId);
   const name = item.name.replace(/\s+background$/i, '');
   const rent = rentPrice(item);
+  const percent = rotationDiscount(rotation, item.key);
 
   return (
-    `${bought ? '✅' : '•'} ${name} · ${formatNumber(item.price)}` +
-    (rent === null ? '' : ` · إيجار ${periodLabel(rentDays(item))} ${formatNumber(rent)} عملة`)
+    `${bought ? '✅' : '•'} ${name} · ${priceLabel(item.price, percent)}` +
+    (rent === null
+      ? ''
+      : ` · إيجار ${periodLabel(rentDays(item))} ${priceLabel(rent, percent)} عملة`)
   );
 }
 
@@ -109,10 +128,24 @@ function orderedItems(items) {
   return TYPE_ORDER.flatMap((type) => items.filter((item) => item.type === type));
 }
 
-function browsePage(ctx, { items, balance, owned, page, pages, extraRows }) {
+function browsePage(ctx, { items, balance, owned, page, pages, extraRows, rotation = null }) {
   const start = (page - 1) * PAGER_PAGE_SIZE;
   const slice = items.slice(start, start + PAGER_PAGE_SIZE);
   const fields = [{ name: 'رصيدك', value: `**${formatNumber(balance)}** عملة`, inline: true }];
+
+  if (rotation) {
+    const count = items.filter((item) => rotation.items.includes(item.key)).length;
+
+    if (count > 0) {
+      fields.push({
+        name: `🛍️ رف الجمعة · ${rotation.name}`,
+        value:
+          `خصم **${rotation.discount}%** على **${count}** منتجات` +
+          (rotation.end ? ` · ينتهي <t:${Math.floor(rotation.end / 1000)}:R>` : ''),
+        inline: false,
+      });
+    }
+  }
 
   if (page === 1 && !items.some((item) => item.type === 'background')) {
     fields.push({
@@ -140,7 +173,9 @@ function browsePage(ctx, { items, balance, owned, page, pages, extraRows }) {
       name: continued ? `${label} (تابع)` : label,
       value: group
         .map((item) =>
-          type === 'background' ? backgroundLine(item, owned) : itemLine(item, owned),
+          type === 'background'
+            ? backgroundLine(item, owned, rotation)
+            : itemLine(item, owned, rotation),
         )
         .join('\n'),
       inline: false,
@@ -180,6 +215,7 @@ async function handleBrowse(ctx) {
   const items = orderedItems(storeCatalog(ctx.guildId).filter((item) => item.enabled));
   const balance = storeBalance(ctx.guildId, ctx.user.id);
   const owned = ownedBackgroundIds(ctx.guildId, ctx.user.id);
+  const rotation = activeRotation(ctx.guildId);
   // Mirrors activityConfigured(): a button that can only fail is worse than no
   // button, so it appears only when the server would actually start.
   const activityReady =
@@ -197,7 +233,8 @@ async function handleBrowse(ctx) {
     : [];
   const pages = Math.max(1, Math.ceil(items.length / PAGER_PAGE_SIZE));
 
-  const render = (page) => browsePage(ctx, { items, balance, owned, page, pages, extraRows });
+  const render = (page) =>
+    browsePage(ctx, { items, balance, owned, page, pages, extraRows, rotation });
   const sent = await respond(ctx, render(1));
 
   await attachPager({

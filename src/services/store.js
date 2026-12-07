@@ -13,6 +13,7 @@ import {
   renewalPrice,
   syncRentalRole,
 } from './rentals.js';
+import { rotationPrice } from './store-rotation.js';
 import {
   MAX_EMOJI_BYTES,
   EMOJI_NAME_PATTERN,
@@ -498,11 +499,10 @@ export async function buyStoreItem({
   const qty = item.stackable && !rentalMode
     ? Math.min(MAX_STACK, Math.max(1, Math.trunc(Number(quantity) || 1)))
     : 1;
-  const unitPrice = rentalMode
-    ? renewal
-      ? renewalPrice(item)
-      : rentPrice(item)
-    : item.price;
+  const unitPrice = rotationPrice(id, item, {
+    mode: rentalMode ? 'rent' : 'permanent',
+    renewal,
+  });
 
   if (unitPrice === null) return { ok: false, reason: 'no-rent', item };
 

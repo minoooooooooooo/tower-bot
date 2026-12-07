@@ -27,6 +27,16 @@ import {
   setRentalRole,
   syncGuildRentalRole,
 } from '../../services/rentals.js';
+import {
+  MAX_DISCOUNT,
+  activeRotation,
+  deleteRotation,
+  getRotation,
+  listRotations,
+  pickRotation,
+  saveRotation,
+  setRotationItem,
+} from '../../services/store-rotation.js';
 import { STORE_TYPE_LABELS } from '../../services/store-catalog.js';
 
 const SUBCOMMANDS = new Set([
@@ -38,6 +48,12 @@ const SUBCOMMANDS = new Set([
   'disable',
   'reset',
   'reset-user',
+  'rotation-list',
+  'rotation-add',
+  'rotation-item',
+  'rotation-unitem',
+  'rotation-delete',
+  'rotation-pick',
 ]);
 
 const SUBCOMMAND_ALIASES = {
@@ -56,6 +72,14 @@ const SUBCOMMAND_ALIASES = {
   revoke: 'reset-user',
   void: 'reset-user',
   'reset-member': 'reset-user',
+  rotations: 'rotation-list',
+  rotation: 'rotation-list',
+  'rotations-list': 'rotation-list',
+  'rot-add': 'rotation-add',
+  'rot-item': 'rotation-item',
+  'rot-unitem': 'rotation-unitem',
+  'rot-delete': 'rotation-delete',
+  'rot-pick': 'rotation-pick',
 };
 
 function ephemeral(payload) {
@@ -198,7 +222,7 @@ function listPage(ctx, page, pages) {
     fields,
     footer: [
       pages > 1 ? `صفحة ${page} / ${pages}` : null,
-      `تغيّره بـ ${ctx.isSlash ? '/store-config' : `${config.prefix}store-config`} price|rent|rental-role|enable|disable|reset`,
+      `تغيّره بـ ${ctx.isSlash ? '/store-config' : `${config.prefix}store-config`} price|rent|rental-role|rotation`,
     ]
       .filter(Boolean)
       .join(' · '),
@@ -359,6 +383,184 @@ async function handleRentalRole(ctx) {
   );
 }
 
+async function handleRotationAdd(ctx) {
+  const key = String(
+    (ctx.isSlash ? ctx.getString('key') : prefixRest(ctx)[0]) ?? '',
+  ).trim().toLowerCase();
+  const rest = prefixRest(ctx);
+  const discount = ctx.isSlash ? ctx.getInteger('discount') : Number(rest[1]);
+  const name = ctx.isSlash
+    ? ctx.getString('name') ?? null
+    : rest.slice(2).join(' ') || null;
+
+  if (!key || !/^\S{1,32}$/.test(key)) {
+    await ctx.fail(
+      ephemeral(
+        errorReply(
+          'مفتاح غير صحيح',
+          `حط مفتاح للدورة بدون مسافات، مثل \`${ctx.isSlash ? '/store-config rotation-add key:winter discount:20' : `${config.prefix}store-config rotation-add winter 20`}\`.`,
+        ),
+      ),
+    );
+    return;
+  }
+
+  if (!Number.isSafeInteger(discount) || discount < 1 || discount > MAX_DISCOUNT) {
+    await ctx.fail(
+      ephemeral(
+        errorReply('نسبة غير صحيحة', `الخصم من **1** إلى **${MAX_DISCOUNT}** بالمئة.`),
+      ),
+    );
+    return;
+  }
+
+  const existing = getRotation(ctx.guildId, key);
+  const saved = saveRotation(ctx.guildId, {
+    key,
+    name: name ?? existing?.name ?? key,
+    discount,
+    items: existing?.items ?? [],
+  });
+
+  await ctx.reply(
+    ephemeral(
+      okReply(
+        existing ? 'تحدّثت الدورة' : 'انضافت الدورة',
+        `\`${saved.key}\` — **${saved.name}** · خصم **${saved.discount}%** · ${saved.items.length} منتجات. ` +
+          `أضف لها منتجات بـ \`${ctx.isSlash ? '/store-config rotation-item' : `${config.prefix}store-config rotation-item`}\`.`,
+      ),
+    ),
+  );
+}
+
+async function handleRotationItem(ctx, present) {
+  const key = String(
+    (ctx.isSlash ? ctx.getString('key') : prefixRest(ctx)[0]) ?? '',
+  ).trim().toLowerCase();
+  const query = ctx.isSlash ? ctx.getString('item') : prefixRest(ctx)[1] ?? null;
+
+  const rotation = key ? getRotation(ctx.guildId, key) : null;
+
+  if (!rotation) {
+    await ctx.fail(
+      ephemeral(
+        errorReply(
+          'دورة غير معروفة',
+          `ما لقيت دورة \`${key || '—'}\`. شوفها بـ \`${ctx.isSlash ? '/store-config rotation-list' : `${config.prefix}store-config rotation-list`}\`.`,
+        ),
+      ),
+    );
+    return;
+  }
+
+  const item = query ? findStoreItem(ctx.guildId, query) : null;
+
+  if (!item) {
+    await ctx.fail(ephemeral(unknownItem(ctx, query ?? '')));
+    return;
+  }
+
+  const updated = setRotationItem(ctx.guildId, rotation.key, item.key, present);
+
+  await ctx.reply(
+    ephemeral(
+      okReply(
+        present ? 'انضاف للدورة' : 'انشال من الدورة',
+        `**${item.name}** ${present ? 'صار' : 'ما عاد'} في \`${updated.key}\` ` +
+          `(${updated.items.length} منتجات).`,
+      ),
+    ),
+  );
+}
+
+async function handleRotationDelete(ctx) {
+  const key = String(
+    (ctx.isSlash ? ctx.getString('key') : prefixRest(ctx)[0]) ?? '',
+  ).trim().toLowerCase();
+  const rotation = key ? getRotation(ctx.guildId, key) : null;
+
+  if (!rotation) {
+    await ctx.fail(
+      ephemeral(
+        errorReply(
+          'دورة غير معروفة',
+          `ما لقيت دورة \`${key || '—'}\`. شوفها بـ \`${ctx.isSlash ? '/store-config rotation-list' : `${config.prefix}store-config rotation-list`}\`.`,
+        ),
+      ),
+    );
+    return;
+  }
+
+  deleteRotation(ctx.guildId, rotation.key);
+
+  await ctx.reply(
+    ephemeral(okReply('انحذفت الدورة', `\`${rotation.key}\` — **${rotation.name}** ما عادت تدخل القرعة.`)),
+  );
+}
+
+async function handleRotationPick(ctx) {
+  const { rotation, period } = pickRotation(ctx.guildId, { force: true });
+
+  if (!rotation) {
+    await ctx.reply(
+      ephemeral(warnReply('ما فيه دورات', 'أضف دورة فيها منتجات أول، بعدها أعد القرعة.')),
+    );
+    return;
+  }
+
+  await ctx.reply(
+    ephemeral(
+      okReply(
+        'رف الجمعة',
+        `**${rotation.name}** — خصم **${rotation.discount}%** على ${rotation.items.length} منتجات، ` +
+          `لين <t:${Math.floor(period.end / 1000)}:f>.`,
+      ),
+    ),
+  );
+}
+
+async function handleRotationList(ctx) {
+  const rotations = listRotations(ctx.guildId);
+  const active = activeRotation(ctx.guildId);
+
+  if (rotations.length === 0) {
+    await ctx.reply(
+      ephemeral(
+        warnReply(
+          'ما فيه دورات',
+          `أضف وحدة بـ \`${ctx.isSlash ? '/store-config rotation-add key:winter discount:20' : `${config.prefix}store-config rotation-add winter 20`}\`.`,
+        ),
+      ),
+    );
+    return;
+  }
+
+  const fields = rotations.map((rotation) => ({
+    name: `\`${rotation.key}\` · ${rotation.name}${active?.key === rotation.key ? ' · 🛍️ الحالي' : ''}`,
+    value:
+      `خصم **${rotation.discount}%** · ${rotation.items.length} منتجات` +
+      (rotation.items.length ? `\n${rotation.items.map((key) => `\`${key}\``).join(' · ')}` : ''),
+    inline: false,
+  }));
+
+  await ctx.reply(
+    ephemeral({
+      embeds: [
+        embed({
+          title: 'دورات رف الجمعة',
+          description:
+            active
+              ? `الحالي: **${active.name}** · خصم ${active.discount}% · ينتهي <t:${Math.floor(active.end / 1000)}:R>.`
+              : 'ما فيه دورة شغالة الحين. القرعة تنزل كل جمعة نص الليل بتوقيت السيرفر.',
+          color: COLORS.primary,
+          fields,
+          footer: `القرعة ما تعيد نفس الدورة أسبوعين ورا بعض · اضغط ${ctx.isSlash ? '/store-config rotation-pick' : `${config.prefix}store-config rotation-pick`} لتجربة القرعة`,
+        }),
+      ],
+    }),
+  );
+}
+
 async function handleToggle(ctx, enabled) {
   const query = itemOf(ctx);
   const item = query ? findStoreItem(ctx.guildId, query) : null;
@@ -488,7 +690,7 @@ async function handleList(ctx) {
 export default {
   data: new SlashCommandBuilder()
     .setName('store-config')
-    .setDescription('غيّر أسعار المتجر أو اخفِ الأصناف')
+    .setDescription('أسعار المتجر والإيجارات ودورات رف الجمعة')
     .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
     .setContexts(InteractionContextType.Guild)
     .addSubcommand((sub) =>
@@ -544,6 +746,89 @@ export default {
         ),
     )
     .addSubcommand((sub) =>
+      sub.setName('rotation-list').setDescription('اعرض دورات رف الجمعة'),
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName('rotation-add')
+        .setDescription('أنشئ أو عدّل دورة لرف الجمعة')
+        .addStringOption((option) =>
+          option
+            .setName('key')
+            .setDescription('مفتاح الدورة بدون مسافات، مثل winter')
+            .setRequired(true)
+            .setMaxLength(32),
+        )
+        .addIntegerOption((option) =>
+          option
+            .setName('discount')
+            .setDescription('نسبة الخصم بالمئة')
+            .setRequired(true)
+            .setMinValue(1)
+            .setMaxValue(MAX_DISCOUNT),
+        )
+        .addStringOption((option) =>
+          option
+            .setName('name')
+            .setDescription('اسم يظهر للأعضاء (الافتراضي: المفتاح)')
+            .setRequired(false)
+            .setMaxLength(60),
+        ),
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName('rotation-item')
+        .setDescription('أضف منتج لدورة')
+        .addStringOption((option) =>
+          option
+            .setName('key')
+            .setDescription('مفتاح الدورة')
+            .setRequired(true)
+            .setAutocomplete(true),
+        )
+        .addStringOption((option) =>
+          option
+            .setName('item')
+            .setDescription('مفتاح المنتج')
+            .setRequired(true)
+            .setAutocomplete(true),
+        ),
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName('rotation-unitem')
+        .setDescription('شِل منتج من دورة')
+        .addStringOption((option) =>
+          option
+            .setName('key')
+            .setDescription('مفتاح الدورة')
+            .setRequired(true)
+            .setAutocomplete(true),
+        )
+        .addStringOption((option) =>
+          option
+            .setName('item')
+            .setDescription('مفتاح المنتج')
+            .setRequired(true)
+            .setAutocomplete(true),
+        ),
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName('rotation-delete')
+        .setDescription('احذف دورة')
+        .addStringOption((option) =>
+          option
+            .setName('key')
+            .setDescription('مفتاح الدورة')
+            .setRequired(true)
+            .setAutocomplete(true),
+        ),
+    )
+    .addSubcommand((sub) =>
+      sub.setName('rotation-pick').setDescription('اسحب دورة الحين (لتجربة القرعة)'),
+    )
+    .addSubcommand((sub) =>
       sub
         .setName('enable')
         .setDescription('رجّع صنف مخفي للمتجر')
@@ -597,9 +882,9 @@ export default {
 
   name: 'store-config',
   aliases: ['store-admin', 'shop-config'],
-  description: 'غيّر أسعار المتجر أو اخفِ الأصناف',
+  description: 'أسعار المتجر والإيجارات ودورات رف الجمعة',
   category: 'Moderation',
-  usage: 'store-config [list | price <key> <coins> | rent <key> <coins> | rental-role [@role] | enable|disable|reset <key> | reset-user <@member> [key]]',
+  usage: 'store-config [list | price <key> <coins> | rent <key> <coins> | rental-role [@role] | rotation-list | rotation-add <key> <discount> [name] | rotation-item|rotation-unitem <key> <item> | rotation-delete <key> | rotation-pick | enable|disable|reset <key> | reset-user <@member> [key]]',
   cooldown: 3,
   guildOnly: true,
   permissions: ['ManageGuild'],
@@ -607,6 +892,24 @@ export default {
   async autocomplete(interaction) {
     const focused = interaction.options.getFocused(true);
     const query = String(focused.value ?? '').toLowerCase();
+    const subcommand = interaction.options.getSubcommand(false);
+
+    if (focused.name === 'key' && String(subcommand).startsWith('rotation-')) {
+      const rotations = listRotations(interaction.guildId).filter(
+        (rotation) =>
+          !query ||
+          rotation.key.toLowerCase().includes(query) ||
+          rotation.name.toLowerCase().includes(query),
+      );
+
+      await interaction.respond(
+        rotations.slice(0, 25).map((rotation) => ({
+          name: `${rotation.key} · ${rotation.name}`.slice(0, 100),
+          value: rotation.key,
+        })),
+      );
+      return;
+    }
 
     const items = storeCatalog(interaction.guildId).filter(
       (item) =>
@@ -633,6 +936,18 @@ export default {
         return handleRent(ctx);
       case 'rental-role':
         return handleRentalRole(ctx);
+      case 'rotation-list':
+        return handleRotationList(ctx);
+      case 'rotation-add':
+        return handleRotationAdd(ctx);
+      case 'rotation-item':
+        return handleRotationItem(ctx, true);
+      case 'rotation-unitem':
+        return handleRotationItem(ctx, false);
+      case 'rotation-delete':
+        return handleRotationDelete(ctx);
+      case 'rotation-pick':
+        return handleRotationPick(ctx);
       case 'enable':
         return handleToggle(ctx, true);
       case 'disable':

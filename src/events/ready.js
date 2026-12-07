@@ -9,6 +9,7 @@ import { startModerationScheduler } from '../services/moderation-scheduler.js';
 import { initEconomyLog } from '../services/economy-log.js';
 import { startEconomyScheduler } from '../services/economy-scheduler.js';
 import { startRentalScheduler } from '../services/rental-scheduler.js';
+import { startRotationScheduler } from '../services/store-rotation-scheduler.js';
 import { linkedPoints } from '../services/ebot-vex.js';
 import { ensureCoinBackfill } from '../services/profile-store.js';
 import {
@@ -40,6 +41,7 @@ export default {
     initEconomyLog(client);
     startEconomyScheduler(client);
     startRentalScheduler(client);
+    startRotationScheduler(client);
 
     try {
       await reconcileVoiceSessions(client);
