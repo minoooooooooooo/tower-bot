@@ -869,22 +869,6 @@ button {
   font-size: 11px;
 }
 
-.color-row {
-  display: flex;
-  gap: 9px;
-  align-items: center;
-}
-
-.color-row input[type="color"] {
-  width: 44px;
-  height: 42px;
-  padding: 3px;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: transparent;
-  cursor: pointer;
-}
-
 .stepper {
   display: flex;
   align-items: center;

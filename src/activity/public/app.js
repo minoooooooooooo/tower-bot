@@ -746,7 +746,6 @@ function openItemSheet(item) {
     if (entry.type === 'title') values.name = $('#title-input')?.value?.trim() || '';
     if (entry.type === 'role') {
       values.name = $('#role-name')?.value?.trim() || '';
-      values.color = $('#role-color-text')?.value?.trim() || '';
     }
     if (entry.type === 'emoji') values.name = $('#emoji-name')?.value?.trim() || '';
 
@@ -850,24 +849,9 @@ function openItemSheet(item) {
       'beforeend',
       `<div class="field"><label for="role-name">اسم الرتبة</label>
         <input id="role-name" type="text" maxlength="32" placeholder="الغروب" autocomplete="off"></div>
-      <div class="field"><label for="role-color">اللون</label>
-        <div class="color-row">
-          <input id="role-color" type="color" value="#ff8800" aria-label="اختر لون">
-          <input id="role-color-text" type="text" maxlength="32" value="#ff8800" autocomplete="off">
-        </div></div>`,
+      <span class="card-meta">تنشأ الرتبة بدون لون. تغيّر لونها بعدين بأمر <b>/color</b>، وتشوف الألوان بأمر <b>/colors</b>.</span>`,
     );
 
-    const picker = $('#role-color');
-    const text = $('#role-color-text');
-
-    picker.addEventListener('input', () => {
-      text.value = picker.value;
-      refresh();
-    });
-    text.addEventListener('input', () => {
-      if (/^#[0-9a-f]{6}$/i.test(text.value.trim())) picker.value = text.value.trim();
-      refresh();
-    });
     $('#role-name').addEventListener('input', refresh);
   }
 
@@ -2103,7 +2087,7 @@ function demoData() {
       key: 'custom-role',
       type: 'role',
       name: 'رتبة خاصة',
-      summary: 'ينشئ رتبة باسمك ولونك ويعطيك إياها.',
+      summary: 'ينشئ لك رتبة خاصة باسمك ويعطيك إياها. تقدر تغيّر لونها بعدين بأمر /color.',
       price: 120,
       amount: 1,
       limit: 1,

@@ -72,7 +72,7 @@ export const STORE_ITEMS = [
     price: 120,
     limit: 1,
     needs: ['name'],
-    summary: 'ينشئ رتبة باسمك ولونك ويعطيك إياها.',
+    summary: 'ينشئ لك رتبة خاصة باسمك ويعطيك إياها. تقدر تغيّر لونها بعدين بأمر /color.',
   },
 ];
 
