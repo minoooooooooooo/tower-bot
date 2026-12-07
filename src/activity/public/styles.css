@@ -541,6 +541,12 @@ button {
   text-decoration-thickness: 1px;
 }
 
+.price small {
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 700;
+}
+
 .card-rent {
   font-size: 10px;
   font-weight: 700;

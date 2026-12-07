@@ -395,6 +395,12 @@ function itemCard(item) {
         ? `<span class="badge owned">×${format(item.ownedCount)}</span>`
         : '';
 
+  // A rent-only item (the custom role) has no permanent price to show.
+  const rentOnly = Boolean(item.rentOnly && item.rentPrice !== null);
+  const price = rentOnly
+    ? `<span class="price"><small>إيجار ${rentPeriod(item.rentDays)}</small>${coinSvg()}<span>${format(item.rentPrice)}</span></span>`
+    : priceMarkup(item.price, item.basePrice, item.discount);
+
   return `<button class="card rarity-${item.rarity}" data-item="${escapeHtml(item.key)}">
     <div class="art">
       ${item.art ? `<img src="${escapeHtml(item.art)}" alt="" loading="lazy" decoding="async">` : glyph(item.type)}
@@ -404,8 +410,8 @@ function itemCard(item) {
     <div class="card-body">
       <h3>${escapeHtml(item.name)}</h3>
       <span class="card-meta">${escapeHtml(itemMeta(item))}</span>
-      ${priceMarkup(item.price, item.basePrice, item.discount)}
-      ${rentMarkup(item)}
+      ${price}
+      ${rentOnly && !item.rental ? '' : rentMarkup(item)}
     </div>
   </button>`;
 }
