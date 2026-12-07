@@ -197,6 +197,7 @@ async function handleApi(req, res, client, route, url) {
       color: body.color,
       image: body.image,
       imageName: body.imageName,
+      mode: body.mode,
     });
 
     sendJson(res, 200, result);

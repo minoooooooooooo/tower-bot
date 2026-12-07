@@ -42,6 +42,14 @@ import {
   setProfileBackground,
 } from '../services/profile-store.js';
 import {
+  activeRentals,
+  rentDays,
+  rentOnly,
+  rentPrice,
+  rentable,
+  renewalPrice,
+} from '../services/rentals.js';
+import {
   MAX_STACK,
   buyStoreItem,
   clearStoreOverride,
@@ -52,6 +60,7 @@ import {
   storeCatalog,
 } from '../services/store.js';
 import { MAX_EMOJI_BYTES } from '../services/store-catalog.js';
+import { activeRotation, applyDiscount, rotationDiscount } from '../services/store-rotation.js';
 
 const logger = createLogger('activity-store');
 
@@ -251,15 +260,55 @@ function purchaseCounts(purchases) {
   return counts;
 }
 
-function shapeItem(item, counts) {
+/** The live-rental fields the storefront needs, or null when nothing is rented. */
+function rentalState(rental) {
+  if (!rental || rental.status !== 'active' || rental.expiresAt <= Date.now()) return null;
+
+  return { expiresAt: rental.expiresAt, startedAt: rental.startedAt };
+}
+
+/**
+ * Renting is a second price next to the permanent one. The discount from this
+ * week's shelf applies to both, so the card shows the exact amount that will be
+ * charged and keeps the original around to strike through.
+ */
+function rentShape(item, percent) {
+  const rent = rentPrice(item);
+
+  if (rent === null) {
+    return {
+      rentable: false,
+      rentOnly: false,
+      rentDays: 0,
+      rentPrice: null,
+      rentBasePrice: null,
+      renewalPrice: null,
+    };
+  }
+
+  return {
+    rentable: true,
+    rentOnly: rentOnly(item),
+    rentDays: rentDays(item),
+    rentPrice: applyDiscount(rent, percent),
+    rentBasePrice: rent,
+    renewalPrice: applyDiscount(renewalPrice(item), percent),
+  };
+}
+
+function shapeItem(item, counts, { rentals = new Map(), rotation = null } = {}) {
   const ownedCount = counts.get(item.key) ?? 0;
+  const percent = rotationDiscount(rotation, item.key);
+  const rent = rentShape(item, percent);
 
   return {
     key: item.key,
     type: item.type,
     name: item.name,
     summary: item.summary ?? '',
-    price: item.price,
+    price: percent > 0 ? applyDiscount(item.price, percent) : item.price,
+    basePrice: item.price,
+    discount: percent,
     defaultPrice: item.defaultPrice,
     amount: item.amount ?? 1,
     limit: item.limit ?? 0,
@@ -272,23 +321,39 @@ function shapeItem(item, counts) {
     rarity: rarityFor(item.price),
     art: item.type === 'background' && item.backgroundId ? artUrl(item.backgroundId) : null,
     theme: item.backgroundId ? (backgroundById(item.backgroundId)?.theme ?? null) : null,
+    ...rent,
+    rental: rentalState(rentals.get(item.key)),
   };
 }
 
-function shapeBackground(background, level, owned, selected, priceOverride = background.price) {
-  const price = Math.max(0, Math.trunc(Number(priceOverride) || 0));
+function shapeBackground(
+  background,
+  level,
+  owned,
+  selected,
+  priceOverride = background.price,
+  { item = null, rental = null, rotation = null } = {},
+) {
+  const percent = item ? rotationDiscount(rotation, item.key) : 0;
+  const base = Math.max(0, Math.trunc(Number(priceOverride) || 0));
+  const price = percent > 0 ? applyDiscount(base, percent) : base;
+  const rent = rentShape(item, percent);
 
   return {
     id: background.id,
     name: background.name,
     level: background.level,
     price,
+    basePrice: base,
+    discount: percent,
     rarity: rarityFor(price),
     art: artUrl(background.id),
     theme: background.theme ?? null,
     unlocked: isBackgroundUnlocked(background, level, owned),
     owned: owned.has(background.id) || Number(background.price) === 0,
     selected: selected === background.id,
+    ...rent,
+    rental: rentalState(rental),
   };
 }
 
@@ -321,11 +386,15 @@ export async function storefront(client, guild, member, user) {
   const profile = getProfile(guildId, userId);
   const selected = profile.background ?? 'default';
   const catalog = storeCatalog(guildId);
-  const designPrices = new Map(
+  const designItems = new Map(
     catalog
       .filter((item) => item.type === 'background' && item.backgroundId)
-      .map((item) => [item.backgroundId, item.price]),
+      .map((item) => [item.backgroundId, item]),
   );
+  const rentals = new Map(
+    activeRentals(guildId, userId).map((rental) => [rental.itemKey, rental]),
+  );
+  const rotation = activeRotation(guildId);
   const manager = Boolean(member?.permissions?.has?.(PermissionFlagsBits.ManageGuild));
   const hasCustom = hasCustomWallpaper(guildId, userId);
   const customArt = hasCustom ? await customPreview(guildId, userId) : null;
@@ -370,15 +439,22 @@ export async function storefront(client, guild, member, user) {
 
   const backgrounds = [
     custom,
-    ...ordered.map((background) =>
-      shapeBackground(
+    ...ordered.map((background) => {
+      const design = designItems.get(background.id) ?? null;
+
+      return shapeBackground(
         background,
         level,
         owned,
         selected,
-        designPrices.get(background.id) ?? background.price,
-      ),
-    ),
+        design?.price ?? background.price,
+        {
+          item: design,
+          rental: design ? rentals.get(design.key) : null,
+          rotation,
+        },
+      );
+    }),
   ];
 
   return {
@@ -399,7 +475,9 @@ export async function storefront(client, guild, member, user) {
     currency: 'coins',
     canManage: manager,
     customLevel: CUSTOM_LEVEL,
-    items: catalog.filter((item) => item.enabled).map((item) => shapeItem(item, counts)),
+    items: catalog
+      .filter((item) => item.enabled)
+      .map((item) => shapeItem(item, counts, { rentals, rotation })),
     backgrounds,
     characters: manager
       ? CHARACTERS.map((character) => shapeCharacter(character, ownedCharacters))
@@ -485,6 +563,7 @@ export async function buyFromActivity({
   color = null,
   image = null,
   imageName = null,
+  mode = 'permanent',
 }) {
   const context = await guildContext(client, guildId, user.id);
 
@@ -510,6 +589,7 @@ export async function buyFromActivity({
     color,
     attachment: parsed.attachment,
     quantity,
+    mode: mode === 'rent' ? 'rent' : 'permanent',
   });
 
   // The internal item object includes fields the browser does not need.

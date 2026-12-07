@@ -62,6 +62,9 @@ const REASONS = {
   price: 'السعر لازم يكون رقم صحيح من الكوينز.',
   pending: 'عندك حجز معلّق أصلاً.',
   slots: 'ما فيه أماكن فاضية للإيموجي في السيرفر.',
+  'no-rent': 'هذا العنصر ما ينفع إيجار.',
+  owned: 'عندك هذا العنصر دائمًا، فما تحتاج تأجره.',
+  'not-rented': 'ما عندك إيجار شغّال لهذا العنصر.',
   permission: 'البوت ما عنده الصلاحية المطلوبة.',
   delivery: 'ديسكورد رفض العملية، ورجّعنا كوينزك.',
   guild: 'البوت مو في هذا السيرفر.',
@@ -75,6 +78,24 @@ const REASONS = {
 
 function format(value) {
   return new Intl.NumberFormat('en-US').format(Number(value) || 0);
+}
+
+/** Rent periods are days in the data; members read weeks and months. */
+function rentPeriod(days) {
+  const count = Number(days) || 0;
+
+  if (count === 7) return 'أسبوع';
+  if (count === 30) return 'شهر';
+
+  return `${format(count)} يوم`;
+}
+
+function dateLabel(ms) {
+  return new Date(Number(ms)).toLocaleDateString('ar', {
+    day: 'numeric',
+    month: 'long',
+    numberingSystem: 'latn',
+  });
 }
 
 function escapeHtml(value) {
@@ -346,12 +367,33 @@ function itemMeta(item) {
   return '';
 }
 
+function priceMarkup(price, basePrice, discount) {
+  const sale = discount > 0 && basePrice > price ? `<s>${format(basePrice)}</s>` : '';
+
+  return `<span class="price">${coinSvg()}<span>${format(price)}</span>${sale}</span>`;
+}
+
+function rentMarkup(item) {
+  if (!item.rentable || item.rentPrice === null) return '';
+
+  if (item.rental) {
+    return `<span class="card-rent">مستأجر · ينتهي ${dateLabel(item.rental.expiresAt)}</span>`;
+  }
+
+  // Permanently owned (or already unlocked by level): renting it is refused.
+  if (item.owned || item.unlocked || item.ownedCount > 0) return '';
+
+  return `<span class="card-rent">إيجار ${rentPeriod(item.rentDays)} · ${format(item.rentPrice)} كوينز</span>`;
+}
+
 function itemCard(item) {
-  const badge = item.atLimit
-    ? '<span class="badge">الحد</span>'
-    : item.ownedCount > 0
-      ? `<span class="badge owned">×${format(item.ownedCount)}</span>`
-      : '';
+  const badge = item.rental
+    ? '<span class="badge rented">مستأجر</span>'
+    : item.atLimit
+      ? '<span class="badge">الحد</span>'
+      : item.ownedCount > 0
+        ? `<span class="badge owned">×${format(item.ownedCount)}</span>`
+        : '';
 
   return `<button class="card rarity-${item.rarity}" data-item="${escapeHtml(item.key)}">
     <div class="art">
@@ -362,7 +404,8 @@ function itemCard(item) {
     <div class="card-body">
       <h3>${escapeHtml(item.name)}</h3>
       <span class="card-meta">${escapeHtml(itemMeta(item))}</span>
-      <span class="price">${coinSvg()}<span>${format(item.price)}</span></span>
+      ${priceMarkup(item.price, item.basePrice, item.discount)}
+      ${rentMarkup(item)}
     </div>
   </button>`;
 }
@@ -400,6 +443,7 @@ function backgroundCard(background) {
   let badge;
   let price;
   let meta;
+  let rent = '';
 
   if (background.custom) {
     badge = background.selected
@@ -419,7 +463,7 @@ function backgroundCard(background) {
     badge = background.selected
       ? '<span class="badge equipped">مفعّلة</span>'
       : background.unlocked
-        ? '<span class="badge owned">مملوكة</span>'
+        ? `<span class="badge owned">${background.rental ? 'مستأجرة' : 'مملوكة'}</span>`
         : background.price > 0
           ? ''
           : `<span class="badge">المستوى ${format(background.level)}</span>`;
@@ -429,8 +473,10 @@ function backgroundCard(background) {
       : background.unlocked
         ? '<span class="price free">اضغط للتفعيل</span>'
         : background.price > 0
-          ? `<span class="price">${coinSvg()}<span>${format(background.price)}</span></span>`
+          ? priceMarkup(background.price, background.basePrice, background.discount)
           : `<span class="price">المستوى ${format(background.level)}</span>`;
+
+    rent = rentMarkup(background);
 
     meta =
       background.id === 'default'
@@ -450,6 +496,7 @@ function backgroundCard(background) {
       <h3>${escapeHtml(background.name)}</h3>
       <span class="card-meta">${escapeHtml(meta)}</span>
       ${price}
+      ${rent}
     </div>
   </button>`;
 }
@@ -681,22 +728,14 @@ function balanceNote(total) {
 function openItemSheet(item) {
   openSheet(item, 'item');
 
+  const rentableItem = Boolean(
+    item.rentable && item.rentPrice !== null && (item.rental || item.ownedCount === 0),
+  );
+  let mode = rentableItem && (item.rentOnly || item.rental) ? 'rent' : 'permanent';
   let quantity = 1;
-  let total = item.price;
-
-  const refresh = () => {
-    total = item.price * quantity;
-    const short = balanceNote(total);
-    const label = quantity > 1 ? `شراء ${quantity} · ${format(total)} كوينز` : `شراء · ${format(total)} كوينز`;
-
-    setAction(label, {
-      disabled: state.busy || item.atLimit || short,
-      onClick: () => buyItem(item, gather(item)),
-    });
-  };
 
   const gather = (entry) => {
-    const values = { quantity };
+    const values = { quantity: mode === 'rent' ? 1 : quantity, mode };
 
     if (entry.type === 'title') values.name = $('#title-input')?.value?.trim() || '';
     if (entry.type === 'role') {
@@ -708,12 +747,76 @@ function openItemSheet(item) {
     return values;
   };
 
+  const unitPrice = () =>
+    mode === 'rent'
+      ? item.rental
+        ? item.renewalPrice
+        : item.rentPrice
+      : item.price;
+
+  const refresh = () => {
+    const count = mode === 'rent' ? 1 : quantity;
+    const total = unitPrice() * count;
+    const short = balanceNote(total);
+    const label =
+      mode === 'rent'
+        ? `${item.rental ? 'تجديد' : 'إيجار'} ${rentPeriod(item.rentDays)} · ${format(total)} كوينز`
+        : count > 1
+          ? `شراء ${count} · ${format(total)} كوينز`
+          : `شراء · ${format(total)} كوينز`;
+
+    setAction(label, {
+      disabled: state.busy || (mode === 'permanent' && item.atLimit) || short,
+      onClick: () => buyItem(item, gather(item)),
+    });
+  };
+
+  if (rentableItem) {
+    const permanentPill = item.rentOnly
+      ? ''
+      : `<button type="button" class="mode-pill" data-mode="permanent">دائم · ${format(item.price)}</button>`;
+    const rentPill = `<button type="button" class="mode-pill" data-mode="rent">${
+      item.rental ? 'تجديد' : 'إيجار'
+    } ${rentPeriod(item.rentDays)} · ${format(item.rental ? item.renewalPrice : item.rentPrice)}</button>`;
+
+    sheetEls.controls.insertAdjacentHTML(
+      'afterbegin',
+      `<div class="mode-toggle" role="group" aria-label="طريقة الشراء">${permanentPill}${rentPill}</div>`,
+    );
+
+    const paint = () => {
+      for (const button of sheetEls.controls.querySelectorAll('[data-mode]')) {
+        button.classList.toggle('active', button.dataset.mode === mode);
+      }
+    };
+
+    for (const button of sheetEls.controls.querySelectorAll('[data-mode]')) {
+      button.addEventListener('click', () => {
+        mode = button.dataset.mode;
+        paint();
+        refresh();
+      });
+    }
+
+    paint();
+  }
+
+  if (item.rental) {
+    sheetEls.controls.insertAdjacentHTML(
+      'beforeend',
+      `<span class="card-meta">إيجارك شغّال لين ${dateLabel(item.rental.expiresAt)}.</span>`,
+    );
+  }
+
   if (item.stackable) {
-    sheetEls.controls.innerHTML = `<div class="stepper">
+    sheetEls.controls.insertAdjacentHTML(
+      'beforeend',
+      `<div class="stepper">
       <button type="button" data-step="-1" aria-label="أقل">−</button>
       <div class="stepper-value"><strong id="qty">1</strong><small>كل وحدة ${format(item.price)}</small></div>
       <button type="button" data-step="1" aria-label="أكثر">+</button>
-    </div>`;
+    </div>`,
+    );
 
     const qtyEl = $('#qty');
 
@@ -832,6 +935,7 @@ async function buyItem(item, values) {
       quantity: values.quantity ?? 1,
       name: values.name ?? null,
       color: values.color ?? null,
+      mode: values.mode ?? 'permanent',
     };
 
     if (state.image) {
@@ -849,7 +953,14 @@ async function buyItem(item, values) {
 
     state.data.balance = result.balance ?? state.data.balance;
     closeSheet();
-    toast('تم الشراء.', 'good');
+    toast(
+      result.mode === 'rent'
+        ? result.renewal
+          ? 'تم تجديد الإيجار.'
+          : 'تم الإيجار.'
+        : 'تم الشراء.',
+      'good',
+    );
     await loadStore();
   } catch (error) {
     setNote(error.message, 'error');
@@ -865,13 +976,17 @@ function openBackgroundSheet(background) {
     return;
   }
 
+  const rentable = Boolean(background.rentable && background.rentPrice !== null);
+
   openSheet(
     {
       ...background,
       type: 'background',
       summary:
         background.price > 0
-          ? `تصميم من المتجر. اشتره مرة وحدة واستخدمه بأي مستوى.`
+          ? rentable
+            ? `تصميم من المتجر. خذه دائم أو أجّره ${rentPeriod(background.rentDays)}.`
+            : `تصميم من المتجر. اشتره مرة وحدة واستخدمه بأي مستوى.`
           : background.id === 'default'
             ? 'البطاقة الكلاسيكية، متاحة دائمًا.'
             : `تنفتح عند المستوى ${background.level}.`,
@@ -883,6 +998,45 @@ function openBackgroundSheet(background) {
     setAction('مفعّلة الآن', { disabled: true, secondary: true });
   } else if (background.unlocked) {
     setAction('تفعيل', { onClick: () => equipBackground(background) });
+  } else if (background.price > 0 && rentable) {
+    let mode = 'permanent';
+
+    sheetEls.controls.insertAdjacentHTML(
+      'afterbegin',
+      `<div class="mode-toggle" role="group" aria-label="طريقة الشراء">
+        <button type="button" class="mode-pill" data-mode="permanent">دائم · ${format(background.price)}</button>
+        <button type="button" class="mode-pill" data-mode="rent">إيجار ${rentPeriod(background.rentDays)} · ${format(background.rentPrice)}</button>
+      </div>`,
+    );
+
+    const paint = () => {
+      for (const button of sheetEls.controls.querySelectorAll('[data-mode]')) {
+        button.classList.toggle('active', button.dataset.mode === mode);
+      }
+    };
+
+    const refresh = () => {
+      const unit = mode === 'rent' ? background.rentPrice : background.price;
+      const short = balanceNote(unit);
+
+      setAction(
+        mode === 'rent'
+          ? `إيجار ${rentPeriod(background.rentDays)} · ${format(unit)} كوينز`
+          : `شراء · ${format(unit)} كوينز`,
+        { disabled: short, onClick: () => buyBackground(background, mode) },
+      );
+    };
+
+    for (const button of sheetEls.controls.querySelectorAll('[data-mode]')) {
+      button.addEventListener('click', () => {
+        mode = button.dataset.mode;
+        paint();
+        refresh();
+      });
+    }
+
+    paint();
+    refresh();
   } else if (background.price > 0) {
     const short = balanceNote(background.price);
 
@@ -896,6 +1050,19 @@ function openBackgroundSheet(background) {
 
   if (state.data.canManage && background.id !== 'default') {
     addBackgroundAdminControls(background);
+  }
+
+  // A live rental is already unlocked, so renewal sits next to the action.
+  if (background.rental && rentable) {
+    const price = background.renewalPrice;
+    const short = price > state.data.balance;
+
+    sheetEls.admin.insertAdjacentHTML(
+      'beforeend',
+      `<button type="button" id="renew-rental"${short ? ' disabled' : ''}>تجديد ${rentPeriod(background.rentDays)} · ${format(price)} كوينز</button>`,
+    );
+    $('#renew-rental')?.addEventListener('click', () => buyBackground(background, 'rent'));
+    setNote(`إيجارك شغّال لين ${dateLabel(background.rental.expiresAt)}.`);
   }
 }
 
@@ -1308,7 +1475,7 @@ async function equipBackground(background) {
   }
 }
 
-async function buyBackground(background) {
+async function buyBackground(background, mode = 'permanent') {
   if (state.demo) {
     toast('وضع العرض — افتح المتجر من ديسكورد للشراء.', 'error');
     return;
@@ -1321,7 +1488,7 @@ async function buyBackground(background) {
     return;
   }
 
-  await buyItem(item, { quantity: 1 });
+  await buyItem(item, { quantity: 1, mode });
 
   // Buying a design should also put it on the card.
   const fresh = state.data.backgrounds.find((entry) => entry.id === background.id);
@@ -2025,6 +2192,62 @@ function demoData() {
     { id: 'tier-20', name: 'جمشت', level: 20, price: 0, rarity: 'common', art: '/assets/backgrounds/tier-20.jpg', unlocked: false, owned: true, selected: false },
     { id: 'tier-30', name: 'شمسي', level: 30, price: 0, rarity: 'common', art: '/assets/backgrounds/tier-30.jpg', unlocked: false, owned: true, selected: false },
   ];
+
+  // Mirror the server's rent shape so the demo shows the same controls.
+  const demoRent = (item) => {
+    const weekly = item.type === 'background' || item.type === 'title' || item.type === 'role';
+    const monthly = item.type === 'emoji';
+
+    if (!weekly && !monthly) {
+      return {
+        rentable: false,
+        rentOnly: false,
+        rentDays: 0,
+        rentPrice: null,
+        rentBasePrice: null,
+        renewalPrice: null,
+      };
+    }
+
+    const days = weekly ? 7 : 30;
+    const rent = item.type === 'role' ? 5 : Math.max(1, Math.ceil(item.price / (weekly ? 24 : 8)));
+
+    return {
+      rentable: true,
+      rentOnly: item.type === 'role',
+      rentDays: days,
+      rentPrice: rent,
+      rentBasePrice: rent,
+      renewalPrice: Math.max(1, Math.ceil(rent * 0.9)),
+    };
+  };
+
+  for (const item of items) {
+    Object.assign(item, { basePrice: item.price, discount: 0, rental: null }, demoRent(item));
+  }
+
+  for (const background of backgrounds) {
+    const item = items.find((entry) => entry.backgroundId === background.id);
+
+    Object.assign(
+      background,
+      { basePrice: background.price, discount: 0, rental: null },
+      item ? demoRent(item) : demoRent({ type: 'level' }),
+    );
+  }
+
+  // One rented title and one rented design so the demo shows both renewal
+  // surfaces: the rent toggle on an item and the renewal button on a background.
+  const demoDeadline = { startedAt: Date.now() - 2 * 86_400_000, expiresAt: Date.now() + 5 * 86_400_000 };
+  const rentedTitle = items.find((item) => item.key === 'profile-title');
+  if (rentedTitle) rentedTitle.rental = demoDeadline;
+
+  const rentedBackground = backgrounds.find((background) => background.id === 'bg-01-sakura-dusk');
+  if (rentedBackground) {
+    rentedBackground.rental = demoDeadline;
+    rentedBackground.unlocked = true;
+    rentedBackground.owned = true;
+  }
 
   const characters = [
     {

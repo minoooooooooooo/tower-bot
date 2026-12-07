@@ -482,6 +482,12 @@ button {
   background: rgba(255, 207, 106, 0.1);
 }
 
+.badge.rented {
+  color: #9fc4ff;
+  border-color: rgba(126, 167, 255, 0.4);
+  background: rgba(126, 167, 255, 0.12);
+}
+
 .card-body {
   display: flex;
   flex: 1;
@@ -526,6 +532,20 @@ button {
 
 .price.free {
   color: var(--green);
+}
+
+.price s {
+  color: var(--muted);
+  font-weight: 600;
+  font-size: 11px;
+  text-decoration-thickness: 1px;
+}
+
+.card-rent {
+  font-size: 10px;
+  font-weight: 700;
+  color: #9fc4ff;
+  text-align: center;
 }
 
 .empty {
@@ -676,6 +696,42 @@ button {
   flex-direction: column;
   gap: 12px;
   margin-top: 4px;
+}
+
+.mode-toggle {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: 8px;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.mode-pill {
+  padding: 9px 10px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.mode-pill.active {
+  background: rgba(126, 167, 255, 0.16);
+  color: var(--text);
+  box-shadow: inset 0 0 0 1px rgba(126, 167, 255, 0.4);
+}
+
+.mode-pill:hover:not(.active) {
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text);
 }
 
 .sheet-admin {
