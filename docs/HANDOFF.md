@@ -5,14 +5,14 @@ OpenCode session can resume without the original conversation.
 
 ## Status
 
-The bot is **built and running locally** from `start.bat`. Fifty-six commands are
+The bot is **built and running locally** from `start.bat`. Fifty-seven commands are
 implemented: `/ping`, `/help`, `/botinfo`, `/color`, `/colors`, `/birthday`, `/welcome`,
 `/clear`, `/top`, `/rank`, `/topchannels`, `/compare`, `/serverstats`, `/topemojis`, `/summary`, `/watch`,
 `/glossary`, `/autoreport`, `/alias`, the profile lookup and moderation packages, the
 generated profile cards (`/profile`, `/profile-edit`, `/background`), `/rank`, the emoji package
 (`/topemojis`, `/emojibackfill`), the ticket package (`/ticket`), the exile package
 (`/exile-setup`, `/exile-role`, `/exile`, `/exile-release`, `/exile-list`, `/exile-log`), the
-economy package (`/economy`, `/coins`, `/coin-log`, `/store`, `/store-config`) and
+economy package (`/economy`, `/coins`, `/coin-log`, `/spending`, `/store`, `/store-config`) and
 the auction package (`/auction`).
 
 **Source is on GitHub:** <https://github.com/minoooooooooooo/tower-bot>
@@ -36,7 +36,7 @@ undeletable. The server was deleted and recreated; the new node logged in on the
 first attempt. Current state (boot 10:29 UTC): Node **26.12.1**, `Logged in as
 11/10#8627`, `SQLite ready at /home/container/data/bot.db`, scheduler running,
 slash commands registered instantly in "𝗧𝗵𝗲 𝗧𝗼𝘄𝗲𝗿 v2". The process now loads
-**56 commands / 8 events** (birthday, welcome, clear, lock/unlock, colors, color, activity,
+**57 commands / 8 events** (birthday, welcome, clear, lock/unlock, colors, color, activity,
 emoji stats, profile lookups and cards, backgrounds, nicknames, roles, moderation, summary, watch,
 glossary, autoreport, alias, tickets, the six exile commands, and `/economy`). The profile cards add `@napi-rs/canvas`, so the panel
 must run an install on the next restart before `/profile` can import.
@@ -1046,6 +1046,17 @@ One unique lot at a time, dropped by staff, with bids typed as plain numbers in 
 - The storefront shows a gold banner above the tabs with the art, a countdown refreshed every 30 seconds, the current top bid and **زايد**. The bid sheet explains the hold, defaults the input to `minNext`, and blocks bidding in `?demo`.
 - `POST /api/auction/bid` → `bidFromActivity` runs the same `placeBid`, so the Activity and the channel share escrow and rules. A successful Activity bid also posts `🔨 <@member> زايد …` in the bid channel and refreshes the pinned card; the API model returns the new balance and shape, so the banner and wallet update without a reload.
 
+### Spending (`/spending`)
+
+The outflow view of the same ledger `/coin-log` reads, so staff do not have to filter a mixed history by hand.
+
+- **What counts as spending:** `purchase` (store items, rentals and characters), `transfer_out` and `auction_hold`. `refund` and `auction_release` are money coming back, so they are subtracted, which makes a refunded purchase or an outbid bid net to zero.
+- **What is deliberately excluded:** `admin_remove` and negative `adjust` rows are staff cuts, not spending. They are shown as a separate **خصومات إدارية · مو محسوبة** field when they exist; positive adjustments and level rewards never reduce the cut. Admin cuts never enter the log or the total.
+- **The summary:** net spent, gross purchases, gross transfers sent, net auction (holds minus releases), current balance, money returned, the cut, then the log. Net can go negative for a period when a refund lands for a purchase made before it; the field keeps the minus sign instead of clamping to zero.
+- **Periods:** all time (default), last 7 days, last 30 days — `period` on slash, `all|7d|30d` (plus `week`/`month` aliases) for prefix. `page` / a trailing number pages the log, 8 rows per page with the same pager as `/coin-log`.
+- **Privacy:** your own spending is visible to you; another member needs **Manage Server**, exactly like `/coin-log`. Slash replies are ephemeral, prefix replies are normal messages.
+- **Queries:** `coin-ledger.js` exports `spendingTotals` and `spendingHistory`; both take an optional `since`. The summary is a `GROUP BY type` with a separate `COUNT` of `amount < 0` spend rows so the page count matches the log.
+
 ### Rotation automation (idea only — not built)
 
 The operator wants the bot to eventually show only 8 items, hide the rest, and pick 4 of those 8 for a random discount, instead of staff bundling items by hand. **Not implemented** and not part of this change; it would replace or sit on top of `store-rotations`, so revisit it only when the operator asks.
@@ -1137,7 +1148,7 @@ The operator wants the bot to eventually show only 8 items, hide the rest, and p
 ## Next steps
 
 - [ ] Confirm the bot was re-invited with permissions `275146697792` (includes **Manage Messages** for `/clear`).
-- [ ] Restart `start.bat` and confirm `Loaded 56 command(s)` and `Registered 56 slash command(s)`.
+- [ ] Restart `start.bat` and confirm `Loaded 57 command(s)` and `Registered 57 slash command(s)`.
 - [ ] Create a `Birthday` role, drag the bot's role above it, run `/birthday role @Birthday`.
 - [ ] Set the real fallback time zone: `/birthday timezone default:true <IANA zone>`, then have members run `/birthday timezone <IANA zone>` for their own.
 - [ ] Pick a greeting channel with `/birthday channel #birthdays` and confirm it has Send Messages + Embed Links.
@@ -1208,6 +1219,7 @@ The operator wants the bot to eventually show only 8 items, hide the rest, and p
 - [ ] Test the clock: `/auction close` (early close), `/auction cancel` (refund), a reserve above the top bid, and a bid inside the last 10 minutes (the card should show the extension). Restart the bot mid-lot and confirm the scheduler finishes a settlement and still closes the lot exactly once.
 - [ ] Open the Store Activity during a live lot: the gold banner should show the countdown and the top bid; press **زايد**, enter a number, and confirm the balance, the banner and the bid-channel announcement all update.
 - [ ] After the auction passes, push and **panel Restart**; the new tables are created by `applyMigrations` on the first boot.
+- [ ] Try `/spending` as yourself and confirm it matches the purchase/transfer lines in `/coin-log`; try `period:7d` and the pager. Then check another member as a manager and confirm a non-manager is refused. A member with a refund should show the return subtracted from the total, not added to it.
 
 ### Arabic conversion batches
 
@@ -1238,6 +1250,7 @@ The operator wants the bot to eventually show only 8 items, hide the rest, and p
 - Auction integration test on a temp DB (35 checks): the channel setting round-trips; a custom lot escrows a bid (`auction_hold`, balance drops), a higher bid refunds the previous holder in full (`auction_release`), and low bids, self-bids, over-balance bids and items the member already owns are refused. Settlement of a custom lot lands as `sold` awaiting delivery with the winner and amount recorded, a second settle is refused, `markDelivered` sticks, and a refund after delivery is blocked. A character lot delivers automatically (the `store_purchases` row carries `auction_id`, ownership reads back), the owner cannot bid on the same character again, a reserve above the top bid ends `unsold` with the hold returned and `close_reason='reserve'`, staff cancel refunds in full, a bid inside the last 10 minutes extends to +10 minutes and records `extended_ms`, and a lot with no bids ends `unsold` with `close_reason='no-bids'`. The Activity shape reports the top bid, `minNext` and `mine`; `parseBidAmount` accepts Latin/Arabic/Persian digits and `1,500`, and rejects words, decimals, negatives and blanks.
 - Auction Activity test on a temp DB with a stubbed client/guild/channel (15 checks): `POST`-level `bidFromActivity` escrows the amount, returns the new balance and shape, and posts the `<@member> زايد …` line in the bid channel; a self-bid, an insufficient balance (the message names the balance) and a stale lot id are all refused without moving coins.
 - The `?demo` storefront was driven in a real browser with the auction banner: the gold banner renders the title, description, top bid, `minNext`, bid count, held bid and a live `3س 25د` countdown; **زايد** opens the bid sheet with `261` prefilled (input `min=261`) and the held-funds/no-withdrawal note; pressing the action in demo shows the demo toast. No console errors.
+- Spending test on a temp DB (31 checks): a synthetic ledger with a 150 gross purchase pair (one inside the 7-day window, one older), a 200 transfer out, a 300 transfer in, a 100 refund, a 150 hold + 150 release, an 80 winning hold, a 40 admin removal, a −10 adjustment and a +25 credit produced purchases 150, transfers 200, holds 230, releases 150, refunds 100, auction net 80, returned 250, an admin cut of 50 (the 40 removal plus the −10 adjustment, with the +25 credit ignored), and a net of 330; the spend log held exactly the five negative purchase/transfer/hold rows, newest id first, with decoded detail. A 7-day pass excluded the older purchase (100 gross, 4 rows, net 280). The command serialised as `spending` with `user,period,page` and three period choices; a fake slash run rendered `مصروفاتك`, the net field, the admin-cut field and the four log lines, a prefix run parsed `7d`, and a non-manager targeting another member was refused.
 - The activity server was also exercised without `ACTIVITY_ENABLED` during the normal fake-token load test, where it correctly does not start.
 - Tunnel integration test on this PC (real network): `TUNNEL_ENABLED=1` downloaded `cloudflared` into the temp `data/tunnel/`, spawned it against a local server, printed `Store activity public URL: https://…trycloudflare.com`, saved `data/tunnel-url.txt`, and a `fetch` through the public address returned the local server's `200 hello from the bot`. A newly created name needed about two minutes before DNS answered (documented).
 - Address announcement test with a mocked client: the configured channel receives a message containing the URL with mentions suppressed, an unset id never touches Discord, an invalid id is ignored, a failed fetch is swallowed, and a non-text channel is refused without throwing. A trailing slash (single or repeated) is stripped, the address is wrapped in a code block, and an empty address is ignored.

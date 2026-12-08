@@ -289,6 +289,129 @@ export function coinTotals(guildId, userId, { filter = 'all' } = {}) {
   return queryTotals(guildId, userId, filter);
 }
 
+/* ── Spending ─────────────────────────────────────────────────────────────── */
+
+/**
+ * The types that take coins *out* of a member's balance. Admin deductions and
+ * negative adjustments are deliberately absent: they are corrections, not
+ * spending, and counting them would make a penalized member look like a big
+ * spender.
+ */
+export const SPEND_TYPES = ['purchase', 'transfer_out', 'auction_hold'];
+
+/** Money that came back, so a refunded purchase does not count as spending. */
+const RETURN_TYPES = ['refund', 'auction_release'];
+
+function sinceClause(clauses, args, since) {
+  if (since === null || since === undefined) return;
+
+  clauses.push('created_at >= ?');
+  args.push(Math.trunc(Number(since) || 0));
+}
+
+/**
+ * One row per relevant type. The command turns these signed sums into the
+ * summary: gross outflow per category, returns, and the net that really left.
+ */
+export function spendingTotals(guildId, userId, { since = null } = {}) {
+  const clauses = ['guild_id = ?', 'user_id = ?'];
+  const args = [guildId, userId];
+
+  sinceClause(clauses, args, since);
+
+  const types = [...SPEND_TYPES, ...RETURN_TYPES, 'admin_remove', 'adjust'];
+  clauses.push(`type IN (${types.map(() => '?').join(', ')})`);
+  args.push(...types);
+
+  const rows = getDb()
+    .prepare(
+      `SELECT type, COUNT(*) AS count, COALESCE(SUM(amount), 0) AS total,
+              COALESCE(SUM(CASE WHEN amount < 0 THEN -amount ELSE 0 END), 0) AS cut
+         FROM coin_transactions
+        WHERE ${clauses.join(' AND ')}
+        GROUP BY type`,
+    )
+    .all(...args);
+
+  const sums = new Map(rows.map((row) => [row.type, row]));
+
+  const totalOf = (type) => {
+    const row = sums.get(type);
+    return {
+      count: Number(row?.count) || 0,
+      total: Number(row?.total) || 0,
+      cut: Number(row?.cut) || 0,
+    };
+  };
+
+  const purchases = -totalOf('purchase').total;
+  const transfers = -totalOf('transfer_out').total;
+  const holds = -totalOf('auction_hold').total;
+  const releases = totalOf('auction_release').total;
+  const refunds = totalOf('refund').total;
+  const adminRow = totalOf('admin_remove');
+  const adjustRow = totalOf('adjust');
+  // A positive adjustment is a staff credit, so only the negative rows count as
+  // a cut. The grouped sum alone would let a credit hide a deduction.
+  const adminCut = adminRow.cut + adjustRow.cut;
+
+  const countClauses = [
+    'guild_id = ?',
+    'user_id = ?',
+    'amount < 0',
+    `type IN (${SPEND_TYPES.map(() => '?').join(', ')})`,
+  ];
+  const countArgs = [guildId, userId, ...SPEND_TYPES];
+
+  sinceClause(countClauses, countArgs, since);
+
+  const countRow = getDb()
+    .prepare(`SELECT COUNT(*) AS count FROM coin_transactions WHERE ${countClauses.join(' AND ')}`)
+    .get(...countArgs);
+
+  return {
+    purchases,
+    transfers,
+    holds,
+    releases,
+    refunds,
+    auctionNet: holds - releases,
+    returned: refunds + releases,
+    adminCut: Math.max(0, adminCut),
+    net: purchases + transfers + holds - refunds - releases,
+    count: Number(countRow?.count) || 0,
+  };
+}
+
+/** The spend log itself: negative rows only, newest first. */
+export function spendingHistory(
+  guildId,
+  userId,
+  { since = null, limit = COIN_PAGE_SIZE, offset = 0 } = {},
+) {
+  const clauses = [
+    'guild_id = ?',
+    'user_id = ?',
+    'amount < 0',
+    `type IN (${SPEND_TYPES.map(() => '?').join(', ')})`,
+  ];
+  const args = [guildId, userId, ...SPEND_TYPES];
+
+  sinceClause(clauses, args, since);
+
+  const rows = getDb()
+    .prepare(
+      `SELECT id, user_id, amount, balance_after, type, actor_id, detail, created_at
+         FROM coin_transactions
+        WHERE ${clauses.join(' AND ')}
+        ORDER BY id DESC
+        LIMIT ? OFFSET ?`,
+    )
+    .all(...args, Math.max(1, Math.trunc(limit)), Math.max(0, Math.trunc(offset)));
+
+  return rows.map(mapRow);
+}
+
 /** Guild-wide totals, including the number of distinct members with rows. */
 export function guildCoinTotals(guildId, { filter = 'all' } = {}) {
   return queryTotals(guildId, null, filter);
