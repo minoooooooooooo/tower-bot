@@ -677,6 +677,18 @@ function deliverLot(lot, bid) {
 
   if (!item) return { error: 'unknown-item' };
 
+  // A live rental of the same item stops being a clock: the win makes the
+  // entitlement permanent, and a lapsed rental would otherwise revoke it.
+  const retireRental = () =>
+    Number(
+      db()
+        .prepare(
+          `UPDATE store_rentals SET status = 'expired', updated_at = ?
+            WHERE guild_id = ? AND user_id = ? AND item_key = ? AND status = 'active'`,
+        )
+        .run(Date.now(), lot.guildId, String(lot.winnerId), item.key).changes,
+    ) > 0;
+
   if (item.type === 'background') {
     const backgroundId = item.backgroundId ?? backgroundIdFromKey(item.key);
 
@@ -692,16 +704,9 @@ function deliverLot(lot, bid) {
       quantity: 1,
     });
 
-    // A live rental of the same design stops being a clock; the entitlement is
-    // permanent now.
-    db()
-      .prepare(
-        `UPDATE store_rentals SET status = 'expired', updated_at = ?
-          WHERE guild_id = ? AND user_id = ? AND item_key = ? AND status = 'active'`,
-      )
-      .run(Date.now(), lot.guildId, String(lot.winnerId), item.key);
+    const rentalRetired = retireRental();
 
-    return { purchaseId, backgroundId, rentalRetired: true };
+    return { purchaseId, backgroundId, rentalRetired };
   }
 
   if (item.type === 'title') {
@@ -718,7 +723,7 @@ function deliverLot(lot, bid) {
 
     setProfileTitle(lot.guildId, String(lot.winnerId), title);
 
-    return { purchaseId, title };
+    return { purchaseId, title, rentalRetired: retireRental() };
   }
 
   return { error: 'manual-item' };
