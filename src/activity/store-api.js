@@ -19,6 +19,13 @@ import {
 } from '../services/profile-backgrounds.js';
 import { createBackground, deleteBackground, updateBackground } from '../services/background-admin.js';
 import {
+  announce,
+  auctionShape,
+  liveLot,
+  placeBid,
+  refreshLotMessage,
+} from '../services/auctions.js';
+import {
   CHARACTERS,
   buyCharacter,
   characterArtUrl,
@@ -475,6 +482,9 @@ export async function storefront(client, guild, member, user) {
     currency: 'coins',
     canManage: manager,
     customLevel: CUSTOM_LEVEL,
+    // The one live lot, or null when the shelf is empty. The browser shows a
+    // banner above the tabs and bids through the same escrow as the channel.
+    auction: auctionShape(guildId, userId),
     items: catalog
       .filter((item) => item.enabled)
       .map((item) => shapeItem(item, counts, { rentals, rotation })),
@@ -598,6 +608,90 @@ export async function buyFromActivity({
     : null;
 
   return { ...result, item };
+}
+
+/* ── Auctions ─────────────────────────────────────────────────────────────── */
+
+const BID_MESSAGES = {
+  'not-live': 'المزاد مو شغّال. حدّث الصفحة.',
+  ended: 'انتهى وقت المزاد.',
+  self: 'إنت أعلى مزايد حاليًا.',
+  owned: 'تملك هذي القطعة أصلًا.',
+  amount: 'اكتب مبلغ صحيح أكبر من صفر.',
+  database: 'ما انحجز المبلغ. جرّب مرة ثانية.',
+};
+
+/**
+ * Bids from the Activity. It runs the same escrow as a typed number in the
+ * auction channel, then says so in that channel and refreshes the pinned card,
+ * so the two surfaces never disagree.
+ */
+export async function bidFromActivity({ client, guildId, user, lotId = null, amount }) {
+  const context = await guildContext(client, guildId, user.id);
+
+  if (context.error === 'guild') {
+    return { ok: false, reason: 'guild', message: 'البوت مو موجود في هذا السيرفر.' };
+  }
+
+  if (context.error === 'member') {
+    return { ok: false, reason: 'member', message: 'إنت مو عضو في هذا السيرفر.' };
+  }
+
+  const id = context.guild.id;
+  const lot = liveLot(id);
+
+  if (!lot || (lotId !== null && Number(lotId) !== lot.id)) {
+    return { ok: false, reason: 'not-live', message: BID_MESSAGES['not-live'] };
+  }
+
+  const result = placeBid({
+    guildId: id,
+    lotId: lot.id,
+    userId: user.id,
+    userName: context.member.displayName || user.global_name || user.username,
+    amount,
+  });
+
+  if (!result.ok) {
+    const message =
+      result.reason === 'low'
+        ? `أعلى مزايدة **${result.current.toLocaleString('en-US')}**، ` +
+          `فأقل مزايدة جديدة **${result.minimum.toLocaleString('en-US')}**.`
+        : result.reason === 'start'
+          ? `أقل مزايدة **${result.minimum.toLocaleString('en-US')}** عملة.`
+          : result.reason === 'funds'
+            ? `عندك **${result.balance.toLocaleString('en-US')}** عملة، ` +
+              `والمطلوب **${result.amount.toLocaleString('en-US')}**.`
+            : BID_MESSAGES[result.reason] ?? 'ما تمت المزايدة.';
+
+    return {
+      ok: false,
+      reason: result.reason,
+      message,
+      current: result.current ?? null,
+      minimum: result.minimum ?? null,
+      balance: result.balance ?? null,
+    };
+  }
+
+  await announce(
+    client,
+    id,
+    `🔨 <@${user.id}> زايد **${result.bid.amount.toLocaleString('en-US')}** عملة ` +
+      `على **${result.lot.title}** (من متجر الأكتفتي).`,
+  ).catch(() => {});
+
+  await refreshLotMessage(client, result.lot.id).catch((error) =>
+    logger.warn(`Could not refresh auction #${result.lot.id}: ${error.message}`),
+  );
+
+  return {
+    ok: true,
+    amount: result.bid.amount,
+    balance: result.balance,
+    extended: result.extended,
+    auction: auctionShape(id, user.id),
+  };
 }
 
 /* ── Backgrounds ──────────────────────────────────────────────────────────── */

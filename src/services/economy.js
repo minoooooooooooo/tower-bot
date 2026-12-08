@@ -179,7 +179,7 @@ function share(value, total) {
   return total > 0 ? value / total : null;
 }
 
-function periodNotes({ minted, burned, burnRatio, refunded, grossBurned, top10Share, median, holders, earners, medianWeekly }) {
+function periodNotes({ minted, burned, burnRatio, refunded, grossBurned, auctionHolds, top10Share, median, holders, earners, medianWeekly }) {
   const notes = [];
 
   if (minted > 0 && burnRatio !== null && burnRatio < 0.7) {
@@ -202,6 +202,13 @@ function periodNotes({ minted, burned, burnRatio, refunded, grossBurned, top10Sh
 
   if (refunded > 0 && grossBurned > 0) {
     notes.push('الاسترجاعات شالت جزء من الحرق.');
+  }
+
+  if (auctionHolds > 0) {
+    notes.push(
+      `المزاد سحب **${Number(auctionHolds).toLocaleString('en-US')}** عملة كحجوزات، ` +
+        'وترجع كاملة إذا انزايد على صاحبها.',
+    );
   }
 
   return notes;
@@ -296,6 +303,7 @@ export function economySnapshot(guildId, { since, until } = {}) {
   let minted = 0;
   let grossBurned = 0;
   let refunded = 0;
+  let auctionHolds = 0;
   let transferVolume = 0;
   let transferCount = 0;
   let purchases = 0;
@@ -316,6 +324,16 @@ export function economySnapshot(guildId, { since, until } = {}) {
       case 'purchase':
         grossBurned += -total;
         purchases += count;
+        break;
+      // A bid is held out of the bidder's balance the moment it is placed, so
+      // it is removed from circulation exactly like a purchase until an outbid
+      // or a cancellation returns it (a release is a refund).
+      case 'auction_hold':
+        grossBurned += -total;
+        auctionHolds += -total;
+        break;
+      case 'auction_release':
+        refunded += total;
         break;
       case 'admin_remove':
         grossBurned += -total;
@@ -378,6 +396,7 @@ export function economySnapshot(guildId, { since, until } = {}) {
     transferVolume,
     transferCount,
     purchases,
+    auctionHolds,
     transactions,
     earners: weekly.length,
     medianWeekly: medianOf(weekly),

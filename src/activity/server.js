@@ -11,6 +11,7 @@ import {
   adminCharacter,
   adminReserve,
   authUser,
+  bidFromActivity,
   buyCharacterFromActivity,
   buyFromActivity,
   equipFromActivity,
@@ -201,6 +202,25 @@ async function handleApi(req, res, client, route, url) {
     });
 
     sendJson(res, 200, result);
+    return true;
+  }
+
+  if (route === '/api/auction/bid' && req.method === 'POST') {
+    const user = await requireUser(req, res);
+    if (!user) return true;
+
+    const body = await readJson(req, 64 * 1024);
+    sendJson(
+      res,
+      200,
+      await bidFromActivity({
+        client,
+        guildId: body.guildId,
+        user,
+        lotId: body.lotId,
+        amount: body.amount,
+      }),
+    );
     return true;
   }
 

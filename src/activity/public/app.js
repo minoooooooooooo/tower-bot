@@ -16,6 +16,9 @@ const state = {
   characterImage: null,
   characterImageName: null,
   sheet: null,
+  bid: null,
+  auctionTimer: null,
+  auctionClosing: false,
   demo: false,
   busy: false,
 };
@@ -279,7 +282,183 @@ function render() {
   $('#user-level').textContent = `المستوى ${format(data.level)}`;
 
   renderTabs();
+  renderAuction();
   renderGrid();
+}
+
+/* ── Auction ──────────────────────────────────────────────────────────────── */
+
+function timeLeft(endsAt) {
+  const ms = Math.max(0, Number(endsAt) - Date.now());
+
+  if (ms === 0) return 'انتهى';
+
+  const totalMinutes = Math.ceil(ms / 60_000);
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+
+  if (hours > 0) return `${hours}س ${String(minutes).padStart(2, '0')}د`;
+  return `${minutes}د`;
+}
+
+/**
+ * The live lot sits above the tabs. It is a banner, not a tab, because only one
+ * lot exists at a time and it disappears on its own when the clock ends.
+ */
+function renderAuction() {
+  const section = $('#auction');
+  const auction = state.data?.auction ?? null;
+
+  if (state.auctionTimer) {
+    clearInterval(state.auctionTimer);
+    state.auctionTimer = null;
+  }
+
+  if (!auction) {
+    section.hidden = true;
+    section.innerHTML = '';
+    return;
+  }
+
+  const art = auction.art
+    ? `<div class="auction-art" style="background-image:url('${escapeHtml(auction.art)}')"></div>`
+    : '<div class="auction-art"></div>';
+  const top = auction.currentBid
+    ? `${format(auction.currentBid)} كوينز${auction.bidderName ? ` · ${escapeHtml(auction.bidderName)}` : ''}`
+    : 'ما فيه مزايدة بعد';
+  const mine = auction.mine ? `<span class="auction-mine">مزايدتك محجوزة: ${format(auction.mine)}</span>` : '';
+
+  section.hidden = false;
+  section.innerHTML = `
+    ${art}
+    <div class="auction-body">
+      <span class="auction-tag">مزاد · <span id="auction-countdown"></span></span>
+      <h2>${escapeHtml(auction.title)}</h2>
+      <p>${escapeHtml(auction.description ?? '')}</p>
+      <div class="auction-stats">
+        <span>أعلى مزايدة: <strong>${top}</strong></span>
+        <span>أقل مزايدة: <strong>${format(auction.minNext)}</strong></span>
+        <span>${format(auction.bidCount)} مزايدة</span>
+        ${mine}
+      </div>
+    </div>
+    <button id="auction-bid" class="primary">زايد</button>
+  `;
+
+  $('#auction-bid').addEventListener('click', () => openBidSheet(auction));
+
+  const tick = () => {
+    const node = document.getElementById('auction-countdown');
+
+    if (!node) return;
+
+    const left = Number(auction.endsAt) - Date.now();
+
+    node.textContent = left > 0 ? `ينتهي بعد ${timeLeft(auction.endsAt)}` : 'يتسكّر…';
+
+    // Settlement runs on a 30-second tick; reload a little after the end so the
+    // banner turns into the next lot (or disappears) without a manual refresh.
+    if (left <= 0 && !state.auctionClosing && !state.demo) {
+      state.auctionClosing = true;
+      setTimeout(() => {
+        state.auctionClosing = false;
+        loadStore().catch(() => {});
+      }, 35_000);
+    }
+  };
+
+  tick();
+  state.auctionTimer = setInterval(tick, 30_000);
+}
+
+const bidEls = {
+  root: $('#bid-sheet'),
+  title: $('#bid-title'),
+  summary: $('#bid-summary'),
+  amount: $('#bid-amount'),
+  action: $('#bid-action'),
+  note: $('#bid-note'),
+};
+
+function setBidNote(text, kind = '') {
+  bidEls.note.textContent = text;
+  bidEls.note.className = `sheet-note ${kind}`.trim();
+}
+
+function openBidSheet(auction) {
+  state.bid = auction;
+  bidEls.title.textContent = `زايد على ${auction.title}`;
+  bidEls.summary.textContent = auction.currentBid
+    ? `أعلى مزايدة حاليًا ${format(auction.currentBid)} كوينز. أقل مزايدة جديدة ${format(auction.minNext)}.`
+    : `سعر البداية ${format(auction.startPrice)} كوينز.`;
+  bidEls.amount.min = String(auction.minNext);
+  bidEls.amount.value = String(auction.minNext);
+  bidEls.action.textContent = 'احجز المزايدة';
+  bidEls.action.disabled = false;
+  bidEls.root.hidden = false;
+  setBidNote(
+    'المبلغ ينخصم من رصيدك الحين كضمان، ويرجع كامل إذا زاد عليك أحد. ' +
+      'ما تقدر تسحب مزايدتك بعد التأكيد.',
+  );
+  bidEls.amount.focus?.();
+}
+
+function closeBidSheet() {
+  bidEls.root.hidden = true;
+  state.bid = null;
+  state.busy = false;
+}
+
+async function bidFromSheet() {
+  const auction = state.bid;
+
+  if (!auction) return;
+
+  if (state.demo) {
+    toast('وضع العرض — افتح المتجر من ديسكورد تزايد.', 'error');
+    return;
+  }
+
+  const amount = Number.parseInt(bidEls.amount.value, 10);
+
+  if (!Number.isInteger(amount) || amount < 1) {
+    setBidNote('اكتب مبلغ صحيح أكبر من صفر.', 'error');
+    return;
+  }
+
+  if (state.busy) return;
+  state.busy = true;
+  bidEls.action.disabled = true;
+  bidEls.action.textContent = 'نحجز…';
+
+  try {
+    const result = await api('/api/auction/bid', {
+      method: 'POST',
+      body: { guildId: state.guildId, lotId: auction.id, amount },
+    });
+
+    if (!result.ok) {
+      setBidNote(result.message || 'ما تمت المزايدة.', 'error');
+      return;
+    }
+
+    state.data.balance = result.balance ?? state.data.balance;
+    if (result.auction) state.data.auction = result.auction;
+
+    closeBidSheet();
+    render();
+    toast(
+      result.extended
+        ? `انحجزت ${format(result.amount)} كوينز، وانمدّد المزاد بسبب مزايدة قريبة من النهاية.`
+        : `انحجزت مزايدتك: ${format(result.amount)} كوينز.`,
+    );
+  } catch (error) {
+    setBidNote(error?.message || 'ما قدرنا نرسل المزايدة.', 'error');
+  } finally {
+    state.busy = false;
+    bidEls.action.disabled = false;
+    bidEls.action.textContent = 'احجز المزايدة';
+  }
 }
 
 function renderTabs() {
@@ -2267,6 +2446,24 @@ function demoData() {
     currency: 'coins',
     canManage: true,
     customLevel: 50,
+    auction: {
+      id: 7,
+      title: 'خلفية غروب الساكورا',
+      description: 'قطعة نادرة من مزاد الجمعة، نسخة وحدة فقط.',
+      type: 'catalog',
+      typeLabel: 'منتج من المتجر',
+      art: '/assets/backgrounds/bg-01-sakura-dusk.jpg',
+      startPrice: 100,
+      currentBid: 260,
+      bidderName: 'عضو تجريبي',
+      topBidderId: 'demo-member',
+      mine: 260,
+      bidCount: 4,
+      minNext: 261,
+      endsAt: Date.now() + 3 * 60 * 60 * 1000 + 25 * 60 * 1000,
+      extended: false,
+      custom: false,
+    },
     items,
     backgrounds,
     characters,
@@ -2297,8 +2494,24 @@ for (const closer of document.querySelectorAll('[data-close]')) {
   closer.addEventListener('click', closeSheet);
 }
 
+for (const closer of document.querySelectorAll('[data-bid-close]')) {
+  closer.addEventListener('click', closeBidSheet);
+}
+
+bidEls.action.addEventListener('click', bidFromSheet);
+
+bidEls.amount.addEventListener('keydown', (event) => {
+  if (event.key === 'Enter') {
+    event.preventDefault();
+    bidFromSheet();
+  }
+});
+
 document.addEventListener('keydown', (event) => {
-  if (event.key === 'Escape') closeSheet();
+  if (event.key === 'Escape') {
+    closeSheet();
+    closeBidSheet();
+  }
 });
 
 $('#boot-retry').addEventListener('click', () => {

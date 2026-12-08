@@ -532,6 +532,71 @@ const SCHEMA = `
   -- A paid character-name reservation. A pending row can be renamed by its
   -- owner for free and is listed for managers in the store's Characters tab.
   -- status is pending, approved, rejected or cancelled.
+  -- Auctions. One live lot per server, bids typed as numbers in a dedicated
+  -- channel. A bid is escrowed immediately: the coins leave profiles.coins and
+  -- a ledger row records the hold, so an outbid member is refunded in place and
+  -- the winner is already paid when the lot settles.
+  -- status: live -> settling -> sold | refunded | failed, or live -> unsold | cancelled.
+  CREATE TABLE IF NOT EXISTS auction_lots (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    guild_id      TEXT    NOT NULL,
+    channel_id    TEXT,
+    message_id    TEXT,
+    lot_type      TEXT    NOT NULL,  -- custom | catalog | character
+    title         TEXT    NOT NULL,
+    description   TEXT,
+    image_url     TEXT,
+    item_key      TEXT,
+    character_id  TEXT,
+    start_price   INTEGER NOT NULL,
+    reserve_price INTEGER,
+    status        TEXT    NOT NULL,
+    winner_id     TEXT,
+    winning_bid   INTEGER,
+    purchase_id   INTEGER,
+    reminders     TEXT,
+    ends_at       INTEGER NOT NULL,
+    -- ends_at + the anti-snipe cap, fixed at creation so extensions can never
+    -- roll a lot forward indefinitely.
+    end_cap       INTEGER NOT NULL,
+    extended_ms   INTEGER NOT NULL DEFAULT 0,
+    created_by    TEXT    NOT NULL,
+    created_at    INTEGER NOT NULL,
+    sold_at       INTEGER,
+    delivered_at  INTEGER,
+    close_reason  TEXT,
+    updated_at    INTEGER NOT NULL
+  );
+
+  CREATE INDEX IF NOT EXISTS auction_lots_live
+    ON auction_lots (guild_id, status, ends_at);
+
+  CREATE TABLE IF NOT EXISTS auction_bids (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    lot_id     INTEGER NOT NULL,
+    guild_id   TEXT    NOT NULL,
+    user_id    TEXT    NOT NULL,
+    user_name  TEXT,
+    amount     INTEGER NOT NULL,
+    status     TEXT    NOT NULL DEFAULT 'held', -- held | outbid | won | refunded
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+  );
+
+  CREATE INDEX IF NOT EXISTS auction_bids_lot
+    ON auction_bids (lot_id, status, amount);
+
+  CREATE INDEX IF NOT EXISTS auction_bids_member
+    ON auction_bids (guild_id, user_id, id);
+
+  -- The one channel where numbers are bids. A missing row means auctions are
+  -- not usable yet: /auction channel sets it.
+  CREATE TABLE IF NOT EXISTS auction_settings (
+    guild_id   TEXT PRIMARY KEY,
+    channel_id TEXT,
+    updated_at INTEGER NOT NULL
+  );
+
   CREATE TABLE IF NOT EXISTS character_reservations (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     guild_id    TEXT    NOT NULL,
@@ -792,6 +857,9 @@ const COLUMN_MIGRATIONS = [
   ['coin_settings', 'transfer_min_age_days', 'INTEGER NOT NULL DEFAULT 30'],
   ['coin_settings', 'transfer_alert_threshold', 'INTEGER NOT NULL DEFAULT 200'],
   ['profile_meta', 'coins_seeded_at', 'INTEGER'],
+  // An auction win writes the same purchase row a shop purchase would, and the
+  // unique index below makes settlement retry-safe after a crash.
+  ['store_purchases', 'auction_id', 'INTEGER'],
 ];
 
 function applyMigrations(db) {
@@ -803,6 +871,15 @@ function applyMigrations(db) {
     db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
     logger.info(`Migrated SQLite: added ${table}.${column}`);
   }
+
+  // One purchase row per auction win. The index is created after the ALTER so
+  // an existing database has the column; INSERT OR IGNORE uses it to make a
+  // settlement retry harmless.
+  db.exec(
+    `CREATE UNIQUE INDEX IF NOT EXISTS store_purchases_auction
+       ON store_purchases (auction_id)
+      WHERE auction_id IS NOT NULL`,
+  );
 }
 
 /**

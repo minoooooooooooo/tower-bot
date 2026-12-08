@@ -44,6 +44,8 @@
         </div>
       </section>
 
+      <section id="auction" class="auction" hidden></section>
+
       <nav id="tabs" class="tabs" aria-label="أقسام المتجر"></nav>
       <main id="grid" class="grid"></main>
       <p id="empty" class="empty" hidden>ما فيه شي هنا.</p>
@@ -62,6 +64,24 @@
           <div id="sheet-admin" class="sheet-admin"></div>
           <button id="sheet-action" class="primary"></button>
           <p id="sheet-note" class="sheet-note"></p>
+        </div>
+      </section>
+    </div>
+
+    <div id="bid-sheet" class="sheet" hidden>
+      <div class="sheet-backdrop" data-bid-close></div>
+      <section class="sheet-card" role="dialog" aria-modal="true" aria-labelledby="bid-title">
+        <button class="sheet-close" data-bid-close aria-label="إغلاق">×</button>
+        <div class="sheet-body">
+          <span class="rarity" style="color: var(--legendary)">مزاد</span>
+          <h2 id="bid-title"></h2>
+          <p id="bid-summary" class="sheet-summary"></p>
+          <div class="field">
+            <label for="bid-amount">مبلغ المزايدة</label>
+            <input id="bid-amount" type="number" min="1" step="1" inputmode="numeric" />
+          </div>
+          <button id="bid-action" class="primary">احجز المزايدة</button>
+          <p id="bid-note" class="sheet-note"></p>
         </div>
       </section>
     </div>

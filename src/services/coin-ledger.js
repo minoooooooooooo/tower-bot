@@ -15,18 +15,30 @@ export const COIN_TYPE_LABELS = {
   transfer_out: 'تحويل خارج',
   purchase: 'شراء',
   refund: 'استرجاع',
+  auction_hold: 'حجز مزاد',
+  auction_release: 'استرجاع حجز',
   admin_add: 'إضافة مشرف',
   admin_remove: 'خصم مشرف',
   adjust: 'تعديل',
 };
 
-export const COIN_FILTERS = ['all', 'earn', 'transfer', 'purchase', 'refund', 'admin', 'backfill'];
+export const COIN_FILTERS = [
+  'all',
+  'earn',
+  'transfer',
+  'purchase',
+  'auction',
+  'refund',
+  'admin',
+  'backfill',
+];
 
 export const COIN_FILTER_LABELS = {
   all: 'كل الحركة',
   earn: 'مكافآت المستويات',
   transfer: 'التحويلات',
   purchase: 'المشتريات',
+  auction: 'المزاد',
   refund: 'الاسترجاعات',
   admin: 'تعديلات المشرفين',
   backfill: 'الأرصدة الافتتاحية',
@@ -40,6 +52,8 @@ function filterTypes(filter) {
       return ['transfer_in', 'transfer_out'];
     case 'purchase':
       return ['purchase'];
+    case 'auction':
+      return ['auction_hold', 'auction_release'];
     case 'refund':
       return ['refund'];
     case 'admin':

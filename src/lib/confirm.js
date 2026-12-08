@@ -65,6 +65,7 @@ export async function registerConfirmation({
   run,
   command,
   timeout = CONFIRM_TIMEOUT_MS,
+  deleteTrigger = false,
 }) {
   const key = keyFor(ctx.guildId, ctx.channelId, ctx.user.id);
   const entry = {
@@ -72,6 +73,7 @@ export async function registerConfirmation({
     message,
     command: command ?? ctx.commandName,
     expiresAt: Date.now() + timeout,
+    deleteTrigger,
     timer: null,
   };
 
@@ -139,6 +141,10 @@ export async function handleConfirmation(message, client) {
   // The prompt has served its purpose; keep the channel clean before the
   // action posts its own result.
   await entry.message?.delete?.().catch(() => {});
+
+  // Auction bids set this: the typed number and the "confirm" word are both
+  // noise once the bid is in the database.
+  if (entry.deleteTrigger) await message.delete().catch(() => {});
 
   if (CANCEL_WORDS.has(word)) {
     await message

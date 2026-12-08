@@ -1,18 +1,19 @@
 # Handoff — Discord bot
 
-Last updated: 2026-12-06. Read this before continuing work. It exists so a fresh
+Last updated: 2026-12-08. Read this before continuing work. It exists so a fresh
 OpenCode session can resume without the original conversation.
 
 ## Status
 
-The bot is **built and running locally** from `start.bat`. Forty-seven commands are
+The bot is **built and running locally** from `start.bat`. Fifty-six commands are
 implemented: `/ping`, `/help`, `/botinfo`, `/color`, `/colors`, `/birthday`, `/welcome`,
 `/clear`, `/top`, `/rank`, `/topchannels`, `/compare`, `/serverstats`, `/topemojis`, `/summary`, `/watch`,
 `/glossary`, `/autoreport`, `/alias`, the profile lookup and moderation packages, the
 generated profile cards (`/profile`, `/profile-edit`, `/background`), `/rank`, the emoji package
 (`/topemojis`, `/emojibackfill`), the ticket package (`/ticket`), the exile package
-(`/exile-setup`, `/exile-role`, `/exile`, `/exile-release`, `/exile-list`, `/exile-log`) and the
-economy package (`/economy`).
+(`/exile-setup`, `/exile-role`, `/exile`, `/exile-release`, `/exile-list`, `/exile-log`), the
+economy package (`/economy`, `/coins`, `/coin-log`, `/store`, `/store-config`) and
+the auction package (`/auction`).
 
 **Source is on GitHub:** <https://github.com/minoooooooooooo/tower-bot>
 (public, branch `main`). Pushed 2026-10-31 with Git 2.56.0 + `gh` browser auth; no
@@ -35,7 +36,7 @@ undeletable. The server was deleted and recreated; the new node logged in on the
 first attempt. Current state (boot 10:29 UTC): Node **26.12.1**, `Logged in as
 11/10#8627`, `SQLite ready at /home/container/data/bot.db`, scheduler running,
 slash commands registered instantly in "𝗧𝗵𝗲 𝗧𝗼𝘄𝗲𝗿 v2". The process now loads
-**55 commands / 8 events** (birthday, welcome, clear, lock/unlock, colors, color, activity,
+**56 commands / 8 events** (birthday, welcome, clear, lock/unlock, colors, color, activity,
 emoji stats, profile lookups and cards, backgrounds, nicknames, roles, moderation, summary, watch,
 glossary, autoreport, alias, tickets, the six exile commands, and `/economy`). The profile cards add `@napi-rs/canvas`, so the panel
 must run an install on the next restart before `/profile` can import.
@@ -1022,6 +1023,33 @@ The Activity storefront mirrors the slash surface, including rent, so a member n
 - `POST /api/buy` accepts `mode: 'rent' | 'permanent'` and passes it to `buyStoreItem`, so pricing, role/emoji/title/background delivery, the renter role and the expiry scheduler are the exact same code path as `/store buy`.
 - **Characters stay permanent.** The Characters tab and `/api/character/buy` are untouched: no rent metadata is shaped for them and no mode is sent.
 
+### Auctions (`/auction` + the bid channel)
+
+One unique lot at a time, dropped by staff, with bids typed as plain numbers in a dedicated channel. All subcommands live under `/auction`; there is no `bid` command.
+
+- **Schema.** `auction_lots` (status, start/reserve, `ends_at`, fixed `end_cap`, `extended_ms`, `close_reason`, winner, `delivered_at`, reminders JSON), `auction_bids` (`held | outbid | won | refunded`), `auction_settings` (the one bid channel per guild). `store_purchases.auction_id` plus a unique partial index make an auction delivery retry-safe.
+- **Setting the channel.** `/auction channel [#channel]` (Manage Server) stores it and checks Send Messages, Embed Links, Read Message History and Manage Messages. With no row, auctions are disabled and `/auction drop` refuses.
+- **Typed bids.** `handleAuctionMessage` runs after the confirmation handler in `messageCreate`. A message that is only a whole number (Arabic-Indic/Persian digits and `1,500` accepted) is a bid in that channel; anything with words is ordinary chat. A numeric message while no lot is live is ignored silently.
+- **Escrow, exactly like a transfer prompt.** The number triggers a reply that names the lot and warns that the amount is held until outbid; `confirm`/`تأكيد` runs `placeBid`, `إلغاء` drops it. The number, the prompt and the confirm word are all deleted, and the success/error replies auto-delete after 10–15s.
+- **The hold is a real movement.** `placeBid` deducts from `profiles.coins` and writes `auction_hold` (burned). An outbid bid is returned with `auction_release` (a refund) in the same transaction. The winner's hold simply stays deducted at settlement, so settlement cannot half-charge anyone and the bidder cannot spend escrowed coins elsewhere.
+- **Rules enforced in `checkBid`:** bid > current top, at least the start price when there are no bids, no self-outbidding, enough balance, and **refused when the bidder already owns the item** (permanent background or owned character).
+- **Anti-snipe:** a bid inside the last 10 minutes moves the end to 10 minutes after the bid, capped at `end_cap` (original end + 60 minutes). `extended_ms` records the total extension; the clock is re-rendered in the pinned card.
+- **Settlement is status-guarded:** `live → settling → sold | unsold | refunded | failed`, and `live → cancelled`. A 30-second scheduler finishes interrupted `settling` rows first, then closes due lots, sends the 1-hour/10-minute reminders (only when a bid exists), edits the card to the result embed, posts one result line and DMs the winner. Two ticks or a restart cannot close a lot twice.
+- **Delivery.** Catalogue `background`s and `title`s and `character`s are handed over automatically (the purchase row is the entitlement, with `auction_id`). Every other type is a **custom** lot: it settles as `sold` awaiting manual handover, `/auction deliver <id>` marks it delivered and DMs the winner, and `/auction refund <id>` returns the winning bid if it cannot be delivered. A live rental of a won background is retired because the entitlement is permanent now.
+- **Staff surface:** `view` (public), `history` (public), `list`, `channel`, `drop`, `cancel`, `close`, `deliver`, `refund` (Manage Server). `drop` takes `type` (`custom | catalog | character`), `title`, `description`, `start`, `reserve`, `hours`, `image`, and autocompleted `key`/`character`. `catalog` refuses items that need member input (role/emoji/xp/behavior) — those go through `custom`.
+- **Starting price:** when the lot is already priced (a catalogue item or a character), the bot suggests **half the price, rounded up**; `start` overrides it. A custom lot has no reference, so staff must type a start.
+- **Defaults:** 12-hour duration (1–48 allowed), no bids or reserve not met → `unsold` with the top bid refunded and no automatic relist; staff cancel refunds every held bid.
+
+### Auctions in the Store Activity
+
+- `storefront()` adds `auction` (`auctionShape`: title, art, current bid, `minNext`, `mine`, `bidCount`, `endsAt`, `extended`, `custom`) or `null`.
+- The storefront shows a gold banner above the tabs with the art, a countdown refreshed every 30 seconds, the current top bid and **زايد**. The bid sheet explains the hold, defaults the input to `minNext`, and blocks bidding in `?demo`.
+- `POST /api/auction/bid` → `bidFromActivity` runs the same `placeBid`, so the Activity and the channel share escrow and rules. A successful Activity bid also posts `🔨 <@member> زايد …` in the bid channel and refreshes the pinned card; the API model returns the new balance and shape, so the banner and wallet update without a reload.
+
+### Rotation automation (idea only — not built)
+
+The operator wants the bot to eventually show only 8 items, hide the rest, and pick 4 of those 8 for a random discount, instead of staff bundling items by hand. **Not implemented** and not part of this change; it would replace or sit on top of `store-rotations`, so revisit it only when the operator asks.
+
 ## Key decisions
 
 - **Node 26.13 LTS portable** in `.tools/node` (no admin install, no system changes).
@@ -1087,7 +1115,7 @@ The Activity storefront mirrors the slash surface, including rent, so a member n
 - **Economy work starts with measurement, not mechanics.** Phase 0 is `/economy` + a public log + a monthly card; minting rates, caps, a floor price or a market must wait until minted/burned numbers exist for at least one full month. Building a sink before knowing the source is how a currency gets a second, unrelated balance.
 - **The mint rate is uncapped on purpose, and any future cap must be a cutover.** 5 points → 1 XP, 100 XP → 1 level, 5 coins per level is **1 coin per 100 linked Vex+Nightmare points**, with no ceiling. `profiles.level_coins_paid` is the ratchet that says what has already been paid, so introducing a cap must pay new levels under the new rule from a chosen level onward. Recomputing `level_coins_paid` from scratch would retroactively change every balance and every purchase.
 - **`/coins` still has no transfer law.** There is no weekly cap, no account-age check and (before this change) no public record. The public log now makes transfers **visible**, which is the measurement half; a cap is a product decision that belongs with the Phase 1 numbers, and it must land in `transferCoins` (the single write path) rather than in the command.
-- **Escrow does not exist yet.** An auction or a contract needs a held-balance primitive (a row that removes coins from `profiles.coins` without recording them as burned). Neither is built; `coin_transactions` only knows final movements.
+- **Escrow exists now, as a signed movement.** An auction hold deducts from `profiles.coins` and writes an `auction_hold` row, so the coins are genuinely unavailable; an outbid writes `auction_release`. Treating the hold as a burn and the release as a refund keeps `/economy` self-correcting instead of inventing a third balance column that could drift from `profiles.coins`. A future contract system should reuse this pair rather than add a second escrow table.
 
 ## Known issues / caveats
 
@@ -1109,7 +1137,7 @@ The Activity storefront mirrors the slash surface, including rent, so a member n
 ## Next steps
 
 - [ ] Confirm the bot was re-invited with permissions `275146697792` (includes **Manage Messages** for `/clear`).
-- [ ] Restart `start.bat` and confirm `Loaded 41 command(s)` and `Registered 41 slash command(s)`.
+- [ ] Restart `start.bat` and confirm `Loaded 56 command(s)` and `Registered 56 slash command(s)`.
 - [ ] Create a `Birthday` role, drag the bot's role above it, run `/birthday role @Birthday`.
 - [ ] Set the real fallback time zone: `/birthday timezone default:true <IANA zone>`, then have members run `/birthday timezone <IANA zone>` for their own.
 - [ ] Pick a greeting channel with `/birthday channel #birthdays` and confirm it has Send Messages + Embed Links.
@@ -1173,6 +1201,13 @@ The Activity storefront mirrors the slash surface, including rent, so a member n
 - [ ] Let one rental lapse (or force `expires_at` back on a test row) and confirm only the rented entitlement is revoked, the renter role drops when the last rental is gone, and the purchase stays in `/store owned` as expired.
 - [ ] **Set up two or three Friday rotations** (3–4 items each) with `/store-config rotation-add` + `rotation-item`, run `/store-config rotation-pick`, and confirm `/store browse` shows the shelf, a discounted line and a discounted purchase. Leave one bundle current and confirm the next Friday tick picks a different one.
 - [ ] **Check renting from the Activity:** open the store, pick a title or background and switch the sheet to **إيجار**; confirm the charge, the deadline and the renter role match `/store buy mode:rent`. Renew from the sheet (the action becomes **تجديد**) and confirm the deadline stacks. Confirm a rented background shows **تفعيل** plus a **تجديد** button, and that the Characters tab has no rent option.
+- [ ] **Set up auctions on the host:** restart so the new build pulls, then `/auction channel channel:#auctions`. The bot needs **Send Messages**, **Embed Links**, **Read Message History** and **Manage Messages** there (it deletes bid messages and edits the pinned card).
+- [ ] `/auction drop type:custom title:"..." description:"..." start:100 hours:12`; confirm the card is posted and pinned. Type `150` in the bid channel as an alt, expect the hold warning, then `تأكيد`; confirm the card, the bidder's balance and `/coin-log` (filter `auction`) all update.
+- [ ] Bid from a second alt and confirm the first bidder's coins return; try a low bid, a self-bid, a bid above the balance and a bid on an item the member owns — all must be refused with the right line.
+- [ ] Test a `catalog` background/title and a `character` lot: settlement should deliver automatically, the character should appear in the Activity collection, and a title should be visibly applied. Test one `custom` lot and finish it with `/auction deliver`. Use `/auction refund` on a paid custom lot that cannot be delivered.
+- [ ] Test the clock: `/auction close` (early close), `/auction cancel` (refund), a reserve above the top bid, and a bid inside the last 10 minutes (the card should show the extension). Restart the bot mid-lot and confirm the scheduler finishes a settlement and still closes the lot exactly once.
+- [ ] Open the Store Activity during a live lot: the gold banner should show the countdown and the top bid; press **زايد**, enter a number, and confirm the balance, the banner and the bid-channel announcement all update.
+- [ ] After the auction passes, push and **panel Restart**; the new tables are created by `applyMigrations` on the first boot.
 
 ### Arabic conversion batches
 
@@ -1200,6 +1235,9 @@ The Activity storefront mirrors the slash surface, including rent, so a member n
 - Rotation integration test on a temp DB: the local Friday window for Monday 2026-12-07 came out as `2026-12-04T00:00Z`–`2026-12-11T00:00Z`; a second pick in the same week returned the same bundle with `changed:false`; a forced pick excluded the current bundle while another existed; a 20% rotation priced a 60-coin title at 48 and a 3-coin rent at 3, and a real purchase charged 48; adding and removing an item round-tripped; deleting the live bundle cleared the shelf state. A serialisation check confirmed the six new subcommands and their options, and that `/store-config` stays under Discord's 25-subcommand cap.
 - Activity rent test on a temp DB (stubbed client/guild/member): `storefront` marked the title rentable at 3/week with a 3 renewal, the role rent-only at 5, left XP unrentable, and shaped the background design with the same rent; `buyFromActivity` with `mode:rent` charged 3, reported `mode:rent` and a week-long deadline; the next call was a renewal that stacked another week at 3; `mode:permanent` charged 60 and retired the rental; renting the permanently owned title returned `reason:owned`; a 20% Friday shelf produced `basePrice:60`/`price:48` and rent 3 (role 5→4). The `?demo` storefront was also driven in a real browser: the title card shows the rent line and a rented deadline, its sheet defaults to **تجديد**, the role card shows the weekly rent as its only price (no permanent 120), the role sheet has only the rent pill and no colour inputs (a highlighted hint points at the `لون` and `ألوان` aliases), an unowned design shows the دائم/إيجار toggle and charges the rent label, a rented design shows **تفعيل** plus **تجديد**, and a permanently owned design shows no rent line. No console errors.
 - Coin mark check: `assets/profile/coin.png` is 512×512 with a transparent background (trimmed to the artwork); the demo storefront loads the wallet icon and all five price pills from `assets/coin.png` at 18/17 px with no console errors; a profile-card render places the logo beside `1,234` and still returns a PNG. The card draws the mark at 76 px; the still PNG uses `saturate(1.35) contrast(1.08)` and the animated overlay uses `saturate(2.2) contrast(1.3) hue-rotate(6deg)`. A regression render over a dark panning wallpaper confirms every GIF frame keeps an intact octagon and white tower instead of white/dark blobs (the earlier 1.35 lift was not enough on dark wallpapers).
+- Auction integration test on a temp DB (35 checks): the channel setting round-trips; a custom lot escrows a bid (`auction_hold`, balance drops), a higher bid refunds the previous holder in full (`auction_release`), and low bids, self-bids, over-balance bids and items the member already owns are refused. Settlement of a custom lot lands as `sold` awaiting delivery with the winner and amount recorded, a second settle is refused, `markDelivered` sticks, and a refund after delivery is blocked. A character lot delivers automatically (the `store_purchases` row carries `auction_id`, ownership reads back), the owner cannot bid on the same character again, a reserve above the top bid ends `unsold` with the hold returned and `close_reason='reserve'`, staff cancel refunds in full, a bid inside the last 10 minutes extends to +10 minutes and records `extended_ms`, and a lot with no bids ends `unsold` with `close_reason='no-bids'`. The Activity shape reports the top bid, `minNext` and `mine`; `parseBidAmount` accepts Latin/Arabic/Persian digits and `1,500`, and rejects words, decimals, negatives and blanks.
+- Auction Activity test on a temp DB with a stubbed client/guild/channel (15 checks): `POST`-level `bidFromActivity` escrows the amount, returns the new balance and shape, and posts the `<@member> زايد …` line in the bid channel; a self-bid, an insufficient balance (the message names the balance) and a stale lot id are all refused without moving coins.
+- The `?demo` storefront was driven in a real browser with the auction banner: the gold banner renders the title, description, top bid, `minNext`, bid count, held bid and a live `3س 25د` countdown; **زايد** opens the bid sheet with `261` prefilled (input `min=261`) and the held-funds/no-withdrawal note; pressing the action in demo shows the demo toast. No console errors.
 - The activity server was also exercised without `ACTIVITY_ENABLED` during the normal fake-token load test, where it correctly does not start.
 - Tunnel integration test on this PC (real network): `TUNNEL_ENABLED=1` downloaded `cloudflared` into the temp `data/tunnel/`, spawned it against a local server, printed `Store activity public URL: https://…trycloudflare.com`, saved `data/tunnel-url.txt`, and a `fetch` through the public address returned the local server's `200 hello from the bot`. A newly created name needed about two minutes before DNS answered (documented).
 - Address announcement test with a mocked client: the configured channel receives a message containing the URL with mentions suppressed, an unset id never touches Discord, an invalid id is ignored, a failed fetch is swallowed, and a non-text channel is refused without throwing. A trailing slash (single or repeated) is stripped, the address is wrapped in a code block, and an empty address is ignored.

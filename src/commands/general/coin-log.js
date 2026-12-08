@@ -43,6 +43,11 @@ const FILTER_ALIASES = {
   purchases: 'purchase',
   bought: 'purchase',
   buy: 'purchase',
+  auction: 'auction',
+  auctions: 'auction',
+  bid: 'auction',
+  bids: 'auction',
+  مزاد: 'auction',
   refund: 'refund',
   refunds: 'refund',
   admin: 'admin',
@@ -114,6 +119,12 @@ function describe(row, userId) {
     case 'refund': {
       const key = detail.itemKey ? String(detail.itemKey).replace(/^design:/, '') : '';
       return key ? short(key, 24) : '';
+    }
+    case 'auction_hold':
+      return detail.lotTitle ? short(detail.lotTitle, 24) : 'مزاد';
+    case 'auction_release': {
+      const title = detail.lotTitle ? short(detail.lotTitle, 24) : 'مزاد';
+      return detail.outbid ? `${title} · انزايد عليك` : title;
     }
     case 'transfer_in':
       return detail.fromUserId ? `من <@${detail.fromUserId}>` : '';

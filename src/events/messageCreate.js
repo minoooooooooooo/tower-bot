@@ -6,6 +6,7 @@ import { parseArgs } from '../lib/parse-args.js';
 import { runCommand } from '../lib/run-command.js';
 import { aliasAllowsChannel, getAlias } from '../services/alias-store.js';
 import { runAliasCommand } from '../services/alias-runner.js';
+import { handleAuctionMessage } from '../services/auction-channel.js';
 import { recordMessage } from '../services/activity-store.js';
 import { recordEmojiMessage } from '../services/emoji-store.js';
 import { handleKeywordAlerts } from '../services/watch.js';
@@ -60,6 +61,14 @@ export default {
       if (await handleConfirmation(message, client)) return;
     } catch (error) {
       logger.error('Confirmation handling failed', error);
+    }
+
+    // In the auction channel a bare number is a bid, not chat. The handler only
+    // claims messages in that channel; everywhere else it returns immediately.
+    try {
+      if (await handleAuctionMessage(message)) return;
+    } catch (error) {
+      logger.error('Auction bid handling failed', error);
     }
 
     const usedPrefix = resolvePrefix(message.content, client);
