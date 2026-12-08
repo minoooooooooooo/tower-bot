@@ -849,7 +849,7 @@ function openItemSheet(item) {
       'beforeend',
       `<div class="field"><label for="role-name">اسم الرتبة</label>
         <input id="role-name" type="text" maxlength="32" placeholder="الغروب" autocomplete="off"></div>
-      <span class="card-meta">تنشأ الرتبة بدون لون. تغيّر لونها بعدين بأمر <b>/color</b>، وتشوف الألوان بأمر <b>/colors</b>.</span>`,
+      <span class="sheet-hint">تنشأ الرتبة بدون لون. تغيّر لونها بعدين بأمر <b>لون</b>، وتشوف كل الألوان بأمر <b>ألوان</b>.</span>`,
     );
 
     $('#role-name').addEventListener('input', refresh);
@@ -2087,7 +2087,7 @@ function demoData() {
       key: 'custom-role',
       type: 'role',
       name: 'رتبة خاصة',
-      summary: 'ينشئ لك رتبة خاصة باسمك ويعطيك إياها. تقدر تغيّر لونها بعدين بأمر /color.',
+      summary: 'ينشئ لك رتبة خاصة باسمك ويعطيك إياها. تقدر تغيّر لونها بعدين بأمر لون.',
       price: 120,
       amount: 1,
       limit: 1,

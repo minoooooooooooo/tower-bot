@@ -697,6 +697,21 @@ button {
   line-height: 1.55;
 }
 
+.sheet-hint {
+  padding: 10px 12px;
+  border: 1px solid rgba(126, 167, 255, 0.28);
+  border-radius: 12px;
+  background: rgba(126, 167, 255, 0.08);
+  color: var(--text);
+  font-size: 12px;
+  line-height: 1.7;
+}
+
+.sheet-hint b {
+  color: var(--gold);
+  font-weight: 800;
+}
+
 .sheet-controls {
   display: flex;
   flex-direction: column;
