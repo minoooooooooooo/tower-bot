@@ -6,6 +6,7 @@ import {
 } from 'discord.js';
 import { config } from '../../config.js';
 import { formatNumber } from '../../lib/activity-format.js';
+import { askConfirmation } from '../../lib/confirm.js';
 import { COLORS, embed } from '../../lib/embeds.js';
 import { PAGER_PAGE_SIZE, attachPager, pagerMessage, withPager } from '../../lib/pager.js';
 import { errorReply, okReply, warnReply } from '../../lib/replies.js';
@@ -29,15 +30,32 @@ import {
 } from '../../services/rentals.js';
 import {
   MAX_DISCOUNT,
-  activeRotation,
+  MAX_SLOTS,
+  ROTATION_TYPES,
+  RotationError,
+  activeShelf,
+  clearRotationOverride,
   deleteRotation,
   getRotation,
+  getRotationSettings,
+  listRotationOverrides,
   listRotations,
-  pickRotation,
+  pickShelf,
+  rotationPeriod,
   saveRotation,
+  saveRotationSettings,
   setRotationItem,
+  setRotationOverride,
+  shelfDiscount,
 } from '../../services/store-rotation.js';
+import { rotationEligibleItems } from '../../services/store-shelf.js';
 import { STORE_TYPE_LABELS } from '../../services/store-catalog.js';
+
+const ROTATION_TYPE_LABELS = {
+  background: 'الخلفيات',
+  title: 'الألقاب',
+  character: 'الشخصيات',
+};
 
 const SUBCOMMANDS = new Set([
   'list',
@@ -54,6 +72,15 @@ const SUBCOMMANDS = new Set([
   'rotation-unitem',
   'rotation-delete',
   'rotation-pick',
+  'rotation-mode',
+  'rotation-toggle',
+  'rotation-slots',
+  'rotation-discounted',
+  'rotation-discount-range',
+  'rotation-categories',
+  'rotation-hide',
+  'rotation-force',
+  'rotation-clear',
 ]);
 
 const SUBCOMMAND_ALIASES = {
@@ -80,6 +107,19 @@ const SUBCOMMAND_ALIASES = {
   'rot-unitem': 'rotation-unitem',
   'rot-delete': 'rotation-delete',
   'rot-pick': 'rotation-pick',
+  'rot-mode': 'rotation-mode',
+  'rot-toggle': 'rotation-toggle',
+  'rot-slots': 'rotation-slots',
+  'rot-discounted': 'rotation-discounted',
+  'rot-discounts': 'rotation-discounted',
+  'rot-range': 'rotation-discount-range',
+  'rot-categories': 'rotation-categories',
+  'rot-hide': 'rotation-hide',
+  'rot-force': 'rotation-force',
+  'rot-clear': 'rotation-clear',
+  'rotation-unforce': 'rotation-clear',
+  force: 'rotation-force',
+  unforce: 'rotation-clear',
 };
 
 function ephemeral(payload) {
@@ -90,14 +130,8 @@ function periodLabel(days) {
   return days === 7 ? '7 أيام' : `${days} يومًا`;
 }
 
-async function requireManageServer(ctx) {
-  if (ctx.member?.permissions?.has(PermissionFlagsBits.ManageGuild)) return true;
-
-  await ctx.fail(
-    ephemeral(errorReply('صلاحيات ناقصة', 'تحتاج **إدارة السيرفر** عشان تغيّر المتجر.')),
-  );
-
-  return false;
+function cmd(ctx, sub) {
+  return ctx.isSlash ? `/store-config ${sub}` : `${config.prefix}store-config ${sub}`;
 }
 
 function subcommandOf(ctx) {
@@ -119,6 +153,72 @@ function prefixRest(ctx) {
 function itemOf(ctx) {
   if (ctx.isSlash) return ctx.getString('item');
   return prefixRest(ctx)[0] ?? null;
+}
+
+function parseOnOff(value) {
+  const text = String(value ?? '').trim().toLowerCase();
+
+  if (['on', 'true', 'yes', '1', 'enable', 'enabled'].includes(text)) return true;
+  if (['off', 'false', 'no', '0', 'disable', 'disabled'].includes(text)) return false;
+
+  return null;
+}
+
+function parseInteger(value) {
+  if (value === undefined || value === null || value === '') return null;
+
+  const number = Number(value);
+
+  return Number.isSafeInteger(number) ? number : null;
+}
+
+function truncateLines(lines, max = 18) {
+  if (lines.length <= max) return lines.join('\n');
+
+  return [...lines.slice(0, max), `… و **${lines.length - max}** غيرها`].join('\n');
+}
+
+/**
+ * Resolves an item the rotation can hold: any priced catalogue item or a
+ * priced character. Used by the per-week overrides, which may not touch an
+ * item the shop hides for other reasons.
+ */
+function rotationItemOf(guildId, query) {
+  const raw = String(query ?? '').trim().toLowerCase();
+  if (!raw) return null;
+
+  const eligible = rotationEligibleItems(guildId);
+
+  return (
+    eligible.find((item) => item.key.toLowerCase() === raw) ??
+    eligible.find((item) => String(item.name ?? '').toLowerCase() === raw) ??
+    eligible.find((item) => item.key.toLowerCase().includes(raw)) ??
+    eligible.find((item) => String(item.name ?? '').toLowerCase().includes(raw)) ??
+    null
+  );
+}
+
+function rotationNames(guildId) {
+  return new Map(
+    rotationEligibleItems(guildId).map((item) => [item.key, item.name ?? item.key]),
+  );
+}
+
+async function saveSettings(ctx, patch) {
+  try {
+    return saveRotationSettings(ctx.guildId, patch);
+  } catch (error) {
+    if (error instanceof RotationError) {
+      await ctx.fail(ephemeral(errorReply('إعداد غير صالح', error.message)));
+      return null;
+    }
+
+    throw error;
+  }
+}
+
+function nextPickNote(ctx) {
+  return `يطبّق على الرف الجاي. عشان تطبّقه الحين استخدم \`${cmd(ctx, 'rotation-pick')}\`.`;
 }
 
 function listPage(ctx, page, pages) {
@@ -222,7 +322,7 @@ function listPage(ctx, page, pages) {
     fields,
     footer: [
       pages > 1 ? `صفحة ${page} / ${pages}` : null,
-      `تغيّره بـ ${ctx.isSlash ? '/store-config' : `${config.prefix}store-config`} price|rent|rental-role|rotation`,
+      `تغيّره بـ ${ctx.isSlash ? '/store-config' : `${config.prefix}store-config`} price|rent|rental-role|rotation-list`,
     ]
       .filter(Boolean)
       .join(' · '),
@@ -235,6 +335,13 @@ function unknownItem(ctx, query) {
   return errorReply(
     'صنف غير معروف',
     `ما لقيت \`${query}\`. شوف المفاتيح بـ \`${ctx.isSlash ? '/store-config list' : `${config.prefix}store-config list`}\`.`,
+  );
+}
+
+function unknownRotationItem(ctx, query) {
+  return errorReply(
+    'صنف غير معروف',
+    `ما لقيت \`${query}\` في المنتجات القابلة للدوران. شوفها بـ \`${cmd(ctx, 'rotation-list')}\`.`,
   );
 }
 
@@ -383,6 +490,370 @@ async function handleRentalRole(ctx) {
   );
 }
 
+/* ── Rotation settings ───────────────────────────────────────────────────── */
+
+async function handleRotationMode(ctx) {
+  const raw = String(
+    (ctx.isSlash ? ctx.getString('mode') : prefixRest(ctx)[0]) ?? '',
+  ).trim().toLowerCase();
+  const mode = raw === 'auto' || raw === 'automatic' ? 'auto' : raw === 'manual' ? 'manual' : null;
+
+  if (!mode) {
+    await ctx.fail(
+      ephemeral(
+        errorReply(
+          'نمط غير معروف',
+          `اختر \`auto\` أو \`manual\`، مثل \`${cmd(ctx, 'rotation-mode auto')}\`.`,
+        ),
+      ),
+    );
+    return;
+  }
+
+  const settings = await saveSettings(ctx, { mode });
+  if (!settings) return;
+
+  const note =
+    settings.mode === 'manual' &&
+    !listRotations(ctx.guildId).some((rotation) => rotation.enabled && rotation.items.length > 0)
+      ? '\nما فيه دورة يدوية جاهزة، فرف هذا الأسبوع بيكون فاضي.'
+      : '';
+
+  await ctx.reply(
+    ephemeral(
+      okReply(
+        settings.mode === 'manual' ? 'صار الرف يدوي' : 'صار الرف تلقائي',
+        (settings.mode === 'manual'
+          ? 'الرف يختار دورة جاهزة من دوراتك، وباقي المتجر يظل ظاهر.'
+          : 'الرف يختار منتجات عشوائية وخصومات من الفئات المختارة.') +
+          `\n${nextPickNote(ctx)}${note}`,
+      ),
+    ),
+  );
+}
+
+async function handleRotationToggle(ctx) {
+  const raw = ctx.isSlash ? ctx.getBoolean('enabled') : parseOnOff(prefixRest(ctx)[0]);
+
+  if (raw === null || raw === undefined) {
+    await ctx.fail(
+      ephemeral(
+        errorReply('حدّد الحالة', `استخدم \`${cmd(ctx, 'rotation-toggle on')}\` أو \`off\`.`),
+      ),
+    );
+    return;
+  }
+
+  const settings = await saveSettings(ctx, { enabled: raw });
+  if (!settings) return;
+
+  await ctx.reply(
+    ephemeral(
+      okReply(
+        settings.enabled ? 'شغّلنا الدوران' : 'قفلنا الدوران',
+        settings.enabled
+          ? `الرف ينزل مع أول فحص أو ${cmd(ctx, 'rotation-pick')}.`
+          : 'المتجر رجع كامل، بدون رف وبدون خصومات، من الحين.',
+      ),
+    ),
+  );
+}
+
+async function handleRotationSlots(ctx) {
+  const raw = ctx.isSlash ? ctx.getInteger('slots') : parseInteger(prefixRest(ctx)[0]);
+
+  if (!Number.isSafeInteger(raw) || raw < 1 || raw > MAX_SLOTS) {
+    await ctx.fail(
+      ephemeral(
+        errorReply(
+          'عدد غير صحيح',
+          `عدد المنتجات المعروضة من **1** إلى **${MAX_SLOTS}**.`,
+        ),
+      ),
+    );
+    return;
+  }
+
+  const settings = await saveSettings(ctx, { slots: raw });
+  if (!settings) return;
+
+  await ctx.reply(
+    ephemeral(
+      okReply(
+        'تم تحديد عدد المعروض',
+        `الرف يعرض **${settings.slots}** منتجات، منها **${settings.discounted}** بخصم.\n${nextPickNote(ctx)}`,
+      ),
+    ),
+  );
+}
+
+async function handleRotationDiscounted(ctx) {
+  const raw = ctx.isSlash
+    ? ctx.getInteger('discounted')
+    : parseInteger(prefixRest(ctx)[0]);
+
+  if (!Number.isSafeInteger(raw) || raw < 0 || raw > MAX_SLOTS) {
+    await ctx.fail(
+      ephemeral(
+        errorReply(
+          'عدد غير صحيح',
+          `عدد المنتجات المخصومة من **0** إلى **${MAX_SLOTS}**، وما يقدر يتجاوز عدد المعروض.`,
+        ),
+      ),
+    );
+    return;
+  }
+
+  const settings = await saveSettings(ctx, { discounted: raw });
+  if (!settings) return;
+
+  await ctx.reply(
+    ephemeral(
+      okReply(
+        'تم تحديد عدد الخصومات',
+        `**${settings.discounted}** من **${settings.slots}** منتجات تنعرض بخصم.\n${nextPickNote(ctx)}`,
+      ),
+    ),
+  );
+}
+
+async function handleRotationDiscountRange(ctx) {
+  const rest = prefixRest(ctx);
+  const min = ctx.isSlash ? ctx.getInteger('min') : parseInteger(rest[0]);
+  const max = ctx.isSlash ? ctx.getInteger('max') : parseInteger(rest[1]);
+
+  if (
+    !Number.isSafeInteger(min) ||
+    !Number.isSafeInteger(max) ||
+    min < 0 ||
+    max < 0 ||
+    min > MAX_DISCOUNT ||
+    max > MAX_DISCOUNT
+  ) {
+    await ctx.fail(
+      ephemeral(
+        errorReply(
+          'نطاق غير صحيح',
+          `أقل وأعلى خصم من **0** إلى **${MAX_DISCOUNT}**، مثل \`${cmd(ctx, 'rotation-discount-range 15 40')}\`.`,
+        ),
+      ),
+    );
+    return;
+  }
+
+  const settings = await saveSettings(ctx, { minDiscount: min, maxDiscount: max });
+  if (!settings) return;
+
+  await ctx.reply(
+    ephemeral(
+      okReply(
+        'تم تحديد نطاق الخصم',
+        `الخصم العشوائي صار من **${settings.minDiscount}%** إلى **${settings.maxDiscount}%**.\n${nextPickNote(ctx)}`,
+      ),
+    ),
+  );
+}
+
+async function handleRotationCategories(ctx) {
+  const raw = String(
+    (ctx.isSlash ? ctx.getString('categories') : prefixRest(ctx).join(' ')) ?? '',
+  ).trim();
+
+  if (!raw) {
+    await ctx.fail(
+      ephemeral(
+        errorReply(
+          'حدّد الفئات',
+          `المتاح: ${ROTATION_TYPES.join(' · ')}. مثال: \`${cmd(ctx, 'rotation-categories background title')}\`.`,
+        ),
+      ),
+    );
+    return;
+  }
+
+  const categories = raw
+    .split(/[,\s]+/)
+    .map((value) => value.trim().toLowerCase())
+    .filter(Boolean);
+  const invalid = categories.filter((value) => !ROTATION_TYPES.includes(value));
+
+  if (invalid.length > 0) {
+    await ctx.fail(
+      ephemeral(
+        errorReply(
+          'فئة غير متاحة',
+          `ما تنفع: ${invalid.map((value) => `\`${value}\``).join('، ')}. المتاح: ${ROTATION_TYPES.join(' · ')}.`,
+        ),
+      ),
+    );
+    return;
+  }
+
+  const settings = await saveSettings(ctx, { categories });
+  if (!settings) return;
+
+  const labels = settings.categories.map(
+    (value) => ROTATION_TYPE_LABELS[value] ?? value,
+  );
+
+  await ctx.reply(
+    ephemeral(
+      okReply(
+        'تم تحديد فئات الدوران',
+        `${labels.join(' · ')}.\n` +
+          (settings.categories.includes('character')
+            ? 'الأعضاء صاروا يشوفون تبويب الشخصيات بالمعروض والمملوك.\n'
+            : 'الشخصيات رجعت للمشرفين بس.\n') +
+          nextPickNote(ctx),
+      ),
+    ),
+  );
+}
+
+async function handleRotationHide(ctx) {
+  const raw = ctx.isSlash ? ctx.getBoolean('hide') : parseOnOff(prefixRest(ctx)[0]);
+
+  if (raw === null || raw === undefined) {
+    await ctx.fail(
+      ephemeral(
+        errorReply('حدّد الحالة', `استخدم \`${cmd(ctx, 'rotation-hide on')}\` أو \`off\`.`),
+      ),
+    );
+    return;
+  }
+
+  const settings = await saveSettings(ctx, { hideRest: raw });
+  if (!settings) return;
+
+  await ctx.reply(
+    ephemeral(
+      okReply(
+        raw ? 'بنخفي باقي المتجر' : 'بنخلي المتجر كامل',
+        raw
+          ? 'النمط التلقائي يعرض الرف بس، والمملوك والمدفوع يظل ظاهر.\n' + nextPickNote(ctx)
+          : 'كل المتجر يظل ظاهر مع الرف.\n' + nextPickNote(ctx),
+      ),
+    ),
+  );
+}
+
+/* ── Per-week overrides ─────────────────────────────────────────────────── */
+
+async function handleRotationForce(ctx) {
+  const rest = prefixRest(ctx);
+  const query = ctx.isSlash ? ctx.getString('item') : rest[0] ?? null;
+  // Omitted (`undefined`) means "leave the discount alone"; a value that is
+  // present but unusable is a real error, not a silent keep.
+  const rawDiscount = ctx.isSlash ? ctx.getInteger('discount') : rest[1];
+  const discountRaw =
+    rawDiscount === undefined ? null : ctx.isSlash ? rawDiscount : Number(rawDiscount);
+
+  if (!query) {
+    await ctx.fail(
+      ephemeral(
+        errorReply(
+          'حدّد الصنف',
+          `مثال: \`${cmd(ctx, 'rotation-force profile-title 25')}\`.`,
+        ),
+      ),
+    );
+    return;
+  }
+
+  const item = rotationItemOf(ctx.guildId, query);
+
+  if (!item) {
+    await ctx.fail(ephemeral(unknownRotationItem(ctx, query)));
+    return;
+  }
+
+  if (
+    discountRaw !== null &&
+    (!Number.isSafeInteger(discountRaw) ||
+      discountRaw < 0 ||
+      discountRaw > MAX_DISCOUNT)
+  ) {
+    await ctx.fail(
+      ephemeral(
+        errorReply('خصم غير صحيح', `الخصم من **0** إلى **${MAX_DISCOUNT}** بالمئة.`),
+      ),
+    );
+    return;
+  }
+
+  setRotationOverride(ctx.guildId, item.key, { discount: discountRaw, forced: true });
+
+  const settings = getRotationSettings(ctx.guildId);
+  const shelf = activeShelf(ctx.guildId);
+  const percent = shelfDiscount(shelf, item.key);
+  const onShelf = Boolean(shelf?.keys?.has(item.key));
+
+  await ctx.reply(
+    ephemeral(
+      okReply(
+        onShelf ? 'تم تعديل الخصم' : 'ثبّتنا الصنف على الرف',
+        `**${item.name ?? item.key}** ${onShelf ? 'موجود على الرف' : 'صار ظاهر هذا الأسبوع'}` +
+          `${percent > 0 ? ` بخصم **${percent}%**` : ' بلا خصم'}.` +
+          (settings.enabled
+            ? `\nالتعديل ينشال مع \`${cmd(ctx, 'rotation-pick')}\`.`
+            : '\nالدوران مقفّل، والتعديل ما ينطبق إلا لما تشغّله.'),
+      ),
+    ),
+  );
+}
+
+async function handleRotationClear(ctx) {
+  // Join the prefix words so an item name with spaces still resolves.
+  const query = ctx.isSlash ? ctx.getString('item') : prefixRest(ctx).join(' ') || null;
+
+  if (!query) {
+    await ctx.fail(
+      ephemeral(
+        errorReply(
+          'حدّد الصنف',
+          `مثال: \`${cmd(ctx, 'rotation-clear profile-title')}\`.`,
+        ),
+      ),
+    );
+    return;
+  }
+
+  const overrides = listRotationOverrides(
+    ctx.guildId,
+    rotationPeriod(ctx.guildId).start,
+  );
+  const raw = String(query).trim().toLowerCase();
+  const matchedOverride =
+    overrides.find((override) => override.itemKey.toLowerCase() === raw) ??
+    overrides.find((override) => override.itemKey.toLowerCase().includes(raw));
+  const item = rotationItemOf(ctx.guildId, query);
+  const key = item?.key ?? matchedOverride?.itemKey ?? null;
+
+  if (!key) {
+    await ctx.fail(ephemeral(unknownRotationItem(ctx, query)));
+    return;
+  }
+
+  const removed = clearRotationOverride(ctx.guildId, key);
+
+  if (!removed) {
+    await ctx.reply(
+      ephemeral(
+        warnReply('ما فيه تعديل', `**${key}** ما عليه تعديل لهذا الأسبوع.`),
+      ),
+    );
+    return;
+  }
+
+  await ctx.reply(
+    ephemeral(
+      okReply('انشال التعديل', `**${item?.name ?? key}** رجع لقرار الرف العادي.`),
+    ),
+  );
+}
+
+/* ── Manual bundles & the weekly pick ───────────────────────────────────── */
+
 async function handleRotationAdd(ctx) {
   const key = String(
     (ctx.isSlash ? ctx.getString('key') : prefixRest(ctx)[0]) ?? '',
@@ -498,63 +969,204 @@ async function handleRotationDelete(ctx) {
   );
 }
 
-async function handleRotationPick(ctx) {
-  const { rotation, period } = pickRotation(ctx.guildId, { force: true });
+function pickPayload(ctx, result) {
+  const { shelf } = result;
 
-  if (!rotation) {
-    await ctx.reply(
-      ephemeral(warnReply('ما فيه دورات', 'أضف دورة فيها منتجات أول، بعدها أعد القرعة.')),
+  if (!shelf) {
+    return warnReply(
+      'الدوران مقفّل',
+      `شغّله بـ \`${cmd(ctx, 'rotation-toggle on')}\` أول.`,
     );
-    return;
   }
 
-  await ctx.reply(
-    ephemeral(
-      okReply(
-        'رف الجمعة',
-        `**${rotation.name}** — خصم **${rotation.discount}%** على ${rotation.items.length} منتجات، ` +
-          `لين <t:${Math.floor(period.end / 1000)}:f>.`,
-      ),
-    ),
+  if (shelf.items.length === 0) {
+    return warnReply(
+      'الرف فاضي',
+      shelf.mode === 'manual'
+        ? 'ما فيه دورة يدوية فيها منتجات. أضف دورة وبعدها أعد السحب.'
+        : 'ما فيه منتجات قابلة للدوران بالفئات المختارة. عدّل الفئات أو الأسعار.',
+    );
+  }
+
+  const discounted = shelf.items.filter((item) => item.discount > 0);
+  const percents = discounted.map((item) => item.discount);
+  const low = percents.length ? Math.min(...percents) : 0;
+  const high = percents.length ? Math.max(...percents) : 0;
+  const range = discounted.length
+    ? low === high
+      ? `خصم **${low}%** على **${discounted.length}** منها`
+      : `خصومات **${low}–${high}%** على **${discounted.length}** منها`
+    : 'بلا خصومات هذا الأسبوع';
+
+  return okReply(
+    shelf.mode === 'manual' ? `رف الجمعة · ${shelf.name}` : 'رف الأسبوع',
+    `**${shelf.items.length}** منتجات معروضة، ${range}.\n` +
+      (shelf.hideRest && shelf.mode !== 'manual'
+        ? 'باقي المتجر مخفي لين الجمعة. '
+        : 'باقي المتجر ظاهر. ') +
+      (shelf.relaxed ? 'استخدمنا منتجات من الحظر لأن الجديد ما كفى. ' : '') +
+      `ينتهي <t:${Math.floor(shelf.end / 1000)}:R>.`,
   );
 }
 
-async function handleRotationList(ctx) {
-  const rotations = listRotations(ctx.guildId);
-  const active = activeRotation(ctx.guildId);
+function performPick(ctx) {
+  return pickShelf(ctx.guildId, {
+    eligible: rotationEligibleItems(ctx.guildId),
+    force: true,
+  });
+}
 
-  if (rotations.length === 0) {
+async function handleRotationPick(ctx) {
+  // A disabled rotation has nothing to draw; say so before the override
+  // confirmation, which would otherwise offer to wipe edits for no reason.
+  const settings = getRotationSettings(ctx.guildId);
+
+  if (!settings.enabled) {
     await ctx.reply(
       ephemeral(
         warnReply(
-          'ما فيه دورات',
-          `أضف وحدة بـ \`${ctx.isSlash ? '/store-config rotation-add key:winter discount:20' : `${config.prefix}store-config rotation-add winter 20`}\`.`,
+          'الدوران مقفّل',
+          `شغّله بـ \`${cmd(ctx, 'rotation-toggle on')}\` أول.`,
         ),
       ),
     );
     return;
   }
 
-  const fields = rotations.map((rotation) => ({
-    name: `\`${rotation.key}\` · ${rotation.name}${active?.key === rotation.key ? ' · 🛍️ الحالي' : ''}`,
-    value:
-      `خصم **${rotation.discount}%** · ${rotation.items.length} منتجات` +
-      (rotation.items.length ? `\n${rotation.items.map((key) => `\`${key}\``).join(' · ')}` : ''),
+  const overrides = listRotationOverrides(
+    ctx.guildId,
+    rotationPeriod(ctx.guildId).start,
+  );
+
+  if (overrides.length === 0) {
+    const payload = pickPayload(ctx, performPick(ctx));
+    await ctx.reply(ephemeral(payload));
+    return;
+  }
+
+  // A forced item or a manually pinned discount belongs to this week's shelf;
+  // re-drawing throws them away, so the staff member has to say yes first.
+  await askConfirmation({
+    ctx,
+    prompt:
+      `فيه **${overrides.length}** تعديل يدوي على رف هذا الأسبوع. ` +
+      'إعادة السحب تمسحها كلها.',
+    command: 'store-config rotation-pick',
+    run: async () => {
+      const payload = pickPayload(ctx, performPick(ctx));
+      await ctx.send(payload);
+    },
+  });
+}
+
+async function handleRotationList(ctx) {
+  const settings = getRotationSettings(ctx.guildId);
+  const shelf = activeShelf(ctx.guildId);
+  const rotations = listRotations(ctx.guildId);
+  const overrides = listRotationOverrides(
+    ctx.guildId,
+    rotationPeriod(ctx.guildId).start,
+  );
+  const names = rotationNames(ctx.guildId);
+  const fields = [];
+
+  fields.push({
+    name: 'الإعدادات',
+    value: [
+      `الحالة: ${settings.enabled ? 'مفعّل' : '**مقفّل**'}`,
+      `النمط: ${settings.mode === 'manual' ? 'يدوي' : 'تلقائي'}`,
+      `المعروض: **${settings.slots}** · بخصم: **${settings.discounted}**`,
+      `الخصم: **${settings.minDiscount}–${settings.maxDiscount}%**`,
+      `الفئات: ${settings.categories.map((value) => ROTATION_TYPE_LABELS[value] ?? value).join(' · ')}`,
+      `إخفاء الباقي: ${settings.hideRest ? 'نعم' : 'لا'}`,
+    ].join('\n'),
     inline: false,
-  }));
+  });
+
+  if (shelf) {
+    const lines = [
+      ...shelf.items.map((item) => {
+        const percent = shelfDiscount(shelf, item.key);
+
+        return (
+          `• \`${item.key}\` · **${names.get(item.key) ?? item.key}**` +
+          `${percent > 0 ? ` · خصم ${percent}%` : ''}`
+        );
+      }),
+      ...[...shelf.forced]
+        .filter((key) => !shelf.keys.has(key))
+        .map((key) => {
+          const percent = shelfDiscount(shelf, key);
+
+          return (
+            `• \`${key}\` · **${names.get(key) ?? key}** · مُثبّت` +
+            `${percent > 0 ? ` · خصم ${percent}%` : ''}`
+          );
+        }),
+    ];
+
+    fields.push({
+      name: shelf.mode === 'manual' ? `الرف الحالي · ${shelf.name}` : 'الرف الحالي · تلقائي',
+      value:
+        (lines.length ? truncateLines(lines) : 'ما فيه منتجات على الرف.') +
+        `\nينتهي <t:${Math.floor(shelf.end / 1000)}:f>.` +
+        `${shelf.relaxed ? '\nاستخدمنا منتجات من الحظر (cooldown) لأن الجديد ما كفى.' : ''}`,
+      inline: false,
+    });
+  } else {
+    fields.push({
+      name: 'الرف الحالي',
+      value: settings.enabled
+        ? 'ما انسحب بعد. ينسحب تلقائيًا كل جمعة، أو الحين بـ `rotation-pick`.'
+        : 'الدوران مقفّل، والمتجر كامل بدون خصومات.',
+      inline: false,
+    });
+  }
+
+  if (overrides.length > 0) {
+    fields.push({
+      name: 'تعديلات هذا الأسبوع',
+      value: truncateLines(
+        overrides.map((override) => {
+          const percent = shelfDiscount(shelf, override.itemKey);
+
+          return (
+            `• \`${override.itemKey}\` · **${names.get(override.itemKey) ?? override.itemKey}**` +
+            `${override.forced ? ' · مُثبّت' : ''}` +
+            `${percent > 0 ? ` · خصم ${percent}%` : ''}`
+          );
+        }),
+      ),
+      inline: false,
+    });
+  }
+
+  if (rotations.length > 0) {
+    fields.push({
+      name: 'الدورات اليدوية',
+      value: truncateLines(
+        rotations.map(
+          (rotation) =>
+            `\`${rotation.key}\` · **${rotation.name}** · خصم ${rotation.discount}% · ${rotation.items.length} منتجات` +
+            `${rotation.enabled ? '' : ' · **مقفّلة**'}`,
+        ),
+        10,
+      ),
+      inline: false,
+    });
+  }
 
   await ctx.reply(
     ephemeral({
       embeds: [
         embed({
-          title: 'دورات رف الجمعة',
-          description:
-            active
-              ? `الحالي: **${active.name}** · خصم ${active.discount}% · ينتهي <t:${Math.floor(active.end / 1000)}:R>.`
-              : 'ما فيه دورة شغالة الحين. القرعة تنزل كل جمعة نص الليل بتوقيت السيرفر.',
+          title: 'دوران رف الجمعة',
+          description: settings.enabled
+            ? 'الرف يتجدد كل جمعة نص الليل بتوقيت السيرفر. الإعدادات تنطبق على الرف الجاي، و`rotation-pick` يطبّقها الحين.'
+            : 'الدوران مقفّل. المتجر يعرض كل شي بدون خصومات.',
           color: COLORS.primary,
           fields,
-          footer: `القرعة ما تعيد نفس الدورة أسبوعين ورا بعض · اضغط ${ctx.isSlash ? '/store-config rotation-pick' : `${config.prefix}store-config rotation-pick`} لتجربة القرعة`,
+          footer: `تعديل سريع: ${cmd(ctx, 'rotation-mode')} · ${cmd(ctx, 'rotation-slots')} · ${cmd(ctx, 'rotation-discounted')} · ${cmd(ctx, 'rotation-force')}`,
         }),
       ],
     }),
@@ -690,7 +1302,7 @@ async function handleList(ctx) {
 export default {
   data: new SlashCommandBuilder()
     .setName('store-config')
-    .setDescription('أسعار المتجر والإيجارات ودورات رف الجمعة')
+    .setDescription('أسعار المتجر والإيجارات ودوران رف الجمعة')
     .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
     .setContexts(InteractionContextType.Guild)
     .addSubcommand((sub) =>
@@ -746,12 +1358,137 @@ export default {
         ),
     )
     .addSubcommand((sub) =>
-      sub.setName('rotation-list').setDescription('اعرض دورات رف الجمعة'),
+      sub.setName('rotation-list').setDescription('اعرض إعدادات الدوران والرف الحالي'),
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName('rotation-mode')
+        .setDescription('تلقائي (البوت يختار) أو يدوي (دورة جاهزة)')
+        .addStringOption((option) =>
+          option
+            .setName('mode')
+            .setDescription('نمط الرف')
+            .setRequired(true)
+            .addChoices(
+              { name: 'تلقائي', value: 'auto' },
+              { name: 'يدوي', value: 'manual' },
+            ),
+        ),
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName('rotation-toggle')
+        .setDescription('شغّل أو قفل دوران رف الجمعة')
+        .addBooleanOption((option) =>
+          option.setName('enabled').setDescription('مفعّل؟').setRequired(true),
+        ),
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName('rotation-slots')
+        .setDescription('عدد المنتجات المعروضة في الرف')
+        .addIntegerOption((option) =>
+          option
+            .setName('slots')
+            .setDescription('من 1 إلى 40')
+            .setRequired(true)
+            .setMinValue(1)
+            .setMaxValue(MAX_SLOTS),
+        ),
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName('rotation-discounted')
+        .setDescription('كم منتج من الرف يكون عليه خصم')
+        .addIntegerOption((option) =>
+          option
+            .setName('discounted')
+            .setDescription('من 0 إلى 40، وما يتجاوز عدد المعروض')
+            .setRequired(true)
+            .setMinValue(0)
+            .setMaxValue(MAX_SLOTS),
+        ),
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName('rotation-discount-range')
+        .setDescription('نطاق نسبة الخصم العشوائي')
+        .addIntegerOption((option) =>
+          option
+            .setName('min')
+            .setDescription('أقل خصم %')
+            .setRequired(true)
+            .setMinValue(0)
+            .setMaxValue(MAX_DISCOUNT),
+        )
+        .addIntegerOption((option) =>
+          option
+            .setName('max')
+            .setDescription('أعلى خصم %')
+            .setRequired(true)
+            .setMinValue(0)
+            .setMaxValue(MAX_DISCOUNT),
+        ),
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName('rotation-categories')
+        .setDescription('الفئات اللي يسحب منها الرف التلقائي')
+        .addStringOption((option) =>
+          option
+            .setName('categories')
+            .setDescription('background title character (بمسافات أو فواصل)')
+            .setRequired(true)
+            .setMaxLength(120),
+        ),
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName('rotation-hide')
+        .setDescription('هل نخفي باقي المتجر في النمط التلقائي؟')
+        .addBooleanOption((option) =>
+          option.setName('hide').setDescription('نخفي؟').setRequired(true),
+        ),
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName('rotation-force')
+        .setDescription('ثبّت صنف على رف هذا الأسبوع، وحدّد خصمه اختياريًا')
+        .addStringOption((option) =>
+          option
+            .setName('item')
+            .setDescription('مفتاح الصنف أو اسمه')
+            .setRequired(true)
+            .setAutocomplete(true),
+        )
+        .addIntegerOption((option) =>
+          option
+            .setName('discount')
+            .setDescription('خصم % (اتركه فاضي عشان تحتفظ بخصم الرف)')
+            .setRequired(false)
+            .setMinValue(0)
+            .setMaxValue(MAX_DISCOUNT),
+        ),
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName('rotation-clear')
+        .setDescription('شِل تعديل صنف من رف هذا الأسبوع')
+        .addStringOption((option) =>
+          option
+            .setName('item')
+            .setDescription('مفتاح الصنف')
+            .setRequired(true)
+            .setAutocomplete(true),
+        ),
+    )
+    .addSubcommand((sub) =>
+      sub.setName('rotation-pick').setDescription('اسحب الرف الحين (يطبّق الإعدادات فورًا)'),
     )
     .addSubcommand((sub) =>
       sub
         .setName('rotation-add')
-        .setDescription('أنشئ أو عدّل دورة لرف الجمعة')
+        .setDescription('أنشئ أو عدّل دورة يدوية لرف الجمعة')
         .addStringOption((option) =>
           option
             .setName('key')
@@ -778,7 +1515,7 @@ export default {
     .addSubcommand((sub) =>
       sub
         .setName('rotation-item')
-        .setDescription('أضف منتج لدورة')
+        .setDescription('أضف منتج لدورة يدوية')
         .addStringOption((option) =>
           option
             .setName('key')
@@ -797,7 +1534,7 @@ export default {
     .addSubcommand((sub) =>
       sub
         .setName('rotation-unitem')
-        .setDescription('شِل منتج من دورة')
+        .setDescription('شِل منتج من دورة يدوية')
         .addStringOption((option) =>
           option
             .setName('key')
@@ -816,7 +1553,7 @@ export default {
     .addSubcommand((sub) =>
       sub
         .setName('rotation-delete')
-        .setDescription('احذف دورة')
+        .setDescription('احذف دورة يدوية')
         .addStringOption((option) =>
           option
             .setName('key')
@@ -824,9 +1561,6 @@ export default {
             .setRequired(true)
             .setAutocomplete(true),
         ),
-    )
-    .addSubcommand((sub) =>
-      sub.setName('rotation-pick').setDescription('اسحب دورة الحين (لتجربة القرعة)'),
     )
     .addSubcommand((sub) =>
       sub
@@ -882,9 +1616,15 @@ export default {
 
   name: 'store-config',
   aliases: ['store-admin', 'shop-config'],
-  description: 'أسعار المتجر والإيجارات ودورات رف الجمعة',
+  description: 'أسعار المتجر والإيجارات ودوران رف الجمعة',
   category: 'Moderation',
-  usage: 'store-config [list | price <key> <coins> | rent <key> <coins> | rental-role [@role] | rotation-list | rotation-add <key> <discount> [name] | rotation-item|rotation-unitem <key> <item> | rotation-delete <key> | rotation-pick | enable|disable|reset <key> | reset-user <@member> [key]]',
+  usage:
+    'store-config [list | price <key> <coins> | rent <key> <coins> | rental-role [@role] | ' +
+    'rotation-list | rotation-mode auto|manual | rotation-toggle on|off | rotation-slots <n> | ' +
+    'rotation-discounted <n> | rotation-discount-range <min> <max> | rotation-categories <list> | ' +
+    'rotation-hide on|off | rotation-force <item> [discount] | rotation-clear <item> | ' +
+    'rotation-pick | rotation-add <key> <discount> [name] | rotation-item|rotation-unitem <key> <item> | ' +
+    'rotation-delete <key> | enable|disable|reset <key> | reset-user <@member> [key]]',
   cooldown: 3,
   guildOnly: true,
   permissions: ['ManageGuild'],
@@ -892,9 +1632,9 @@ export default {
   async autocomplete(interaction) {
     const focused = interaction.options.getFocused(true);
     const query = String(focused.value ?? '').toLowerCase();
-    const subcommand = interaction.options.getSubcommand(false);
+    const subcommand = String(interaction.options.getSubcommand(false) ?? '');
 
-    if (focused.name === 'key' && String(subcommand).startsWith('rotation-')) {
+    if (focused.name === 'key' && subcommand.startsWith('rotation-')) {
       const rotations = listRotations(interaction.guildId).filter(
         (rotation) =>
           !query ||
@@ -911,24 +1651,26 @@ export default {
       return;
     }
 
-    const items = storeCatalog(interaction.guildId).filter(
+    const forceOrClear = subcommand === 'rotation-force' || subcommand === 'rotation-clear';
+    const items = forceOrClear
+      ? rotationEligibleItems(interaction.guildId)
+      : storeCatalog(interaction.guildId);
+    const filtered = items.filter(
       (item) =>
         !query ||
         item.key.toLowerCase().includes(query) ||
-        item.name.toLowerCase().includes(query),
+        String(item.name ?? '').toLowerCase().includes(query),
     );
 
     await interaction.respond(
-      items.slice(0, 25).map((item) => ({
-        name: `${item.key} · ${item.name}`.slice(0, 100),
+      filtered.slice(0, 25).map((item) => ({
+        name: `${item.key} · ${item.name ?? item.key}`.slice(0, 100),
         value: item.key,
       })),
     );
   },
 
   async execute(ctx, client) {
-    if (!(await requireManageServer(ctx))) return;
-
     switch (subcommandOf(ctx)) {
       case 'price':
         return handlePrice(ctx);
@@ -938,6 +1680,24 @@ export default {
         return handleRentalRole(ctx);
       case 'rotation-list':
         return handleRotationList(ctx);
+      case 'rotation-mode':
+        return handleRotationMode(ctx);
+      case 'rotation-toggle':
+        return handleRotationToggle(ctx);
+      case 'rotation-slots':
+        return handleRotationSlots(ctx);
+      case 'rotation-discounted':
+        return handleRotationDiscounted(ctx);
+      case 'rotation-discount-range':
+        return handleRotationDiscountRange(ctx);
+      case 'rotation-categories':
+        return handleRotationCategories(ctx);
+      case 'rotation-hide':
+        return handleRotationHide(ctx);
+      case 'rotation-force':
+        return handleRotationForce(ctx);
+      case 'rotation-clear':
+        return handleRotationClear(ctx);
       case 'rotation-add':
         return handleRotationAdd(ctx);
       case 'rotation-item':

@@ -337,8 +337,19 @@ export async function deleteCharacter(id) {
  * Charges for one character and records ownership. There is no delivery step:
  * the purchase row itself is the collection entry, so the purchase can commit
  * atomically with the balance change.
+ *
+ * `price` is the charged amount after this week's rotation discount; `listPrice`
+ * and `discountPercent` are stored so the economy report can show granted
+ * discounts exactly like a store purchase.
  */
-export function buyCharacter({ guildId, userId, characterId }) {
+export function buyCharacter({
+  guildId,
+  userId,
+  characterId,
+  price: chargedPrice = null,
+  listPrice = null,
+  discountPercent = 0,
+}) {
   const character = characterById(characterId);
 
   if (!character) return { ok: false, reason: 'unknown' };
@@ -351,7 +362,12 @@ export function buyCharacter({ guildId, userId, characterId }) {
 
   const db = getDb();
   const now = Date.now();
-  const price = character.price;
+  const price =
+    chargedPrice === null
+      ? character.price
+      : Math.max(0, Math.trunc(Number(chargedPrice) || 0));
+  const list =
+    listPrice === null ? character.price : Math.max(0, Math.trunc(Number(listPrice) || 0));
   const key = characterItemKey(character.id);
 
   db.exec('BEGIN');
@@ -376,14 +392,17 @@ export function buyCharacter({ guildId, userId, characterId }) {
     const info = db
       .prepare(
         `INSERT INTO store_purchases
-           (guild_id, user_id, item_key, price, status, detail, created_at, updated_at)
-         VALUES (?, ?, ?, ?, 'fulfilled', ?, ?, ?)`,
+           (guild_id, user_id, item_key, price, list_price, discount, status, detail,
+            created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, 'fulfilled', ?, ?, ?)`,
       )
       .run(
         guildId,
         userId,
         key,
         price,
+        list,
+        Math.max(0, Math.trunc(Number(discountPercent) || 0)),
         JSON.stringify({ characterId: character.id, characterName: character.name }),
         now,
         now,
@@ -404,6 +423,9 @@ export function buyCharacter({ guildId, userId, characterId }) {
           itemType: 'character',
           quantity: 1,
           unitPrice: price,
+          listUnitPrice: list,
+          discountPercent: Math.max(0, Math.trunc(Number(discountPercent) || 0)),
+          discountAmount: Math.max(0, list - price),
         },
       });
     }
@@ -416,6 +438,8 @@ export function buyCharacter({ guildId, userId, characterId }) {
       ok: true,
       character,
       price,
+      listPrice: list,
+      discountPercent: Math.max(0, Math.trunc(Number(discountPercent) || 0)),
       balance: balance - price,
       purchaseId: Number(info.lastInsertRowid),
     };

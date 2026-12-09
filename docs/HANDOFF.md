@@ -1,6 +1,6 @@
 # Handoff — Discord bot
 
-Last updated: 2026-12-08. Read this before continuing work. It exists so a fresh
+Last updated: 2026-12-09. Read this before continuing work. It exists so a fresh
 OpenCode session can resume without the original conversation.
 
 ## Status
@@ -191,6 +191,66 @@ are unchanged (`price > 0` already meant "never auto-equip").
 **Manage Server**, grantable) lists items with sales, changes a price (`0`
 makes it free), enables/disables, resets one item to its default, and clears a
 member's purchases. All mutations are additive rows in `store_items`.
+
+**Weekly Friday shelf (added 2026-12-09).** The store now rotates on a weekly
+shelf. `/store` is a read-only catalogue plus an **افتح المتجر** button;
+`/store buy` and its options were removed, prefix `buy` replies with a signpost
+to the Activity, and `/store owned` still lists purchases. All buying now goes
+through the Store Activity.
+
+Settings live in `store_rotation_settings` (`enabled` default on, `mode`
+`auto`/`manual`, `slots` default 8, `discounted` default 4, `min_discount` 15,
+`max_discount` 40, `categories` default `background,title`, `hide_rest`
+default on). Each week's shelf is one `store_rotation_shelves` row; per-week
+admin edits are `store_rotation_overrides` rows. `/store-config` owns them:
+`rotation-toggle`, `rotation-mode`, `rotation-slots`, `rotation-discounted`,
+`rotation-discount-range`, `rotation-categories`, `rotation-hide`,
+`rotation-force`, `rotation-clear`, `rotation-list`, `rotation-pick`, and the
+manual-bundle commands. Every setting is baked into the shelf row when it is
+picked, so changing it mid-week cannot rearrange the live week; the next pick
+(or `rotation-pick`, which applies immediately) uses the new values.
+
+Auto mode picks server-wide and is idempotent per local Friday week (a restart
+cannot re-roll). Items featured in the previous two shelves are excluded; when
+the eligible pool is too small the missing slots are filled with the
+least-recently-featured items and the shelf is flagged `relaxed`. Discounts are
+random per discounted item within the configured range. Fewer eligible items
+than slots shows all of them, and the discounted count is
+`min(discounted, chosen)`. Manual mode shows the full shop plus one staff
+bundle shelf and never hides the rest; characters are auto-pick only.
+
+Hiding is a sale-visibility layer, not a catalogue change: `isItemVisible` in
+`store-rotation.js` is used by `/store` and the Activity, while
+`/store-config`, `/store owned`, auctions and admin tools still see everything.
+Owned/rented items, free or level backgrounds (effective price ≤ 0), forced
+items, and XP/behavior/role/emoji stay visible. In auto mode the rest of the
+shop is hidden and the shop says "باقي المتجر يرجع الجمعة". A shelf with no
+picked keys hides nothing even when overrides exist, so a misconfiguration
+cannot empty the shop.
+
+Admin overrides are extra: they never replace an auto slot. `rotation-force`
+makes an item visible and optionally sets its discount (an omitted discount
+keeps the shelf's, `0` removes it); `rotation-clear` removes the override.
+Overrides belong to the week and `rotation-pick` clears them after confirmation
+(it asks only when overrides exist, and refuses when rotation is off).
+
+The scheduler (`src/services/store-rotation-scheduler.js`) runs every 30
+minutes over the bot's guilds plus guilds with saved settings, builds the
+eligible pool with `rotationEligibleItems` (enabled priced catalogue items plus
+priced characters as `character:<id>`), picks, and announces the auto or
+manual shelf with the discount range and the hide note.
+
+Enabling the `character` category gives members a read-only Characters tab in
+the Activity listing owned plus featured characters; manager tools,
+reservations and admin controls stay manager-only. Character purchases use the
+same rotation quote and record `list_price`/`discount` like every other
+purchase, including the purchase path in `character-store.js`.
+
+Every purchase row now stores `list_price` and `discount` alongside the
+charged `price`. `/economy` reports the monthly **خصم ممنوح (مو محروق)** line
+(the sum of `list_price - price` over fulfilled, non-refunded purchases) next
+to the burn numbers, because granted discounts are coins that never left the
+member's balance.
 
 Punishment points now cost XP. The profile row stores `xp_penalty` (XP taken so
 far), `xp_seen` (high-water **base** XP) and `xp_adjust` (the staff correction).
@@ -393,8 +453,8 @@ pagers.
 | `/coin-log [user] [type] [page]` | `coins-log`, `coin-history`, `coinlog`, `ledger` | Recent signed coin movement; `global:true` / `all` shows the whole server |
 | `/coin-remove [@member \| id] [page] [confirm]` | `coin-delete`, `coin-purge` | Owner-only: paged list of admin adjustments, member filter, typed confirmation before delete |
 | `/coins-config [on\|off\|status]` | `coin-config`, `coinsconfig` | Turn coin transfers on/off (Manage Server, grantable) |
-| `/store [browse\|buy\|owned]` | `shop` | Catalogue, purchases: XP, behaviour, title, emoji, role, designs |
-| `/store-config <sub>` | `store-admin`, `shop-config` | Prices, visibility and `reset-user` (Manage Server, grantable) |
+| `/store [browse\|owned]` | `shop` | Read-only catalogue with the weekly shelf; buying happens in the Activity |
+| `/store-config <sub>` | `store-admin`, `shop-config` | Prices, visibility, rentals, weekly rotation and `reset-user` (Manage Server, grantable) |
 | `/banner [user]` | `userbanner` | Profile banner, fetched fresh |
 | `/server-avatar [server]` | `serverav`, `servericon`, `sicon` | Server icon; another server only if the bot is in it |
 | `/server-banner [server]` | `serverbanner`, `sbanner` | Server banner; another server only if the bot is in it |

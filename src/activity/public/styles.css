@@ -338,6 +338,33 @@ button {
   }
 }
 
+/* Weekly shelf note between the auction and the tabs. */
+.rotation-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 14px;
+  margin: 0 0 14px;
+  padding: 10px 14px;
+  border: 1px solid rgba(255, 195, 90, 0.28);
+  border-radius: calc(var(--radius) - 6px);
+  background:
+    radial-gradient(120% 160% at 100% 0%, rgba(255, 195, 90, 0.12), transparent 60%),
+    var(--panel);
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.rotation-note .rotation-tag {
+  color: var(--gold);
+  font-weight: 700;
+}
+
+.rotation-note .rotation-tail {
+  font-size: 12px;
+}
+
 .user-chip {
   display: flex;
   align-items: center;

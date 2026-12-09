@@ -68,6 +68,7 @@ const REASONS = {
   'no-rent': 'هذا العنصر ما ينفع إيجار.',
   owned: 'عندك هذا العنصر دائمًا، فما تحتاج تأجره.',
   'not-rented': 'ما عندك إيجار شغّال لهذا العنصر.',
+  hidden: 'هذي القطعة مو معروضة هذا الأسبوع. باقي المتجر يرجع الجمعة.',
   permission: 'البوت ما عنده الصلاحية المطلوبة.',
   delivery: 'ديسكورد رفض العملية، ورجّعنا كوينزك.',
   guild: 'البوت مو في هذا السيرفر.',
@@ -283,7 +284,45 @@ function render() {
 
   renderTabs();
   renderAuction();
+  renderRotationNote();
   renderGrid();
+}
+
+/**
+ * The shelf note sits between the auction and the tabs. It explains why the
+ * catalogue looks short and when the rest comes back, so a member never thinks
+ * an item was deleted.
+ */
+function renderRotationNote() {
+  const section = $('#rotation-note');
+  const rotation = state.data?.rotation ?? null;
+
+  if (!rotation?.enabled) {
+    section.hidden = true;
+    section.innerHTML = '';
+    return;
+  }
+
+  const manual = rotation.mode === 'manual';
+  const hidden = !manual && rotation.hideRest;
+  const parts = [
+    manual
+      ? `رف الجمعة · <strong>${escapeHtml(rotation.name || 'دورة')}</strong>`
+      : 'رف الأسبوع',
+    `<strong>${format(rotation.slots)}</strong> منتجات`,
+    rotation.discounted > 0 ? `${format(rotation.discounted)} منها بخصم` : 'بلا خصومات',
+  ];
+  const tail = [
+    hidden ? 'باقي المتجر يرجع الجمعة' : 'باقي المتجر ظاهر',
+    rotation.end ? `ينتهي ${dateLabel(rotation.end)}` : null,
+    rotation.relaxed ? 'فيه قطع رجعت من الحجز' : null,
+  ].filter(Boolean);
+
+  section.hidden = false;
+  section.innerHTML = `
+    <span class="rotation-tag">${parts.join(' · ')}</span>
+    <span class="rotation-tail">${tail.map(escapeHtml).join(' · ')}</span>
+  `;
 }
 
 /* ── Auction ──────────────────────────────────────────────────────────────── */
@@ -465,6 +504,11 @@ function renderTabs() {
   const data = state.data;
   const reserve = data.reserve ?? {};
   const manager = Boolean(data.canManage);
+  const characterCount = data.characters?.length ?? 0;
+  // Managers always get the tab tools; members get it only when the manager
+  // enabled the character category and there is something to show (featured or
+  // owned), so an empty tab never appears.
+  const charactersVisible = manager || characterCount > 0;
   const counts = {
     all: data.items.filter((item) => item.type !== 'background').length,
     xp: data.items.filter((item) => item.type === 'xp').length,
@@ -473,18 +517,16 @@ function renderTabs() {
     role: data.items.filter((item) => item.type === 'role').length,
     emoji: data.items.filter((item) => item.type === 'emoji').length,
     background: data.backgrounds.length,
-    character: manager
-      ? (data.characters?.length ?? 0) +
-        (reserve.hasPending ? 1 : 0) +
-        (reserve.enabled ? 1 : 0) +
-        2
+    character: charactersVisible
+      ? characterCount +
+        (manager ? (reserve.hasPending ? 1 : 0) + (reserve.enabled ? 1 : 0) + 2 : 0)
       : 0,
   };
 
-  // The Characters tab itself is Manage Server only; members never see it.
   const visible = TABS.filter(
     (tab) =>
-      (tab.id !== 'character' || manager) && (tab.id === 'all' || counts[tab.id] > 0),
+      (tab.id !== 'character' || charactersVisible) &&
+      (tab.id === 'all' || counts[tab.id] > 0),
   );
 
   if (!visible.some((tab) => tab.id === state.filter)) state.filter = 'all';
@@ -512,7 +554,7 @@ function renderGrid() {
   }
 
   if (state.filter === 'character') {
-    if (!state.data.canManage) {
+    if (!state.data.canManage && (state.data.characters?.length ?? 0) === 0) {
       state.filter = 'all';
     } else {
       renderCharacters();
@@ -706,7 +748,7 @@ function characterCard(character) {
   const price = character.owned
     ? '<span class="price free">مملوكة</span>'
     : character.price > 0
-      ? `<span class="price">${coinSvg()}<span>${format(character.price)}</span></span>`
+      ? priceMarkup(character.price, character.basePrice, character.discount)
       : '<span class="price free">مجانية</span>';
 
   return `<button class="card character-card rarity-${character.rarity}" data-character="${escapeHtml(character.id)}">
@@ -1675,7 +1717,10 @@ function openCharacterSheet(character) {
       summary: character.owned
         ? 'هذي الشخصية في مجموعتك.'
         : character.price > 0
-          ? 'اشتر هذي الشخصية مرة وحدة وخلها في مجموعتك. الشخصيات ما تحتاج مستوى.'
+          ? 'اشتر هذي الشخصية مرة وحدة وخلها في مجموعتك. الشخصيات ما تحتاج مستوى.' +
+            (character.discount > 0 && character.basePrice > character.price
+              ? ` عليها خصم ${format(character.discount)}% هذا الأسبوع بدل ${format(character.basePrice)}.`
+              : '')
           : 'هذي الشخصية مجانية، خذها.',
     },
     'character',
@@ -2405,6 +2450,20 @@ function demoData() {
     );
   }
 
+  // A couple of shelf discounts so the demo shows the strikethrough price and
+  // the weekly note without needing a real rotation row.
+  const saleTitle = items.find((item) => item.key === 'profile-title');
+  if (saleTitle) {
+    saleTitle.discount = 30;
+    saleTitle.price = Math.ceil(saleTitle.basePrice * 0.7);
+  }
+
+  const saleBackground = backgrounds.find((background) => background.id === 'bg-01-sakura-dusk');
+  if (saleBackground) {
+    saleBackground.discount = 25;
+    saleBackground.price = Math.ceil(saleBackground.basePrice * 0.75);
+  }
+
   // One rented title and one rented design so the demo shows both renewal
   // surfaces: the rent toggle on an item and the renewal button on a background.
   const demoDeadline = { startedAt: Date.now() - 2 * 86_400_000, expiresAt: Date.now() + 5 * 86_400_000 };
@@ -2422,7 +2481,9 @@ function demoData() {
     {
       id: 'char-watcher',
       name: 'المراقب',
-      price: 150,
+      price: 120,
+      basePrice: 150,
+      discount: 20,
       rarity: 'rare',
       art: '/assets/backgrounds/bg-05-violet-storm.jpg',
       owned: false,
@@ -2431,6 +2492,8 @@ function demoData() {
       id: 'char-oracle',
       name: 'عرّافة الرماد',
       price: 320,
+      basePrice: 320,
+      discount: 0,
       rarity: 'legendary',
       art: '/assets/backgrounds/bg-31-candy-rainbow.jpg',
       owned: true,
@@ -2446,6 +2509,16 @@ function demoData() {
     currency: 'coins',
     canManage: true,
     customLevel: 50,
+    rotation: {
+      enabled: true,
+      mode: 'auto',
+      hideRest: true,
+      name: 'رف الأسبوع',
+      end: Date.now() + 3 * 86_400_000,
+      slots: 8,
+      discounted: 2,
+      relaxed: false,
+    },
     auction: {
       id: 7,
       title: 'خلفية غروب الساكورا',

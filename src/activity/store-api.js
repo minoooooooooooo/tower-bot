@@ -29,6 +29,7 @@ import {
   CHARACTERS,
   buyCharacter,
   characterArtUrl,
+  characterItemKey,
   createCharacter,
   deleteCharacter,
   ownedCharacterIds,
@@ -67,7 +68,14 @@ import {
   storeCatalog,
 } from '../services/store.js';
 import { MAX_EMOJI_BYTES } from '../services/store-catalog.js';
-import { activeRotation, applyDiscount, rotationDiscount } from '../services/store-rotation.js';
+import {
+  activeShelf,
+  applyDiscount,
+  getRotationSettings,
+  isItemVisible,
+  rotationQuote,
+  shelfDiscount,
+} from '../services/store-rotation.js';
 
 const logger = createLogger('activity-store');
 
@@ -303,9 +311,9 @@ function rentShape(item, percent) {
   };
 }
 
-function shapeItem(item, counts, { rentals = new Map(), rotation = null } = {}) {
+function shapeItem(item, counts, { rentals = new Map(), shelf = null } = {}) {
   const ownedCount = counts.get(item.key) ?? 0;
-  const percent = rotationDiscount(rotation, item.key);
+  const percent = shelfDiscount(shelf, item.key);
   const rent = rentShape(item, percent);
 
   return {
@@ -339,9 +347,9 @@ function shapeBackground(
   owned,
   selected,
   priceOverride = background.price,
-  { item = null, rental = null, rotation = null } = {},
+  { item = null, rental = null, shelf = null } = {},
 ) {
-  const percent = item ? rotationDiscount(rotation, item.key) : 0;
+  const percent = item ? shelfDiscount(shelf, item.key) : 0;
   const base = Math.max(0, Math.trunc(Number(priceOverride) || 0));
   const price = percent > 0 ? applyDiscount(base, percent) : base;
   const rent = rentShape(item, percent);
@@ -364,11 +372,15 @@ function shapeBackground(
   };
 }
 
-function shapeCharacter(character, owned) {
+function shapeCharacter(character, owned, shelf = null) {
+  const percent = shelfDiscount(shelf, `character:${character.id}`);
+
   return {
     id: character.id,
     name: character.name,
-    price: character.price,
+    price: percent > 0 ? applyDiscount(character.price, percent) : character.price,
+    basePrice: character.price,
+    discount: percent,
     rarity: rarityFor(character.price),
     art: characterArtUrl(character.id),
     owned: owned.has(character.id),
@@ -401,17 +413,22 @@ export async function storefront(client, guild, member, user) {
   const rentals = new Map(
     activeRentals(guildId, userId).map((rental) => [rental.itemKey, rental]),
   );
-  const rotation = activeRotation(guildId);
+  const shelf = activeShelf(guildId);
+  const rotationSettings = getRotationSettings(guildId);
   const manager = Boolean(member?.permissions?.has?.(PermissionFlagsBits.ManageGuild));
   const hasCustom = hasCustomWallpaper(guildId, userId);
   const customArt = hasCustom ? await customPreview(guildId, userId) : null;
   const canUploadCustom = manager || hasCustom || level >= CUSTOM_LEVEL;
-  // Characters are a Manage Server surface for now: only managers get the
-  // catalogue and reservation state, so a regular member never sees the tab.
-  const ownedCharacters = manager ? ownedCharacterIds(guildId, userId) : new Set();
+  const ownedCharacters = ownedCharacterIds(guildId, userId);
   const reserveSettings = manager ? reservationSettings(guildId) : null;
   const myReservation = manager ? pendingReservationFor(guildId, userId) : null;
   const managerReservations = manager ? pendingReservations(guildId) : [];
+  const rentedKeys = new Set(rentals.keys());
+
+  // The visibility layer: owned and rented items always pass, the always-
+  // available categories never hide, and the rest follows this week's shelf.
+  const visibleItem = (item, owned = false, rented = false) =>
+    isItemVisible(shelf, { key: item.key, type: item.type, owned, rented });
 
   const custom = {
     id: CUSTOM_ID,
@@ -446,23 +463,54 @@ export async function storefront(client, guild, member, user) {
 
   const backgrounds = [
     custom,
-    ...ordered.map((background) => {
-      const design = designItems.get(background.id) ?? null;
+    ...ordered
+      .filter((background) => {
+        const design = designItems.get(background.id) ?? null;
+        const effectivePrice = design?.price ?? background.price;
 
-      return shapeBackground(
-        background,
-        level,
-        owned,
-        selected,
-        design?.price ?? background.price,
-        {
-          item: design,
-          rental: design ? rentals.get(design.key) : null,
-          rotation,
-        },
-      );
-    }),
+        // Free ladder designs and the selected/owned ones are never hidden.
+        if (effectivePrice <= 0) return true;
+        if (!design) return true;
+
+        return visibleItem(
+          design,
+          owned.has(background.id) || selected === background.id,
+          rentedKeys.has(design.key),
+        );
+      })
+      .map((background) => {
+        const design = designItems.get(background.id) ?? null;
+
+        return shapeBackground(
+          background,
+          level,
+          owned,
+          selected,
+          design?.price ?? background.price,
+          {
+            item: design,
+            rental: design ? rentals.get(design.key) : null,
+            shelf,
+          },
+        );
+      }),
   ];
+
+  // Members only get the tab once the manager enables the character category.
+  // Inside it they see what they own plus this week's featured characters; the
+  // general visibility rules would expose every character when hiding is off.
+  const characterTabOpen =
+    manager || rotationSettings.categories.includes('character');
+  const characters = characterTabOpen
+    ? CHARACTERS.filter((character) => {
+        if (manager) return true;
+        if (ownedCharacters.has(character.id)) return true;
+
+        const key = characterItemKey(character.id);
+
+        return Boolean(shelf && (shelf.keys.has(key) || shelf.forced.has(key)));
+      }).map((character) => shapeCharacter(character, ownedCharacters, shelf))
+    : [];
 
   return {
     guild: {
@@ -485,15 +533,33 @@ export async function storefront(client, guild, member, user) {
     // The one live lot, or null when the shelf is empty. The browser shows a
     // banner above the tabs and bids through the same escrow as the channel.
     auction: auctionShape(guildId, userId),
+    // What the browser needs to explain a shorter shop: the shelf name, the
+    // deadline and whether the rest of the catalogue is waiting for Friday.
+    rotation: shelf
+      ? {
+          enabled: true,
+          mode: shelf.mode,
+          hideRest: shelf.hideRest,
+          name: shelf.name,
+          end: shelf.end,
+          slots: shelf.items.length,
+          discounted: shelf.items.filter((item) => item.discount > 0).length,
+          relaxed: shelf.relaxed,
+        }
+      : { enabled: false },
     items: catalog
       .filter((item) => item.enabled)
-      .map((item) => shapeItem(item, counts, { rentals, rotation })),
+      .filter((item) => {
+        // A background priced at 0 (free, or overridden free) is never hidden.
+        if (item.type === 'background' && Number(item.price) <= 0) return true;
+
+        return visibleItem(item, (counts.get(item.key) ?? 0) > 0, rentedKeys.has(item.key));
+      })
+      .map((item) => shapeItem(item, counts, { rentals, shelf })),
     backgrounds,
-    characters: manager
-      ? CHARACTERS.map((character) => shapeCharacter(character, ownedCharacters))
-      : [],
-    // Null for non-managers on purpose: the Characters tab is manager-only, and
-    // an empty shape would only invite a future UI to render it by accident.
+    characters,
+    // Null for non-managers on purpose: the reservation tools are manager-only,
+    // even when the Characters tab itself is visible for featured characters.
     reserve: manager
       ? {
           enabled: reserveSettings.enabled,
@@ -927,10 +993,41 @@ export async function buyCharacterFromActivity({ client, guildId, user, characte
     return { ok: false, reason: 'member', message: 'إنت مو عضو في هذا السيرفر.' };
   }
 
+  const character = CHARACTERS.find(
+    (entry) => entry.id === String(characterId ?? '').trim().toLowerCase(),
+  );
+
+  if (!character) return { ok: false, reason: 'unknown' };
+
+  const key = characterItemKey(character.id);
+  const manager = Boolean(context.member.permissions?.has?.(PermissionFlagsBits.ManageGuild));
+  const owned = ownedCharacterIds(context.guild.id, user.id).has(character.id);
+  const categoryOpen = getRotationSettings(context.guild.id).categories.includes('character');
+
+  if (
+    !manager &&
+    !owned &&
+    (!categoryOpen ||
+      !isItemVisible(activeShelf(context.guild.id), { key, type: 'character' }))
+  ) {
+    return {
+      ok: false,
+      reason: 'hidden',
+      message: 'هذي الشخصية مو معروضة هذا الأسبوع. رجّع الجمعة أو شوف اللي عندك.',
+    };
+  }
+
+  const quote = rotationQuote(context.guild.id, { key, price: character.price }, {
+    mode: 'permanent',
+  });
+
   return buyCharacter({
     guildId: context.guild.id,
     userId: user.id,
-    characterId,
+    characterId: character.id,
+    price: quote.unitPrice,
+    listPrice: quote.listPrice,
+    discountPercent: quote.percent,
   });
 }
 

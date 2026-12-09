@@ -13,7 +13,7 @@ import {
   renewalPrice,
   syncRentalRole,
 } from './rentals.js';
-import { rotationPrice } from './store-rotation.js';
+import { rotationQuote, activeShelf, isItemVisible } from './store-rotation.js';
 import {
   MAX_EMOJI_BYTES,
   EMOJI_NAME_PATTERN,
@@ -495,18 +495,37 @@ export async function buyStoreItem({
     if (permanent) return { ok: false, reason: 'owned', item };
   }
 
+  // This week's shelf decides what is on sale. Owned and rented things always
+  // pass, so a renewal or a permanent upgrade never disappears with the shelf.
+  const held = entitlementCount(id, userId, item.key) > 0;
+
+  if (
+    !isItemVisible(activeShelf(id), {
+      key: item.key,
+      type: item.type,
+      owned: held,
+      rented: renewal,
+    })
+  ) {
+    return { ok: false, reason: 'hidden', item };
+  }
+
   // Only stackable items honour a quantity; everything else is one per buy.
   const qty = item.stackable && !rentalMode
     ? Math.min(MAX_STACK, Math.max(1, Math.trunc(Number(quantity) || 1)))
     : 1;
-  const unitPrice = rotationPrice(id, item, {
+  const quote = rotationQuote(id, item, {
     mode: rentalMode ? 'rent' : 'permanent',
     renewal,
   });
+  const unitPrice = quote.unitPrice;
 
   if (unitPrice === null) return { ok: false, reason: 'no-rent', item };
 
   const totalPrice = unitPrice * qty;
+  const listPrice = (quote.listPrice ?? unitPrice) * qty;
+  const discountPercent = quote.percent;
+  const discountAmount = Math.max(0, listPrice - totalPrice);
   const rentalDays = rentalMode ? rentDays(item) : 0;
 
   // A renewal extends the same entitlement, so it never trips the limit.
@@ -658,10 +677,22 @@ export async function buyStoreItem({
     const info = db()
       .prepare(
         `INSERT INTO store_purchases
-           (guild_id, user_id, item_key, price, status, mode, detail, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?)`,
+           (guild_id, user_id, item_key, price, list_price, discount, status, mode, detail,
+            created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)`,
       )
-      .run(id, userId, item.key, totalPrice, PENDING, rentalMode ? 'rent' : 'permanent', now, now);
+      .run(
+        id,
+        userId,
+        item.key,
+        totalPrice,
+        listPrice,
+        discountPercent,
+        PENDING,
+        rentalMode ? 'rent' : 'permanent',
+        now,
+        now,
+      );
 
     purchaseId = Number(info.lastInsertRowid);
     balance -= totalPrice;
@@ -680,6 +711,9 @@ export async function buyStoreItem({
         itemType: item.type,
         quantity: qty,
         unitPrice,
+        listUnitPrice: quote.listPrice,
+        discountPercent,
+        discountAmount,
         mode: rentalMode ? 'rent' : 'permanent',
         renewal,
       },
@@ -792,6 +826,9 @@ export async function buyStoreItem({
     item,
     purchaseId,
     price: totalPrice,
+    listPrice,
+    discountPercent,
+    discountAmount,
     unitPrice,
     quantity: qty,
     balance,

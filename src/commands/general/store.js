@@ -16,20 +16,18 @@ import {
   pagerMessage,
   withPager,
 } from '../../lib/pager.js';
-import { errorReply, okReply, warnReply } from '../../lib/replies.js';
+import { errorReply } from '../../lib/replies.js';
 import { resolveUser } from '../../lib/resolve.js';
 import { backgroundById } from '../../services/profile-backgrounds.js';
 import { rentDays, rentPrice, rentable } from '../../services/rentals.js';
 import {
-  activeRotation,
+  activeShelf,
   applyDiscount,
-  rotationDiscount,
+  isItemVisible,
+  shelfDiscount,
 } from '../../services/store-rotation.js';
 import {
-  buyStoreItem,
-  findStoreItem,
   memberPurchases,
-  ownedBackgroundIds,
   storeBalance,
   storeCatalog,
 } from '../../services/store.js';
@@ -57,8 +55,20 @@ function subcommandOf(ctx) {
   return 'browse';
 }
 
-function hint(ctx, text) {
-  return `${text}\n\nشوف الكتالوج بـ \`${ctx.isSlash ? '/store' : `${config.prefix}store`}\`.`;
+function activityReady() {
+  return (
+    config.activity.enabled && Boolean(config.clientId) && Boolean(config.activity.clientSecret)
+  );
+}
+
+function launchRow() {
+  return new ActionRowBuilder().addComponents(
+    new ButtonBuilder()
+      .setCustomId('store:launch')
+      .setLabel('افتح المتجر')
+      .setEmoji('🛍️')
+      .setStyle(ButtonStyle.Primary),
+  );
 }
 
 function needsText(item) {
@@ -76,10 +86,6 @@ function periodLabel(days) {
   return days === 7 ? '7 أيام' : `${days} يومًا`;
 }
 
-function stamp(ms) {
-  return `<t:${Math.floor(Number(ms) / 1000)}:f>`;
-}
-
 function priceLabel(base, percent) {
   const sale = applyDiscount(base, percent);
 
@@ -88,13 +94,13 @@ function priceLabel(base, percent) {
     : formatNumber(base);
 }
 
-function itemLine(item, owned, rotation) {
-  const bought = item.type === 'background' && owned?.has(item.backgroundId);
+function itemLine(item, owned, shelf) {
+  const bought = owned?.has(item.key);
   const mark = bought ? '✅' : '•';
   const limit = item.limit > 0 ? ` · أقصى ${item.limit}` : '';
   const stack = item.stackable ? ' لكل وحدة' : '';
   const rent = rentable(item) ? rentPrice(item) : null;
-  const percent = rotationDiscount(rotation, item.key);
+  const percent = shelfDiscount(shelf, item.key);
   const price =
     item.type === 'role'
       ? `إيجار ${periodLabel(rentDays(item))} ${priceLabel(rent, percent)} عملة`
@@ -109,11 +115,11 @@ function itemLine(item, owned, rotation) {
   );
 }
 
-function backgroundLine(item, owned, rotation) {
-  const bought = owned?.has(item.backgroundId);
+function backgroundLine(item, owned, shelf) {
+  const bought = owned?.has(item.key);
   const name = item.name.replace(/\s+background$/i, '');
   const rent = rentPrice(item);
-  const percent = rotationDiscount(rotation, item.key);
+  const percent = shelfDiscount(shelf, item.key);
 
   return (
     `${bought ? '✅' : '•'} ${name} · ${priceLabel(item.price, percent)}` +
@@ -128,34 +134,53 @@ function orderedItems(items) {
   return TYPE_ORDER.flatMap((type) => items.filter((item) => item.type === type));
 }
 
-function browsePage(ctx, { items, balance, owned, page, pages, extraRows, rotation = null }) {
+/**
+ * The shelf note above the catalogue. `null` when this week has no shelf worth
+ * explaining (rotation off, or an empty shelf that hides nothing).
+ */
+function shelfField(shelf) {
+  if (!shelf || (shelf.items.length === 0 && shelf.forced.size === 0)) return null;
+
+  const discounted = shelf.items
+    .map((item) => ({ key: item.key, percent: shelfDiscount(shelf, item.key) }))
+    .filter((item) => item.percent > 0);
+  const parts = [];
+
+  if (discounted.length > 0) {
+    const percents = discounted.map((item) => item.percent);
+    const low = Math.min(...percents);
+    const high = Math.max(...percents);
+
+    parts.push(
+      low === high
+        ? `خصم **${low}%** على **${discounted.length}** منتجات`
+        : `خصومات **${low}–${high}%** على **${discounted.length}** منتجات`,
+    );
+  } else {
+    parts.push('بلا خصومات هذا الأسبوع');
+  }
+
+  if (shelf.end) parts.push(`ينتهي <t:${Math.floor(shelf.end / 1000)}:R>`);
+
+  // Manual weeks never hide the rest, and a shelf that hides nothing should not
+  // promise that the rest is coming back on Friday.
+  const hidden =
+    shelf.mode !== 'manual' && shelf.hideRest && (shelf.keys.size > 0 || shelf.forced.size > 0);
+
+  return {
+    name: shelf.mode === 'manual' ? `🛍️ ${shelf.name}` : '🛍️ رف الأسبوع',
+    value: `${parts.join(' · ')}${hidden ? '\nباقي المتجر يرجع الجمعة.' : ''}`,
+    inline: false,
+  };
+}
+
+function browsePage(ctx, { items, balance, owned, page, pages, extraRows, shelf }) {
   const start = (page - 1) * PAGER_PAGE_SIZE;
   const slice = items.slice(start, start + PAGER_PAGE_SIZE);
   const fields = [{ name: 'رصيدك', value: `**${formatNumber(balance)}** عملة`, inline: true }];
+  const note = shelfField(shelf);
 
-  if (rotation) {
-    const count = items.filter((item) => rotation.items.includes(item.key)).length;
-
-    if (count > 0) {
-      fields.push({
-        name: `🛍️ رف الجمعة · ${rotation.name}`,
-        value:
-          `خصم **${rotation.discount}%** على **${count}** منتجات` +
-          (rotation.end ? ` · ينتهي <t:${Math.floor(rotation.end / 1000)}:R>` : ''),
-        inline: false,
-      });
-    }
-  }
-
-  if (page === 1 && !items.some((item) => item.type === 'background')) {
-    fields.push({
-      name: STORE_TYPE_LABELS.background ?? 'الخلفيات',
-      value:
-        'ما فيه تصاميم مدفوعة بعد. التصميم يطلع هنا أول ما يصير له `price` في ' +
-        '`assets/profile/backgrounds/backgrounds.json`.',
-      inline: false,
-    });
-  }
+  if (note) fields.push(note);
 
   // Keep same-type items in one field. A group that started on the previous
   // page is marked so the split is obvious.
@@ -174,8 +199,8 @@ function browsePage(ctx, { items, balance, owned, page, pages, extraRows, rotati
       value: group
         .map((item) =>
           type === 'background'
-            ? backgroundLine(item, owned, rotation)
-            : itemLine(item, owned, rotation),
+            ? backgroundLine(item, owned, shelf)
+            : itemLine(item, owned, shelf),
         )
         .join('\n'),
       inline: false,
@@ -199,7 +224,7 @@ function browsePage(ctx, { items, balance, owned, page, pages, extraRows, rotati
           fields,
           footer: [
             pages > 1 ? `صفحة ${page} / ${pages}` : null,
-            `اشترِ بـ ${ctx.isSlash ? '/store buy item:' : `${config.prefix}store buy `}<المفتاح أو الاسم>`,
+            'الشراء من تطبيق المتجر',
           ]
             .filter(Boolean)
             .join(' · '),
@@ -211,30 +236,52 @@ function browsePage(ctx, { items, balance, owned, page, pages, extraRows, rotati
   });
 }
 
+/** Items this member holds: a permanent buy or a rental that is still live. */
+function heldItems(ctx) {
+  const now = Date.now();
+  const owned = new Set();
+  const rented = new Set();
+
+  for (const row of memberPurchases(ctx.guildId, ctx.user.id)) {
+    if (row.mode === 'rent') {
+      if (row.rental_status === 'active' && Number(row.expiresAt) > now) {
+        rented.add(row.item_key);
+      }
+    } else {
+      owned.add(row.item_key);
+    }
+  }
+
+  return { owned, rented };
+}
+
 async function handleBrowse(ctx) {
-  const items = orderedItems(storeCatalog(ctx.guildId).filter((item) => item.enabled));
+  const catalog = storeCatalog(ctx.guildId);
+  const shelf = activeShelf(ctx.guildId);
+  const { owned, rented } = heldItems(ctx);
+
+  // Everything the shop shows this week. A free background (including one a
+  // manager set to price 0) is always visible; everything else follows the
+  // shelf, and owned/rented items always pass.
+  const items = orderedItems(
+    catalog.filter((item) => {
+      if (!item.enabled) return false;
+      if (item.type === 'background' && Number(item.price) <= 0) return true;
+
+      return isItemVisible(shelf, {
+        key: item.key,
+        type: item.type,
+        owned: owned.has(item.key),
+        rented: rented.has(item.key),
+      });
+    }),
+  );
   const balance = storeBalance(ctx.guildId, ctx.user.id);
-  const owned = ownedBackgroundIds(ctx.guildId, ctx.user.id);
-  const rotation = activeRotation(ctx.guildId);
-  // Mirrors activityConfigured(): a button that can only fail is worse than no
-  // button, so it appears only when the server would actually start.
-  const activityReady =
-    config.activity.enabled && Boolean(config.clientId) && Boolean(config.activity.clientSecret);
-  const extraRows = activityReady
-    ? [
-        new ActionRowBuilder().addComponents(
-          new ButtonBuilder()
-            .setCustomId('store:launch')
-            .setLabel('افتح المتجر')
-            .setEmoji('🛍️')
-            .setStyle(ButtonStyle.Primary),
-        ),
-      ]
-    : [];
+  const extraRows = activityReady() ? [launchRow()] : [];
   const pages = Math.max(1, Math.ceil(items.length / PAGER_PAGE_SIZE));
 
   const render = (page) =>
-    browsePage(ctx, { items, balance, owned, page, pages, extraRows, rotation });
+    browsePage(ctx, { items, balance, owned, page, pages, extraRows, shelf });
   const sent = await respond(ctx, render(1));
 
   await attachPager({
@@ -373,215 +420,19 @@ async function handleOwned(ctx, client) {
   });
 }
 
-/** Prefix colour tokens: `#ff8800`, `0xff8800` or `color:red` as the last word. */
-function isColorToken(token) {
-  const text = String(token ?? '');
-
-  return /^color:/i.test(text) || /^#/.test(text) || /^0x[0-9a-f]+$/i.test(text);
-}
-
-function splitRoleArgs(tokens) {
-  const copy = [...tokens];
-  let color = null;
-
-  if (copy.length > 1 && isColorToken(copy.at(-1))) {
-    color = copy.pop().replace(/^color:/i, '');
-  }
-
-  return { name: copy.join(' '), color };
-}
-
-function successText(result, ctx) {
-  const { item, detail } = result;
-
-  if (result.mode === 'rent') {
-    const until = stamp(result.expiresAt);
-
-    return okReply(
-      result.renewal ? 'تجدد الإيجار' : 'بدأ الإيجار',
-      `**${item.name}** ${result.renewal ? 'صار ينتهي' : 'لين'} ${until} ` +
-        `(${periodLabel(result.rentalDays)}).` +
-        (item.type === 'role' ? ' الرتبة تنشال تلقائيًا وقتها.' : ''),
-    );
-  }
-
-  switch (item.type) {
-    case 'xp':
-      return okReply(
-        'انضافت الخبرة',
-        `**+${formatNumber(detail.xp ?? item.amount)} XP** على بطاقتك. ` +
-          'العقوبات الشغّالة لسا تنقص من الخبرة الجديدة.',
-      );
-    case 'behavior': {
-      const points = detail.points ?? item.amount;
-      return okReply(
-        'انضاف السلوك الحسن',
-        `**+${formatNumber(points)} نقطة سلوك حسن** على بطاقتك.`,
-      );
-    }
-    case 'title':
-      return okReply('تحدّث اللقب', `بطاقتك الحين تقول **${detail.title}**.`);
-    case 'background': {
-      const design = backgroundById(detail.backgroundId);
-      return okReply(
-        'انفتحت الخلفية',
-        `**${design?.name ?? detail.backgroundId}** صارت لك. فعّلها بـ ` +
-          `\`${ctx.isSlash ? '/background set design:' : `${config.prefix}background set `}${design?.name ?? detail.backgroundId}\`.`,
-      );
-    }
-    case 'role':
-      return okReply(
-        'انصنعت الرتبة',
-        `<@&${detail.roleId}> صارت لك${detail.color ? ` (${detail.color})` : ''}.`,
-      );
-    case 'emoji':
-      return okReply('انضاف الإيموجي', `\`:${detail.name}:\` الحين متاح في هذا السيرفر.`);
-    default:
-      return okReply('تم الشراء', item.name);
-  }
-}
-
-const FAILURES = {
-  unknown: (result, ctx) =>
-    errorReply('منتج غير معروف', hint(ctx, `ما لقيت \`${result.query}\`.`)),
-  disabled: (result) =>
-    warnReply('مو للبيع', `**${result.item.name}** مقفّل في هذا السيرفر.`),
-  unpriced: (result) =>
-    warnReply('مو للبيع', `**${result.item.name}** ما له سعر بعد. مشرف يقدر يحدده.`),
-  limit: (result) =>
-    warnReply(
-      'وصلت الحد',
-      `تملك الحد الأقصى **${result.limit}** من **${result.item.name}** من قبل.`,
-    ),
-  funds: (result) =>
-    warnReply(
-      'ما عندك عملات كافية',
-      `**${result.item.name}**${result.quantity > 1 ? ` × ${result.quantity}` : ''} سعره ` +
-        `**${formatNumber(result.totalPrice ?? result.item.price)}** عملة وعندك ` +
-        `**${formatNumber(result.balance)}**.`,
-    ),
-  name: (result) => errorReply('محتاج اسم', result.message),
-  color: (result) => errorReply('لون غير معروف', result.message),
-  image: (result) => errorReply('محتاج صورة', result.message),
-  size: (result) => errorReply('الصورة كبيرة', result.message),
-  slots: (result) => errorReply('ما فيه خانات إيموجي فاضية', result.message),
-  permission: (result) => errorReply('صلاحية ناقصة', result.message),
-  guild: () => errorReply('مو في سيرفر', 'المتجر يشتغل داخل السيرفر بس.'),
-  'no-rent': (result) =>
-    warnReply('ما ينفع إيجار', `**${result.item.name}** يُشترى شراء دائم بس.`),
-  owned: (result) =>
-    warnReply('تملكه من قبل', `**${result.item.name}** عندك نسخة دائمة، ما تحتاج تستأجره.`),
-  'not-rented': (result) =>
-    warnReply(
-      'ما فيه إيجار شغّال',
-      `إيجار **${result.item.name}** انتهى. استأجره من جديد بـ ` +
-        `\`${config.prefix}store buy ${result.item.key} rent\`.`,
-    ),
-  database: (result) =>
-    errorReply(
-      'ما كملت عملية الشراء',
-      `ما انخصم شي. جرّب تشتري **${result.item.name}** مرة ثانية.`,
-    ),
-  delivery: (result) =>
-    warnReply('انسترجع المبلغ', result.message ?? 'التسليم فشل ورجعت عملاتك.'),
-};
-
-async function handleBuy(ctx, client) {
-  const key = ctx.isSlash ? ctx.getString('item') : ctx.args[1];
-
-  if (!key) {
-    await respond(
-      ctx,
-      errorReply(
-        'اختر منتج',
-        hint(ctx, `استخدم \`${ctx.isSlash ? '/store buy item:' : `${config.prefix}store buy `}<key>\`.`),
-      ),
-    );
-    return;
-  }
-
-  const item = findStoreItem(ctx.guildId, key);
-
-  if (!item) {
-    await respond(ctx, errorReply('منتج غير معروف', hint(ctx, `ما لقيت \`${key}\`.`)));
-    return;
-  }
-
-  const slashName = ctx.isSlash ? ctx.getString('name') ?? null : null;
-  const slashColor = ctx.isSlash ? ctx.getString('color') ?? null : null;
-  const slashImage = ctx.isSlash ? ctx.getAttachment('image') ?? null : null;
-  let quantity = ctx.isSlash ? Math.trunc(Number(ctx.getInteger('quantity')) || 1) : 1;
-  let rest = ctx.isSlash ? [] : ctx.args.slice(2);
-  let name = slashName;
-  let color = slashColor;
-  let mode = ctx.isSlash ? ctx.getString('mode') ?? 'permanent' : 'permanent';
-
-  // Prefix shorthand: a trailing `rent` / `permanent` picks the mode.
-  if (!ctx.isSlash && rest.length > 0 && /^(rent|permanent)$/i.test(rest.at(-1))) {
-    mode = rest.pop().toLowerCase();
-  }
-
-  // Prefix shorthand: a trailing whole number is the quantity for stackable
-  // items, e.g. `:-store buy behavior-1 5`.
-  if (!ctx.isSlash && item.stackable && rest.length > 0 && /^\d+$/.test(rest.at(-1))) {
-    quantity = Number(rest.at(-1));
-    rest = rest.slice(0, -1);
-  }
-
-  if (!ctx.isSlash) {
-    if (item.type === 'role') {
-      const parsed = splitRoleArgs(rest);
-      name = parsed.name || null;
-      color = parsed.color;
-    } else if (item.type === 'emoji') {
-      name = rest[0] ?? null;
-    } else if (item.type === 'title') {
-      name = rest.join(' ') || null;
-    }
-  }
-
-  const attachment =
-    slashImage ?? (ctx.isSlash ? null : ctx.message?.attachments?.first?.() ?? null);
-
-  if (ctx.isSlash) await ctx.defer({ ephemeral: true });
-  else await ctx.typing();
-
-  let result;
-
-  try {
-    result = await buyStoreItem({
-      guild: ctx.guild,
-      guildId: ctx.guildId,
-      userId: ctx.user.id,
-      member: ctx.member,
-      key: item.key,
-      name,
-      color,
-      attachment,
-      quantity,
-      mode,
-    });
-  } catch (error) {
-    await ctx.fail(
-      errorReply('ما وصلت للمتجر', 'ما انخصم شي. جرّب بعد لحظة.'),
-    );
-    return;
-  }
-
-  if (!result.ok) {
-    const build = FAILURES[result.reason] ?? (() =>
-      errorReply('فشل الشراء', hint(ctx, 'ما ضبط. جرّب مرة ثانية.')));
-
-    await ctx.fail(build(result, ctx));
-    return;
-  }
-
-  const text = successText(result, ctx);
-
-  await ctx.editReply({
-    content: `${text.content}\n\nالرصيد: **${formatNumber(result.balance)}** عملة.`,
-    allowedMentions: { parse: [] },
-  });
+/** Buying is Activity-only now; the command keeps a signpost to the app. */
+async function handleBuyNotice(ctx) {
+  await respond(
+    ctx,
+    activityReady()
+      ? {
+          content: 'الشراء صار من تطبيق المتجر بس.\nافتحه بزر **افتح المتجر**.',
+          components: [launchRow()],
+        }
+      : {
+          content: 'الشراء من تطبيق المتجر، وهو مو مفعّل في هذا السيرفر حاليًا. كلّم الإدارة.',
+        },
+  );
 }
 
 export default {
@@ -590,56 +441,6 @@ export default {
     .setDescription('اصرف عملات على ترقيات ملفك وسيرفرك')
     .setContexts(InteractionContextType.Guild)
     .addSubcommand((sub) => sub.setName('browse').setDescription('اعرض الكتالوج ورصيدك'))
-    .addSubcommand((sub) =>
-      sub
-        .setName('buy')
-        .setDescription('اشترِ منتج من الكتالوج')
-        .addStringOption((option) =>
-          option
-            .setName('item')
-            .setDescription('مفتاح المنتج، مثل xp-10 أو design:tier-20')
-            .setRequired(true)
-            .setAutocomplete(true),
-        )
-        .addIntegerOption((option) =>
-          option
-            .setName('quantity')
-            .setDescription('للمنتجات المتعددة بس، مثل نقاط السلوك (الافتراضي 1)')
-            .setRequired(false)
-            .setMinValue(1)
-            .setMaxValue(100),
-        )
-        .addStringOption((option) =>
-          option
-            .setName('mode')
-            .setDescription('إيجار أو شراء دائم (الرتبة إيجار فقط)')
-            .setRequired(false)
-            .addChoices(
-              { name: 'إيجار', value: 'rent' },
-              { name: 'شراء دائم', value: 'permanent' },
-            ),
-        )
-        .addStringOption((option) =>
-          option
-            .setName('name')
-            .setDescription('اسم الرتبة أو الإيموجي، أو اللقب اللي تبي تحطه')
-            .setRequired(false)
-            .setMaxLength(64),
-        )
-        .addStringOption((option) =>
-          option
-            .setName('color')
-            .setDescription('لون الرتبة: #ff8800، red، أو أحمر')
-            .setRequired(false)
-            .setMaxLength(32),
-        )
-        .addAttachmentOption((option) =>
-          option
-            .setName('image')
-            .setDescription('صورة الإيموجي: PNG أو JPEG أو WebP أو GIF حتى 256 كيلوبايت')
-            .setRequired(false),
-        ),
-    )
     .addSubcommand((sub) =>
       sub
         .setName('owned')
@@ -656,37 +457,14 @@ export default {
   aliases: ['shop'],
   description: 'اصرف عملات على ترقيات ملفك وسيرفرك',
   category: 'Profile',
-  usage: 'store [browse | buy <key> [name] [colour] [quantity] [rent|permanent] | owned [@member]]',
+  usage: 'store [browse | owned [@member]]',
   cooldown: 3,
   guildOnly: true,
-
-  async autocomplete(interaction) {
-    const focused = interaction.options.getFocused(true);
-    const query = String(focused.value ?? '').toLowerCase();
-
-    const items = storeCatalog(interaction.guildId)
-      .filter((item) => item.enabled)
-      .filter(
-        (item) =>
-          !query ||
-          item.key.toLowerCase().includes(query) ||
-          item.name.toLowerCase().includes(query) ||
-          item.type.includes(query),
-      )
-      .slice(0, 25);
-
-    await interaction.respond(
-      items.map((item) => ({
-        name: `${item.name} · ${formatNumber(item.price)} عملة`.slice(0, 100),
-        value: item.key,
-      })),
-    );
-  },
 
   async execute(ctx, client) {
     const subcommand = subcommandOf(ctx);
 
-    if (subcommand === 'buy') return handleBuy(ctx, client);
+    if (subcommand === 'buy') return handleBuyNotice(ctx);
     if (subcommand === 'owned') return handleOwned(ctx, client);
 
     return handleBrowse(ctx);

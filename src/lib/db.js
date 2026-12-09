@@ -529,6 +529,51 @@ const SCHEMA = `
     updated_at   INTEGER NOT NULL
   );
 
+  -- Rotation settings. An absent row means the defaults: on, auto, 8 shown,
+  -- 4 discounted, 15–40% in 1% steps, backgrounds + titles, hide the rest.
+  CREATE TABLE IF NOT EXISTS store_rotation_settings (
+    guild_id     TEXT PRIMARY KEY,
+    enabled      INTEGER NOT NULL DEFAULT 1,
+    mode         TEXT    NOT NULL DEFAULT 'auto',
+    slots        INTEGER NOT NULL DEFAULT 8,
+    discounted   INTEGER NOT NULL DEFAULT 4,
+    min_discount INTEGER NOT NULL DEFAULT 15,
+    max_discount INTEGER NOT NULL DEFAULT 40,
+    categories   TEXT    NOT NULL DEFAULT '["background","title"]',
+    hide_rest    INTEGER NOT NULL DEFAULT 1,
+    updated_at   INTEGER NOT NULL
+  );
+
+  -- One shelf per guild per local Friday week. The mode and hide flag are baked
+  -- in at pick time, so changing a setting never rearranges the live shelf; it
+  -- applies at the next pick. These rows double as the 2-week cooldown history.
+  CREATE TABLE IF NOT EXISTS store_rotation_shelves (
+    guild_id     TEXT    NOT NULL,
+    period_start INTEGER NOT NULL,
+    period_end   INTEGER NOT NULL,
+    mode         TEXT    NOT NULL,
+    rotation_key TEXT,
+    name         TEXT    NOT NULL,
+    items        TEXT    NOT NULL,
+    hide_rest    INTEGER NOT NULL DEFAULT 1,
+    relaxed      INTEGER NOT NULL DEFAULT 0,
+    created_at   INTEGER NOT NULL,
+    PRIMARY KEY (guild_id, period_start)
+  );
+
+  -- Staff overrides for the current week: show an item that was not picked
+  -- and/or set its own discount. They are extra, never a replacement for an
+  -- auto slot, and rotation-pick clears them with a confirmation.
+  CREATE TABLE IF NOT EXISTS store_rotation_overrides (
+    guild_id     TEXT    NOT NULL,
+    period_start INTEGER NOT NULL,
+    item_key     TEXT    NOT NULL,
+    discount     INTEGER,
+    forced       INTEGER NOT NULL DEFAULT 1,
+    updated_at   INTEGER NOT NULL,
+    PRIMARY KEY (guild_id, period_start, item_key)
+  );
+
   -- A paid character-name reservation. A pending row can be renamed by its
   -- owner for free and is listed for managers in the store's Characters tab.
   -- status is pending, approved, rejected or cancelled.
@@ -860,6 +905,10 @@ const COLUMN_MIGRATIONS = [
   // An auction win writes the same purchase row a shop purchase would, and the
   // unique index below makes settlement retry-safe after a crash.
   ['store_purchases', 'auction_id', 'INTEGER'],
+  // A discounted purchase keeps the list price and the percent, so the economy
+  // report can show the discount that was granted without replaying details.
+  ['store_purchases', 'list_price', 'INTEGER'],
+  ['store_purchases', 'discount', 'INTEGER'],
 ];
 
 function applyMigrations(db) {

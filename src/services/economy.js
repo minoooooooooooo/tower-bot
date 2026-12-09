@@ -247,6 +247,7 @@ export function snapshotFields(snapshot, { notes = true } = {}) {
       value: [
         line('المطبوع', count(snapshot.minted)),
         line('المحروق', count(snapshot.burned)),
+        line('خصم ممنوح (مو محروق)', count(snapshot.discountGranted)),
         line('نسبة الحرق', percent(snapshot.burnRatio)),
         line('التحويلات', count(snapshot.transferVolume)),
         line('حركات التحويل', count(snapshot.transferCount)),
@@ -378,6 +379,18 @@ export function economySnapshot(guildId, { since, until } = {}) {
     )
     .get(guildId, start, end);
 
+  // What the rotation gave away by charging less than the list price. These
+  // coins never left the member's balance, so the number is reported beside
+  // "burned" rather than inside it. Refunded purchases are excluded.
+  const discount = db
+    .prepare(
+      `SELECT COALESCE(SUM(list_price - price), 0) AS total
+         FROM store_purchases
+        WHERE guild_id = ? AND status = 'fulfilled' AND list_price IS NOT NULL
+          AND list_price > price AND created_at >= ? AND created_at < ?`,
+    )
+    .get(guildId, start, end);
+
   const snapshot = {
     since: start,
     until: end,
@@ -397,6 +410,7 @@ export function economySnapshot(guildId, { since, until } = {}) {
     transferCount,
     purchases,
     auctionHolds,
+    discountGranted: Number(discount?.total) || 0,
     transactions,
     earners: weekly.length,
     medianWeekly: medianOf(weekly),
