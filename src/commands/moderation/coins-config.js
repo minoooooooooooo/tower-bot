@@ -136,7 +136,10 @@ function applyLimit(ctx, name, value) {
 }
 
 export default {
-  data: new SlashCommandBuilder()
+  // The slash version lives in the /اقتصاد hub (src/commands/hub); this file
+  // keeps the prefix command and the handlers the hub runs.
+  hub: 'اقتصاد',
+  slashData: new SlashCommandBuilder()
     .setName('coins-config')
     .setDescription('إعدادات تحويل الكوينز: تشغيل/إيقاف وسقوف التحويل')
     .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)

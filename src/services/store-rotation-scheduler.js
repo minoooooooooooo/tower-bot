@@ -1,7 +1,7 @@
 import { getDb } from '../lib/db.js';
 import { createLogger } from '../lib/logger.js';
 import { getEconomySettings } from './economy.js';
-import { pickRotation } from './store-rotation.js';
+import { ensureDefaultRotations, pickRotation } from './store-rotation.js';
 
 /**
  * Picks the Friday shelf for every guild that has rotations. A 30-minute tick
@@ -61,6 +61,15 @@ export function startRotationScheduler(client) {
     busy = true;
 
     try {
+      // Every guild the bot is in gets the default shelves once.
+      for (const guildId of client.guilds?.cache?.keys?.() ?? []) {
+        try {
+          ensureDefaultRotations(guildId);
+        } catch (error) {
+          logger.warn(`Default shelves for ${guildId} failed: ${error.message}`);
+        }
+      }
+
       for (const guildId of rotationGuilds()) {
         try {
           const { rotation, changed, period } = pickRotation(guildId);

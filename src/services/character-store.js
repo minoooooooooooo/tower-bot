@@ -8,6 +8,7 @@ import { createLogger } from '../lib/logger.js';
 import { recordCoinTransaction } from './coin-ledger.js';
 import { WallpaperError } from './profile-backgrounds.js';
 import { settleProfile } from './profile-store.js';
+import { guildPrice } from './price-models.js';
 
 const logger = createLogger('characters');
 
@@ -351,7 +352,8 @@ export function buyCharacter({ guildId, userId, characterId }) {
 
   const db = getDb();
   const now = Date.now();
-  const price = character.price;
+  // Manifest prices are list prices; the guild's price model scales them.
+  const price = guildPrice(guildId, character.price);
   const key = characterItemKey(character.id);
 
   db.exec('BEGIN');

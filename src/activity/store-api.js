@@ -68,6 +68,7 @@ import {
 } from '../services/store.js';
 import { MAX_EMOJI_BYTES } from '../services/store-catalog.js';
 import { activeRotation, applyDiscount, rotationDiscount } from '../services/store-rotation.js';
+import { guildPrice } from '../services/price-models.js';
 
 const logger = createLogger('activity-store');
 
@@ -325,7 +326,8 @@ function shapeItem(item, counts, { rentals = new Map(), rotation = null } = {}) 
     level: item.level ?? null,
     ownedCount,
     atLimit: item.limit > 0 && ownedCount >= item.limit,
-    rarity: rarityFor(item.price),
+    // Rarity follows the list price, so a price model never relabels an item.
+    rarity: rarityFor(item.listPrice ?? item.price),
     art: item.type === 'background' && item.backgroundId ? artUrl(item.backgroundId) : null,
     theme: item.backgroundId ? (backgroundById(item.backgroundId)?.theme ?? null) : null,
     ...rent,
@@ -353,7 +355,7 @@ function shapeBackground(
     price,
     basePrice: base,
     discount: percent,
-    rarity: rarityFor(price),
+    rarity: rarityFor(Number(item?.listPrice ?? background.price) || base),
     art: artUrl(background.id),
     theme: background.theme ?? null,
     unlocked: isBackgroundUnlocked(background, level, owned),
@@ -364,11 +366,11 @@ function shapeBackground(
   };
 }
 
-function shapeCharacter(character, owned) {
+function shapeCharacter(character, owned, guildId) {
   return {
     id: character.id,
     name: character.name,
-    price: character.price,
+    price: guildPrice(guildId, character.price),
     rarity: rarityFor(character.price),
     art: characterArtUrl(character.id),
     owned: owned.has(character.id),
@@ -490,7 +492,7 @@ export async function storefront(client, guild, member, user) {
       .map((item) => shapeItem(item, counts, { rentals, rotation })),
     backgrounds,
     characters: manager
-      ? CHARACTERS.map((character) => shapeCharacter(character, ownedCharacters))
+      ? CHARACTERS.map((character) => shapeCharacter(character, ownedCharacters, guildId))
       : [],
     // Null for non-managers on purpose: the Characters tab is manager-only, and
     // an empty shape would only invite a future UI to render it by accident.
@@ -498,6 +500,7 @@ export async function storefront(client, guild, member, user) {
       ? {
           enabled: reserveSettings.enabled,
           price: reserveSettings.price,
+          basePrice: reserveSettings.basePrice,
           hasPending: Boolean(myReservation),
           reservation: myReservation,
           pendingCount: managerReservations.length,
@@ -1097,5 +1100,5 @@ export async function adminReserve({ client, guildId, user, enabled, price }) {
     price: priceValue,
   });
 
-  return { ok: true, reserve: { enabled: settings.enabled, price: settings.price } };
+  return { ok: true, reserve: { enabled: settings.enabled, price: settings.basePrice, memberPrice: settings.price } };
 }

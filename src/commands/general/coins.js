@@ -12,6 +12,7 @@ import {
   settleProfile,
   transferCoins,
   transferEnabled,
+  transferFee,
 } from '../../services/profile-store.js';
 
 /**
@@ -42,7 +43,10 @@ function usage(ctx) {
 }
 
 export default {
-  data: new SlashCommandBuilder()
+  // The slash version lives in the /محفظة hub (src/commands/hub); this file
+  // keeps the prefix command and the handlers the hub runs.
+  hub: 'محفظة',
+  slashData: new SlashCommandBuilder()
     .setName('coins')
     .setDescription('اعرض رصيد العملات أو أرسل عملات لعضو')
     .setContexts(InteractionContextType.Guild)
@@ -191,12 +195,14 @@ export default {
     settleProfile(ctx.guildId, targetUser.id, linked);
 
     const balance = getProfile(ctx.guildId, senderId).coins;
+    const fee = transferFee(amount);
+    const feeNote = fee > 0 ? ` + **${formatNumber(fee)}** رسوم محروقة` : '';
 
-    if (balance < amount) {
+    if (balance < amount + fee) {
       await ctx.fail(
         warnReply(
           'ما عندك عملات كافية',
-          `عندك **${formatNumber(balance)}** عملة، فما تقدر ترسل **${formatNumber(amount)}**.`,
+          `عندك **${formatNumber(balance)}** عملة، والتحويل يكلف **${formatNumber(amount)}**${feeNote}.`,
         ),
       );
       return;
@@ -235,8 +241,8 @@ export default {
           await ctx.reply(
             warnReply(
               'ما عندك عملات كافية',
-              `عندك **${formatNumber(result.balance)}** عملة، فما تقدر ترسل ` +
-                `**${formatNumber(amount)}**.`,
+              `عندك **${formatNumber(result.balance)}** عملة، والتحويل يكلف ` +
+                `**${formatNumber(result.cost ?? amount)}** مع الرسوم.`,
             ),
           );
           return;
@@ -284,6 +290,7 @@ export default {
         ...okReply(
           'انرسلت العملات',
           `**${formatNumber(amount)}** عملة إلى ${targetMember}.\n` +
+            (result.fee > 0 ? `رسوم محروقة: **${formatNumber(result.fee)}** عملة.\n` : '') +
             `رصيدك: **${formatNumber(result.fromBalance)}** عملة.\n` +
             `رصيده: **${formatNumber(result.toBalance)}** عملة.`,
         ),
@@ -294,7 +301,7 @@ export default {
     await askConfirmation({
       ctx,
       prompt:
-        `بتحوّل **${formatNumber(amount)}** عملة إلى ${targetMember}.\n` +
+        `بتحوّل **${formatNumber(amount)}** عملة إلى ${targetMember}${feeNote}.\n` +
         `رصيدك الحالي: **${formatNumber(balance)}** عملة. التحويل ما ينرجع تلقائيًا.`,
       run: transferNow,
     });

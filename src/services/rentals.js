@@ -1,6 +1,7 @@
 import { getDb } from '../lib/db.js';
 import { createLogger } from '../lib/logger.js';
 import { setProfileTitle } from './profile-store.js';
+import { baseStoreItem } from './store-catalog.js';
 
 /**
  * Rentals: the recurring sink.
@@ -17,22 +18,23 @@ import { setProfileTitle } from './profile-store.js';
 
 const logger = createLogger('rentals');
 
-export const RENTAL_TYPES = new Set(['background', 'title', 'role', 'emoji']);
+export const RENTAL_TYPES = new Set(['background', 'title', 'role', 'emoji', 'voice']);
 
 /** Cosmetics turn over weekly; the emoji slot is a 30-day commitment. */
 export const RENTAL_DAYS = {
   background: 7,
   title: 7,
   role: 7,
+  voice: 7,
   emoji: 30,
 };
 
-const WEEKLY_DIVISOR = 24;
-const MONTHLY_DIVISOR = 8;
+// A week of rent is 1/12 of the price (owning pays off after ~3 months), and
+// a month of the emoji slot is 1/4 of it. Cheaper rents made buying pointless.
+const WEEKLY_DIVISOR = 12;
+const MONTHLY_DIVISOR = 4;
 const RENEWAL_DISCOUNT = 0.9;
 
-/** The custom role is deliberately a very cheap weekly rent. */
-export const ROLE_RENT_PRICE = 5;
 
 export function rentable(item) {
   return Boolean(item) && RENTAL_TYPES.has(item.type);
@@ -48,9 +50,10 @@ export function rentDays(item) {
 }
 
 /**
- * Weekly cosmetics are priced at permanent ÷ 24 (a small convenience premium
- * over ÷ 32), the emoji slot at permanent ÷ 8 per month. A guild override
- * (`store_items.rent_price`) always wins, and the role is flat 5.
+ * Weekly cosmetics are priced at permanent ÷ 12, the emoji slot at permanent ÷ 4
+ * per month, and the rent-only role the same way from its list price (180 → 15
+ * a week). Because the price already carries the guild's price model, rent
+ * follows it too. A guild override (`store_items.rent_price`) always wins.
  */
 export function rentPrice(item) {
   if (!rentable(item)) return null;
@@ -58,8 +61,6 @@ export function rentPrice(item) {
   const override = Number(item.rentPrice);
 
   if (Number.isFinite(override) && override > 0) return Math.trunc(override);
-
-  if (item.type === 'role') return ROLE_RENT_PRICE;
 
   const base = Math.max(1, Number(item.price) || 0);
   const divisor = rentDays(item) === 7 ? WEEKLY_DIVISOR : MONTHLY_DIVISOR;
@@ -317,7 +318,19 @@ async function revoke(client, rental) {
       client?.guilds?.cache?.get(guildId) ??
       (await client?.guilds?.fetch(guildId).catch(() => null));
 
-    switch (detail.type) {
+    // Deliveries never stored their type, so read it from the item key.
+    const type =
+      detail.type ?? (String(itemKey).startsWith('design:') ? 'background' : baseStoreItem(itemKey)?.type);
+
+    switch (type) {
+      case 'voice': {
+        const channel =
+          guild?.channels?.cache?.get(detail.channelId) ??
+          (await guild?.channels?.fetch(detail.channelId).catch(() => null));
+        if (channel) await channel.delete('انتهى إيجار الغرفة الصوتية').catch(() => null);
+        break;
+      }
+
       case 'role': {
         const role = guild?.roles?.cache?.get(detail.roleId);
         if (role) await role.delete('انتهى إيجار الرتبة').catch(() => null);

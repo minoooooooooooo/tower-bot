@@ -35,7 +35,7 @@ import {
 } from '../../services/store.js';
 import { STORE_TYPE_LABELS } from '../../services/store-catalog.js';
 
-const TYPE_ORDER = ['background', 'xp', 'behavior', 'title', 'role', 'emoji'];
+const TYPE_ORDER = ['background', 'xp', 'behavior', 'title', 'nickname', 'role', 'emoji', 'voice', 'lottery'];
 
 function ephemeral(payload) {
   return { ...payload, flags: MessageFlags.Ephemeral };
@@ -405,6 +405,17 @@ function successText(result, ctx) {
     );
   }
 
+  const credit = result.ownCredit
+    ? `
+🏷️ انخصم **${formatNumber(result.ownCredit)}** من سعره مقابل إيجارك السابق.`
+    : '';
+
+  const message = typeMessage(ctx, item, detail);
+
+  return credit ? { ...message, content: `${message.content}${credit}` } : message;
+}
+
+function typeMessage(ctx, item, detail) {
   switch (item.type) {
     case 'xp':
       return okReply(
@@ -436,6 +447,15 @@ function successText(result, ctx) {
       );
     case 'emoji':
       return okReply('انضاف الإيموجي', `\`:${detail.name}:\` الحين متاح في هذا السيرفر.`);
+    case 'nickname':
+      return okReply('تغيّر اسمك', `صرت **${detail.nickname}** في السيرفر.`);
+    case 'voice':
+      return okReply('انفتحت غرفتك', `<#${detail.channelId}> لك: تقدر تقفلها وتنقل وتطرد منها.`);
+    case 'lottery':
+      return okReply(
+        `معك ${formatNumber(detail.mine)} تذكرة هالأسبوع`,
+        `الجائزة الحين **${formatNumber(detail.pot)}** عملة من ${formatNumber(detail.tickets)} تذكرة. السحب <t:${Math.floor(detail.drawAt / 1000)}:R>.`,
+      );
     default:
       return okReply('تم الشراء', item.name);
   }
@@ -517,8 +537,10 @@ async function handleBuy(ctx, client) {
   let mode = ctx.isSlash ? ctx.getString('mode') ?? 'permanent' : 'permanent';
 
   // Prefix shorthand: a trailing `rent` / `permanent` picks the mode.
-  if (!ctx.isSlash && rest.length > 0 && /^(rent|permanent)$/i.test(rest.at(-1))) {
-    mode = rest.pop().toLowerCase();
+  const PREFIX_MODES = { rent: 'rent', permanent: 'permanent', month: 'rent-month', 'rent-month': 'rent-month', 'إيجار': 'rent', 'ايجار': 'rent', 'شهر': 'rent-month', 'دائم': 'permanent' };
+
+  if (!ctx.isSlash && rest.length > 0 && PREFIX_MODES[String(rest.at(-1)).toLowerCase()]) {
+    mode = PREFIX_MODES[String(rest.pop()).toLowerCase()];
   }
 
   // Prefix shorthand: a trailing whole number is the quantity for stackable
@@ -535,7 +557,7 @@ async function handleBuy(ctx, client) {
       color = parsed.color;
     } else if (item.type === 'emoji') {
       name = rest[0] ?? null;
-    } else if (item.type === 'title') {
+    } else if (item.type === 'title' || item.type === 'nickname' || item.type === 'voice') {
       name = rest.join(' ') || null;
     }
   }
@@ -615,7 +637,8 @@ export default {
             .setDescription('إيجار أو شراء دائم (الرتبة إيجار فقط)')
             .setRequired(false)
             .addChoices(
-              { name: 'إيجار', value: 'rent' },
+              { name: 'إيجار أسبوع', value: 'rent' },
+              { name: 'إيجار شهر (4 أسابيع بسعر 3.5)', value: 'rent-month' },
               { name: 'شراء دائم', value: 'permanent' },
             ),
         )

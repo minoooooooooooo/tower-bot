@@ -13,6 +13,7 @@ export const COIN_TYPE_LABELS = {
   backfill: 'رصيد افتتاحي',
   transfer_in: 'تحويل داخل',
   transfer_out: 'تحويل خارج',
+  transfer_fee: 'رسوم تحويل',
   purchase: 'شراء',
   refund: 'استرجاع',
   auction_hold: 'حجز مزاد',
@@ -20,7 +21,18 @@ export const COIN_TYPE_LABELS = {
   admin_add: 'إضافة مشرف',
   admin_remove: 'خصم مشرف',
   adjust: 'تعديل',
+  daily: 'مكافأة يومية',
+  activity: 'دخل النشاط',
+  weekly_top: 'جائزة الأسبوع',
+  mission: 'مهمة أسبوعية',
+  birthday: 'هدية عيد ميلاد',
+  behavior: 'سلوك حسن',
+  event: 'جائزة فعالية',
+  lottery: 'جائزة اليانصيب',
 };
+
+/** Every income type besides level rewards (see services/earnings.js). */
+export const INCOME_TYPES = ['earn', 'daily', 'activity', 'weekly_top', 'mission', 'birthday', 'behavior', 'event', 'lottery'];
 
 export const COIN_FILTERS = [
   'all',
@@ -35,7 +47,7 @@ export const COIN_FILTERS = [
 
 export const COIN_FILTER_LABELS = {
   all: 'كل الحركة',
-  earn: 'مكافآت المستويات',
+  earn: 'المكافآت والدخل',
   transfer: 'التحويلات',
   purchase: 'المشتريات',
   auction: 'المزاد',
@@ -47,9 +59,9 @@ export const COIN_FILTER_LABELS = {
 function filterTypes(filter) {
   switch (String(filter ?? 'all').toLowerCase()) {
     case 'earn':
-      return ['earn'];
+      return INCOME_TYPES;
     case 'transfer':
-      return ['transfer_in', 'transfer_out'];
+      return ['transfer_in', 'transfer_out', 'transfer_fee'];
     case 'purchase':
       return ['purchase'];
     case 'auction':
@@ -297,7 +309,7 @@ export function coinTotals(guildId, userId, { filter = 'all' } = {}) {
  * spending, and counting them would make a penalized member look like a big
  * spender.
  */
-export const SPEND_TYPES = ['purchase', 'transfer_out', 'auction_hold'];
+export const SPEND_TYPES = ['purchase', 'transfer_out', 'transfer_fee', 'auction_hold'];
 
 /** Money that came back, so a refunded purchase does not count as spending. */
 const RETURN_TYPES = ['refund', 'auction_release'];
@@ -345,7 +357,8 @@ export function spendingTotals(guildId, userId, { since = null } = {}) {
   };
 
   const purchases = -totalOf('purchase').total;
-  const transfers = -totalOf('transfer_out').total;
+  // The burned transfer fee is part of what sending cost the member.
+  const transfers = -totalOf('transfer_out').total - totalOf('transfer_fee').total;
   const holds = -totalOf('auction_hold').total;
   const releases = totalOf('auction_release').total;
   const refunds = totalOf('refund').total;

@@ -25,6 +25,9 @@ const state = {
 
 const CUSTOM_ID = 'custom';
 
+// Services that are not a cosmetic of their own kind share one tab.
+const EXTRA_TYPES = new Set(['nickname', 'voice', 'lottery']);
+
 const TABS = [
   { id: 'all', label: 'الكل' },
   { id: 'xp', label: 'الخبرة' },
@@ -32,6 +35,7 @@ const TABS = [
   { id: 'title', label: 'الألقاب' },
   { id: 'role', label: 'الرتب' },
   { id: 'emoji', label: 'الإيموجي' },
+  { id: 'extras', label: 'خدمات' },
   { id: 'background', label: 'الخلفيات' },
   { id: 'character', label: 'الشخصيات' },
 ];
@@ -472,6 +476,7 @@ function renderTabs() {
     title: data.items.filter((item) => item.type === 'title').length,
     role: data.items.filter((item) => item.type === 'role').length,
     emoji: data.items.filter((item) => item.type === 'emoji').length,
+    extras: data.items.filter((item) => EXTRA_TYPES.has(item.type)).length,
     background: data.backgrounds.length,
     character: manager
       ? (data.characters?.length ?? 0) +
@@ -521,7 +526,11 @@ function renderGrid() {
   }
 
   const list = state.data.items.filter(
-    (item) => item.type !== 'background' && (state.filter === 'all' || item.type === state.filter),
+    (item) =>
+      item.type !== 'background' &&
+      (state.filter === 'all' ||
+        item.type === state.filter ||
+        (state.filter === 'extras' && EXTRA_TYPES.has(item.type))),
   );
   const grid = $('#grid');
   const empty = $('#empty');
@@ -927,6 +936,7 @@ function openItemSheet(item) {
       values.name = $('#role-name')?.value?.trim() || '';
     }
     if (entry.type === 'emoji') values.name = $('#emoji-name')?.value?.trim() || '';
+    if (entry.type === 'nickname' || entry.type === 'voice') values.name = $('#extra-name')?.value?.trim() || '';
 
     return values;
   };
@@ -1012,6 +1022,15 @@ function openItemSheet(item) {
         refresh();
       });
     }
+  }
+
+  if (item.type === 'nickname' || item.type === 'voice') {
+    sheetEls.controls.insertAdjacentHTML(
+      'beforeend',
+      `<div class="field"><label for="extra-name">${item.type === 'voice' ? 'اسم الغرفة' : 'اسمك الجديد'}</label>
+        <input id="extra-name" type="text" maxlength="32" placeholder="${item.type === 'voice' ? 'ركن البرج' : 'حارس البرج'}" autocomplete="off"></div>`,
+    );
+    $('#extra-name').addEventListener('input', refresh);
   }
 
   if (item.type === 'title') {
@@ -2013,8 +2032,8 @@ function openReserveSettings() {
   sheetEls.rarity.style.color = 'var(--gold)';
 
   sheetEls.controls.innerHTML = `<div class="field">
-      <label for="reserve-price">السعر (كوينز)</label>
-      <input id="reserve-price" type="number" min="0" max="100000" value="${Number(reserve.price) || 0}">
+      <label for="reserve-price">السعر الأساسي (كوينز، يتضاعف حسب نموذج الأسعار)</label>
+      <input id="reserve-price" type="number" min="0" max="100000" value="${Number(reserve.basePrice ?? reserve.price) || 0}">
     </div>
     <label class="check-row">
       <input id="reserve-enabled" type="checkbox" ${reserve.enabled ? 'checked' : ''}>

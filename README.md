@@ -238,7 +238,7 @@ A purchase is charged and recorded in one database transaction. If the delivery 
 | `/store-config reset item:xp-10` | Back to the default price and visibility |
 | `/store-config reset-user user:@member [item]` | Clear a member's purchases so they can buy again |
 
-The shop ships with **50 paid designs** (`bg-01-sakura-dusk` … `bg-50-pearl-sea`), priced from 60 to 360 coins, plus the five utility items. Buying a design writes a permanent purchase row; it is then available to equip at any level from `/background` or the store's **Backgrounds** tab.
+The shop ships with **50 paid designs** (`bg-01-sakura-dusk` … `bg-50-pearl-sea`), priced on four tiers (50 common, 125 rare, 200 epic, 325 legendary), plus the five utility items. Buying a design writes a permanent purchase row; it is then available to equip at any level from `/background` or the store's **Backgrounds** tab.
 
 Paid backgrounds can also be added, edited or deleted from the **Store Activity** by a **Manage Server** member — no JSON editing or restart. The Backgrounds tab gets an **Add background** tile and **Edit** / **Delete** buttons on each design; uploads are normalised to 1868×1200 and stored in `data/backgrounds/`, while the manifest overrides live in `data/backgrounds.json`. The bot reloads the ladder in place, so the change is live immediately. A design can still be added by hand: give it a `"price"` in [`assets/profile/backgrounds/backgrounds.json`](assets/profile/backgrounds/backgrounds.json) (or the data overlay) and it appears as `design:<id>`.
 
@@ -292,7 +292,7 @@ A new free design unlocks every five levels and **equips itself automatically** 
 
 The ladder is data, not code: edit [`assets/profile/backgrounds/backgrounds.json`](assets/profile/backgrounds/backgrounds.json) and push, or create `data/backgrounds.json` on the host. The data file is now an **overlay**: entries merge over the bundled ones by id, new ids are appended, and `{ "id": "...", "deleted": true }` hides a bundled design. Each entry has `id`, `name`, `level`, an optional `price`, an optional `auto`, an optional `artMode`, and a `theme` (`from`, `to`, `accent`). To move `tier-05` to level 3, change its `level` to `3`. A design with `"price": 250` is sold in the [store](#store) as `design:<id>`: it never equips itself and requires a purchase even at a high level.
 
-The manifest ships **50 shop designs** (`bg-01-sakura-dusk` … `bg-50-pearl-sea`), priced from 60 to 360 coins by visual rarity — soft pastel palettes at the low end, vivid/legendary palettes at the top. They use `artMode: "wallpaper"`, so the bot adds the panels itself. Buy one in the store's **Backgrounds** tab; it stays in your collection and can be equipped at any level.
+The manifest ships **50 shop designs** (`bg-01-sakura-dusk` … `bg-50-pearl-sea`), priced on four tiers by visual rarity (50 · 125 · 200 · 325 coins) — soft pastel palettes at the low end, vivid/legendary palettes at the top. They use `artMode: "wallpaper"`, so the bot adds the panels itself. Buy one in the store's **Backgrounds** tab; it stays in your collection and can be equipped at any level.
 
 **Manage Server** members get an **Add background** tile in the same tab, plus **Edit** and **Delete** in every design's sheet. Adding/editing uploads a picture (10 MB max), sets a name and price, and writes `data/backgrounds.json` + `data/backgrounds/<id>.jpg`; the running bot reloads the ladder immediately. Deleting a bundled design writes a `deleted` override, so the shipped file can be restored later.
 

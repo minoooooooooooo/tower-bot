@@ -688,7 +688,10 @@ async function handleList(ctx) {
 }
 
 export default {
-  data: new SlashCommandBuilder()
+  // The slash version lives in the /اقتصاد hub (src/commands/hub); this file
+  // keeps the prefix command and the handlers the hub runs.
+  hub: 'اقتصاد',
+  slashData: new SlashCommandBuilder()
     .setName('store-config')
     .setDescription('أسعار المتجر والإيجارات ودورات رف الجمعة')
     .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)

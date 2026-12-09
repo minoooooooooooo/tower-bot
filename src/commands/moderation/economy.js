@@ -20,6 +20,15 @@ import {
   snapshotFields,
 } from '../../services/economy.js';
 import { economyReportPayload } from '../../services/economy-card.js';
+import {
+  MAX_MODEL_PERCENT,
+  MIN_MODEL_PERCENT,
+  priceModelState,
+  resetPriceModels,
+  scalePrice,
+  setActivePriceModel,
+  setPriceModelPercent,
+} from '../../services/price-models.js';
 import { done, fail } from './_shared.js';
 
 const PERIOD_CHOICES = [
@@ -36,7 +45,100 @@ const MODES = new Map([
   ['channel', 'log'],
   ['report', 'report'],
   ['report-channel', 'report'],
+  ['prices', 'prices'],
+  ['price', 'prices'],
+  ['model', 'prices'],
+  ['أسعار', 'prices'],
+  ['اسعار', 'prices'],
+  ['price-model', 'price-model'],
+  ['model-edit', 'price-model'],
 ]);
+
+/** Sample list prices shown beside every model, one per tier of the ladder. */
+const SAMPLE_PRICES = [
+  ['لقب', 50],
+  ['إيموجي', 100],
+  ['خلفية نادرة', 125],
+  ['خلفية ملحمية', 200],
+  ['خلفية أسطورية', 325],
+  ['شخصية', 500],
+];
+
+function priceModelsEmbed(state, note = null) {
+  const lines = state.models.map((model) => {
+    const mark = model.number === state.active ? '🟢' : '⚪';
+    const sample = SAMPLE_PRICES.map(([label, price]) => `${label} ${scalePrice(price, model.percent)}`).join(' · ');
+
+    return `${mark} **${model.number}. ${model.name}** — ${model.percent}%\n${sample}`;
+  });
+
+  return embed({
+    title: 'نماذج الأسعار',
+    color: COLORS.primary,
+    description:
+      (note ? `${note}\n\n` : '') +
+      lines.join('\n\n') +
+      '\n\nالنموذج يضرب كل أسعار المتجر والخلفيات والشخصيات والإيجار مرة وحدة. ' +
+      'الأسعار اللي حطها مشرف يدويًا ما تتغير.',
+    footer: 'إذا نسبة الحرق في التقرير أقل من 60% انتقل للنموذج اللي بعده، وإذا فوق 100% ارجع للي قبله.',
+  });
+}
+
+/** `/economy prices [model]`: show the models, or switch the active one. */
+async function handlePrices(ctx, token = null) {
+  const raw = ctx.isSlash ? ctx.getInteger('model') : token;
+
+  if (raw === null || raw === undefined || raw === '') {
+    await ctx.reply({ embeds: [priceModelsEmbed(priceModelState(ctx.guildId))] });
+    return;
+  }
+
+  const result = setActivePriceModel(ctx.guildId, raw);
+
+  if (!result.ok) {
+    await fail(ctx, 'نموذج غير موجود', `اختر رقم من 1 إلى ${result.max}.`);
+    return;
+  }
+
+  const model = result.state.models[result.state.active - 1];
+
+  await ctx.reply({
+    embeds: [
+      priceModelsEmbed(
+        result.state,
+        result.previous === result.state.active
+          ? `النموذج **${model.name}** شغّال من قبل.`
+          : `✅ صارت الأسعار على النموذج **${model.number}. ${model.name}** (${model.percent}%).`,
+      ),
+    ],
+  });
+}
+
+/** `/economy price-model <model> <percent|reset>`: retune one model. */
+async function handlePriceModel(ctx, rest = []) {
+  const number = ctx.isSlash ? ctx.getInteger('model') : rest[0];
+  const percentRaw = ctx.isSlash ? ctx.getInteger('percent') : rest[1];
+
+  if (String(number ?? '').toLowerCase() === 'reset') {
+    await ctx.reply({ embeds: [priceModelsEmbed(resetPriceModels(ctx.guildId), 'رجعت كل النماذج لنسبها الأصلية.')] });
+    return;
+  }
+
+  const result = setPriceModelPercent(ctx.guildId, number, percentRaw);
+
+  if (!result.ok) {
+    await fail(
+      ctx,
+      'قيمة غير صحيحة',
+      result.reason === 'model'
+        ? `رقم النموذج من 1 إلى ${result.max}.`
+        : `النسبة من ${MIN_MODEL_PERCENT} إلى ${MAX_MODEL_PERCENT} بالمئة.`,
+    );
+    return;
+  }
+
+  await ctx.reply({ embeds: [priceModelsEmbed(result.state, `✅ النموذج **${number}** صار **${percentRaw}%**.`)] });
+}
 
 const OFF_WORDS = ['off', 'none', 'clear', 'disable', 'مسح', 'إيقاف', 'ايقاف'];
 
@@ -240,7 +342,10 @@ async function postReport(ctx, period) {
 }
 
 export default {
-  data: new SlashCommandBuilder()
+  // The slash version lives in the /اقتصاد hub (src/commands/hub); this file
+  // keeps the prefix command and the handlers the hub runs.
+  hub: 'اقتصاد',
+  slashData: new SlashCommandBuilder()
     .setName('economy')
     .setDescription('أرقام اقتصاد العملات: المتداول والمطبوع والمحروق ودخل الأعضاء')
     .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
@@ -292,13 +397,42 @@ export default {
             .addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement)
             .setRequired(false),
         ),
+    )
+    .addSubcommand((subcommand) =>
+      subcommand
+        .setName('prices')
+        .setDescription('اعرض نماذج الأسعار، أو بدّل النموذج الشغّال')
+        .addIntegerOption((option) =>
+          option
+            .setName('model')
+            .setDescription('رقم النموذج اللي تبي تشغّله')
+            .setMinValue(1)
+            .setMaxValue(4)
+            .setRequired(false),
+        ),
+    )
+    .addSubcommand((subcommand) =>
+      subcommand
+        .setName('price-model')
+        .setDescription('عدّل نسبة نموذج أسعار')
+        .addIntegerOption((option) =>
+          option.setName('model').setDescription('رقم النموذج').setMinValue(1).setMaxValue(4).setRequired(true),
+        )
+        .addIntegerOption((option) =>
+          option
+            .setName('percent')
+            .setDescription('النسبة من الأسعار الأساسية (100 = بدون تغيير)')
+            .setMinValue(MIN_MODEL_PERCENT)
+            .setMaxValue(MAX_MODEL_PERCENT)
+            .setRequired(true),
+        ),
     ),
 
   name: 'economy',
   aliases: ['econ'],
   description: 'أرقام اقتصاد العملات: المتداول والمطبوع والمحروق ودخل الأعضاء',
   category: 'Economy',
-  usage: 'economy [show|post|log|report] [30d|month] [#channel]',
+  usage: 'economy [show|post|log|report|prices [1-4]|price-model <1-4> <percent>|price-model reset] [30d|month] [#channel]',
   cooldown: 5,
   guildOnly: true,
   permissions: ['ManageGuild'],
@@ -313,6 +447,16 @@ export default {
           rest: [],
         }
       : parsePrefix(ctx.args);
+
+    if (parsed.mode === 'prices') {
+      await handlePrices(ctx, parsed.rest[0] ?? null);
+      return;
+    }
+
+    if (parsed.mode === 'price-model') {
+      await handlePriceModel(ctx, parsed.rest);
+      return;
+    }
 
     if (parsed.mode === 'log' || parsed.mode === 'report') {
       await saveChannel(ctx, parsed.mode, parsed.rest[0] ?? null);

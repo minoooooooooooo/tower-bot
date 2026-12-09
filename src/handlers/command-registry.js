@@ -30,6 +30,8 @@ export function commandPayloads(commands) {
 
   for (const command of commands.values()) {
     if (!command.data) {
+      if (command.hub) continue;
+
       logger.warn(`Command "${command.name}" has no "data", skipping slash registration`);
       continue;
     }

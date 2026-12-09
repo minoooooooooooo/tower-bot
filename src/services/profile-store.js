@@ -38,8 +38,30 @@ export const POINTS_PER_XP = 5;
 /** Every level costs exactly this much XP. */
 export const XP_PER_LEVEL = 100;
 
-/** Each level gained pays this many coins; level 1 is the starting level. */
-export const COINS_PER_LEVEL = 5;
+/**
+ * Each level gained pays this many coins; level 1 is the starting level.
+ * Raised from 5 to 10: organic income was ~4 coins a week, far below shop
+ * prices. Only levels gained from now on pay the new rate, because the
+ * settlement tracks levels already paid, not coins.
+ */
+export const COINS_PER_LEVEL = 10;
+
+/** Every LEVEL_MILESTONE levels (5, 10, 15 …) pays this bonus on top. */
+export const LEVEL_MILESTONE = 5;
+export const LEVEL_MILESTONE_BONUS = 25;
+
+/** Level coins for going from `fromLevel` to `toLevel`, milestones included. */
+export function levelUpCoins(fromLevel, toLevel) {
+  const from = Math.max(1, Math.trunc(Number(fromLevel) || 1));
+  const to = Math.trunc(Number(toLevel) || 0);
+
+  if (to <= from) return 0;
+
+  const milestones =
+    Math.floor(to / LEVEL_MILESTONE) - Math.floor(from / LEVEL_MILESTONE);
+
+  return (to - from) * COINS_PER_LEVEL + milestones * LEVEL_MILESTONE_BONUS;
+}
 
 /**
  * Every XP gain costs this much XP per displayed punishment. A member with 3
@@ -259,6 +281,17 @@ export const TRANSFER_LIMITS = {
   alertThreshold: 200,
 };
 
+/**
+ * Percent of every transfer the sender pays on top, burned (it goes to nobody).
+ * Rounded down, so transfers under 20 coins are free and gifts stay friendly.
+ */
+export const TRANSFER_FEE_PERCENT = 5;
+
+export function transferFee(amount) {
+  const value = Math.max(0, Math.trunc(Number(amount) || 0));
+  return Math.floor((value * TRANSFER_FEE_PERCENT) / 100);
+}
+
 const TRANSFER_LIMIT_COLUMNS = {
   weeklyCap: 'transfer_weekly_cap',
   receiveCap: 'transfer_receive_cap',
@@ -413,6 +446,8 @@ export function transferCoins(guildId, fromUserId, toUserId, amount, options = {
   }
 
   const transferId = randomUUID();
+  const fee = transferFee(value);
+  const cost = value + fee;
   const read = db.prepare(
     'SELECT coins FROM profiles WHERE guild_id = ? AND user_id = ?',
   );
@@ -427,9 +462,9 @@ export function transferCoins(guildId, fromUserId, toUserId, amount, options = {
 
     const balance = Number(read.get(guildId, fromUserId)?.coins) || 0;
 
-    if (balance < value) {
+    if (balance < cost) {
       db.exec('ROLLBACK');
-      return { ok: false, reason: 'funds', balance };
+      return { ok: false, reason: 'funds', balance, fee, cost };
     }
 
     const target = Number(read.get(guildId, toUserId)?.coins) || 0;
@@ -438,7 +473,7 @@ export function transferCoins(guildId, fromUserId, toUserId, amount, options = {
         WHERE guild_id = ? AND user_id = ?`,
     );
 
-    update.run(balance - value, now, guildId, fromUserId);
+    update.run(balance - cost, now, guildId, fromUserId);
     update.run(target + value, now, guildId, toUserId);
 
     recordCoinTransaction({
@@ -451,6 +486,18 @@ export function transferCoins(guildId, fromUserId, toUserId, amount, options = {
       detail: { transferId, toUserId },
     });
 
+    if (fee > 0) {
+      recordCoinTransaction({
+        guildId,
+        userId: fromUserId,
+        amount: -fee,
+        balanceAfter: balance - cost,
+        type: 'transfer_fee',
+        actorId: fromUserId,
+        detail: { transferId, toUserId, percent: TRANSFER_FEE_PERCENT },
+      });
+    }
+
     recordCoinTransaction({
       guildId,
       userId: toUserId,
@@ -462,7 +509,7 @@ export function transferCoins(guildId, fromUserId, toUserId, amount, options = {
     });
 
     db.exec('COMMIT');
-    fromBalance = balance - value;
+    fromBalance = balance - cost;
     toBalance = target + value;
   } catch (error) {
     db.exec('ROLLBACK');
@@ -495,7 +542,7 @@ export function transferCoins(guildId, fromUserId, toUserId, amount, options = {
     });
   }
 
-  return { ok: true, fromBalance, toBalance };
+  return { ok: true, fromBalance, toBalance, fee };
 }
 
 /** Sets or clears the title. `null` makes the card show "No Title". */
@@ -694,8 +741,8 @@ export function coinsForLevel(level) {
 /**
  * Imports the coin balance of everybody who already levelled once per guild.
  *
- * The balance is the same one level-ups would have produced: 5 coins for every
- * level above 1. `linked` (the optional `{ vex, nightmare }` maps from the
+ * The balance is the same one level-ups would have produced: COINS_PER_LEVEL
+ * coins for every level above 1. `linked` (the optional `{ vex, nightmare }` maps from the
  * linked bots) is folded in so the imported level matches the card. The
  * high-water XP mark is stored too, so nobody is charged the punishment toll
  * retroactively for experience they already had.
@@ -897,7 +944,7 @@ function applySettlement(stored, linked, userId, seeded) {
   if (level > levelCoinsPaid) {
     const before = coins;
 
-    coins += Math.max(0, level - Math.max(levelCoinsPaid, 1)) * COINS_PER_LEVEL;
+    coins += levelUpCoins(levelCoinsPaid, level);
     if (coins !== before) {
       coinDelta += coins - before;
       if (!coinType) coinType = 'earn';

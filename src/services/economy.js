@@ -2,14 +2,17 @@ import { config } from '../config.js';
 import { getDb } from '../lib/db.js';
 import { arabicMonthName, isValidTimeZone, zonedDate, zonedMidnightUnix } from '../lib/dates.js';
 
+/** Income a member earns by taking part (not staff grants or the opening balance). */
+const INCOME_TYPES = ['earn', 'daily', 'activity', 'weekly_top', 'mission', 'birthday', 'behavior', 'event', 'lottery'];
+
 /**
  * The coin economy's numbers, and where its two public surfaces post.
  *
  * Everything here reads `coin_transactions` and `profiles`, which already exist:
  * Phase 0 of the economy plan is measurement, so no new ledger is introduced.
  * "Minted" is every coin created (level rewards, the one-time opening balance,
- * staff additions); "burned" is every coin destroyed (purchases, staff removals,
- * minus refunds, because a refund un-burns a purchase).
+ * staff additions); "burned" is every coin destroyed (purchases, transfer fees,
+ * staff removals, minus refunds, because a refund un-burns a purchase).
  */
 
 export const DAY_MS = 86_400_000;
@@ -308,6 +311,10 @@ export function economySnapshot(guildId, { since, until } = {}) {
   let transferCount = 0;
   let purchases = 0;
   let transactions = 0;
+  let earnedIncome = 0;
+  let events = 0;
+  let staff = 0;
+  let opening = 0;
 
   for (const row of rows) {
     const total = Number(row.total) || 0;
@@ -317,9 +324,25 @@ export function economySnapshot(guildId, { since, until } = {}) {
 
     switch (row.type) {
       case 'earn':
+      case 'daily':
+      case 'activity':
+      case 'weekly_top':
+      case 'mission':
+      case 'birthday':
+      case 'behavior':
+      case 'lottery':
+        minted += total;
+        earnedIncome += total;
+        break;
+      case 'event':
+        minted += total;
+        events += total;
+        break;
       case 'backfill':
       case 'admin_add':
         minted += total;
+        if (row.type === 'admin_add') staff += total;
+        else opening += total;
         break;
       case 'purchase':
         grossBurned += -total;
@@ -336,6 +359,10 @@ export function economySnapshot(guildId, { since, until } = {}) {
         refunded += total;
         break;
       case 'admin_remove':
+        grossBurned += -total;
+        break;
+      // The transfer fee goes to nobody, so it is a burn like a purchase.
+      case 'transfer_fee':
         grossBurned += -total;
         break;
       case 'refund':
@@ -360,10 +387,11 @@ export function economySnapshot(guildId, { since, until } = {}) {
     .prepare(
       `SELECT user_id, SUM(amount) AS total
          FROM coin_transactions
-        WHERE guild_id = ? AND type = 'earn' AND created_at >= ? AND created_at < ?
+        WHERE guild_id = ? AND type IN (${INCOME_TYPES.map(() => '?').join(', ')})
+          AND created_at >= ? AND created_at < ?
         GROUP BY user_id`,
     )
-    .all(guildId, start, end);
+    .all(guildId, ...INCOME_TYPES, start, end);
 
   const weeks = Math.max(1, (end - start) / WEEK_MS);
   const weekly = income
@@ -398,6 +426,10 @@ export function economySnapshot(guildId, { since, until } = {}) {
     purchases,
     auctionHolds,
     transactions,
+    income: earnedIncome,
+    events,
+    staff,
+    opening,
     earners: weekly.length,
     medianWeekly: medianOf(weekly),
     buyers: Number(buyers?.buyers) || 0,
