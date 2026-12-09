@@ -68,7 +68,7 @@ const REASONS = {
   'no-rent': 'هذا العنصر ما ينفع إيجار.',
   owned: 'عندك هذا العنصر دائمًا، فما تحتاج تأجره.',
   'not-rented': 'ما عندك إيجار شغّال لهذا العنصر.',
-  hidden: 'هذي القطعة مو معروضة هذا الأسبوع. باقي المتجر يرجع الجمعة.',
+  hidden: 'هذي القطعة مو معروضة هذا الأسبوع. رف جديد كل جمعة.',
   permission: 'البوت ما عنده الصلاحية المطلوبة.',
   delivery: 'ديسكورد رفض العملية، ورجّعنا كوينزك.',
   guild: 'البوت مو في هذا السيرفر.',
@@ -313,7 +313,7 @@ function renderRotationNote() {
     rotation.discounted > 0 ? `${format(rotation.discounted)} منها بخصم` : 'بلا خصومات',
   ];
   const tail = [
-    hidden ? 'باقي المتجر يرجع الجمعة' : 'باقي المتجر ظاهر',
+    hidden ? 'رف جديد كل جمعة' : 'باقي المتجر ظاهر',
     rotation.end ? `ينتهي ${dateLabel(rotation.end)}` : null,
     rotation.relaxed ? 'فيه قطع رجعت من الحجز' : null,
   ].filter(Boolean);

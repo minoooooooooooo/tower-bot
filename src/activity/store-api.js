@@ -1013,7 +1013,7 @@ export async function buyCharacterFromActivity({ client, guildId, user, characte
     return {
       ok: false,
       reason: 'hidden',
-      message: 'هذي الشخصية مو معروضة هذا الأسبوع. رجّع الجمعة أو شوف اللي عندك.',
+      message: 'هذي الشخصية مو معروضة هذا الأسبوع. رف جديد كل جمعة، وشوف اللي عندك.',
     };
   }
 

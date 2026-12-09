@@ -169,7 +169,7 @@ function shelfField(shelf) {
 
   return {
     name: shelf.mode === 'manual' ? `🛍️ ${shelf.name}` : '🛍️ رف الأسبوع',
-    value: `${parts.join(' · ')}${hidden ? '\nباقي المتجر يرجع الجمعة.' : ''}`,
+    value: `${parts.join(' · ')}${hidden ? '\nرف جديد كل جمعة.' : ''}`,
     inline: false,
   };
 }

@@ -56,7 +56,7 @@ function shelfSummary(shelf) {
     content:
       `🛍️ **رف الأسبوع**\n` +
       `**${shelf.items.length}** منتجات معروضة، ${range}.\n` +
-      (shelf.hideRest ? 'باقي المتجر يرجع الجمعة القادمة. ' : '') +
+      (shelf.hideRest ? 'باقي المتجر مخفي، ورف جديد كل جمعة. ' : '') +
       `ينتهي <t:${Math.floor(shelf.end / 1000)}:R>.`,
   };
 }

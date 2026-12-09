@@ -224,7 +224,7 @@ Hiding is a sale-visibility layer, not a catalogue change: `isItemVisible` in
 `/store-config`, `/store owned`, auctions and admin tools still see everything.
 Owned/rented items, free or level backgrounds (effective price ≤ 0), forced
 items, and XP/behavior/role/emoji stay visible. In auto mode the rest of the
-shop is hidden and the shop says "باقي المتجر يرجع الجمعة". A shelf with no
+shop is hidden and the shop says "رف جديد كل جمعة". A shelf with no
 picked keys hides nothing even when overrides exist, so a misconfiguration
 cannot empty the shop.
 
