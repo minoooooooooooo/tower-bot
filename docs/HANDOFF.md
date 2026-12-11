@@ -1,6 +1,6 @@
 # Handoff — Discord bot
 
-Last updated: 2026-12-10. Read this before continuing work. It exists so a fresh
+Last updated: 2026-12-11. Read this before continuing work. It exists so a fresh
 OpenCode session can resume without the original conversation.
 
 ## Status
@@ -15,6 +15,13 @@ generated profile cards (`/profile`, `/profile-edit`, `/background`), `/rank`, t
 economy package (`/محفظة`, `/اقتصاد`, `/store`, `/store-config` — the old
 `economy`/`coins`/`coin-log`/`spending`/`coins-config` files keep their prefix
 commands only) and the auction package (`/auction`).
+
+The economy update archive was merged on 2026-12-11 (`d06b2dd`, real 3-way merge
+on `4f3da20`): hubs, price models, the earnings payouts, the Friday lottery, the
+5% transfer fee, 10 coins per level, the new store items and the Activity services
+tab. Everything in it was validated before the merge — 165 files pass
+`node --check`, the load test prints `LOAD OK`, and the rotation (63), economy
+(23), rental (13) and hub (8) suites pass on a fresh temp database.
 
 **Source is on GitHub:** <https://github.com/minoooooooooooo/tower-bot>
 (public, branch `main`). Pushed 2026-10-31 with Git 2.56.0 + `gh` browser auth; no
