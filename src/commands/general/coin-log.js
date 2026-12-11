@@ -130,8 +130,20 @@ function describe(row, userId) {
       return detail.fromUserId ? `من <@${detail.fromUserId}>` : '';
     case 'transfer_out':
       return detail.toUserId ? `إلى <@${detail.toUserId}>` : '';
+    case 'transfer_fee':
+      return detail.percent ? `${detail.percent}% محروقة` : '';
     case 'earn':
       return detail.level ? `المستوى ${detail.level}` : '';
+    case 'daily':
+      return detail.streak ? `سلسلة ${detail.streak} يوم` : '';
+    case 'activity':
+      return detail.day ?? '';
+    case 'weekly_top':
+      return detail.place ? `المركز ${detail.place}` : '';
+    case 'mission':
+      return detail.complete ? `${detail.complete} مهام` : '';
+    case 'event':
+      return short(detail.reason ?? detail.tier ?? '');
     case 'backfill':
       if (detail.source === 'ledger started') return '';
       return detail.level ? `المستوى ${detail.level}` : short(detail.source ?? '');
@@ -414,7 +426,10 @@ async function runCoinLog(ctx, client) {
 }
 
 export default {
-  data: new SlashCommandBuilder()
+  // The slash version lives in the /محفظة hub (src/commands/hub); this file
+  // keeps the prefix command and the handlers the hub runs.
+  hub: 'محفظة',
+  slashData: new SlashCommandBuilder()
     .setName('coin-log')
     .setDescription('اعرض حركة العملات الأخيرة والرصيد الحالي')
     .setContexts(InteractionContextType.Guild)

@@ -33,7 +33,15 @@ export const MAX_SLOTS = 40;
 export const ROTATION_TYPES = ['background', 'title', 'character'];
 
 /** Items that are never hidden by the rotation, whatever the week holds. */
-const ALWAYS_VISIBLE_TYPES = new Set(['xp', 'behavior', 'role', 'emoji']);
+const ALWAYS_VISIBLE_TYPES = new Set([
+  'xp',
+  'behavior',
+  'role',
+  'emoji',
+  'nickname',
+  'voice',
+  'lottery',
+]);
 
 export const DEFAULT_ROTATION_SETTINGS = {
   enabled: true,
@@ -320,6 +328,100 @@ export function setRotationItem(guildId, key, itemKey, present) {
     : rotation.items.filter((value) => value !== itemKey);
 
   return saveRotation(guildId, { ...rotation, items });
+}
+
+/* ── Default shelves ─────────────────────────────────────────────────────── */
+
+/**
+ * The shipped Friday shelves. Each one pairs a cheap impulse item with a
+ * mid-price item and an aspirational one, so every member finds something on
+ * it. Cheaper shelves get the deeper cut; the legendary shelf only 15% so its
+ * designs keep their value. Three legendary designs (candy rainbow, electric
+ * lime, volcano ash) are left off every shelf on purpose: they are kept for
+ * auctions. Eight shelves at one a week is a two-month cycle.
+ */
+export const DEFAULT_ROTATIONS = [
+  {
+    key: 'starter',
+    name: 'رف البداية',
+    discount: 30,
+    items: ['profile-title', 'xp-10', 'design:bg-13-mint-sorbet', 'design:bg-17-peach-fizz'],
+  },
+  {
+    key: 'identity',
+    name: 'رف الهوية',
+    discount: 25,
+    items: ['custom-role', 'profile-title', 'emoji-slot', 'behavior-1'],
+  },
+  {
+    key: 'spring',
+    name: 'رف الربيع',
+    discount: 25,
+    items: ['design:bg-29-spring-meadow', 'design:bg-01-sakura-dusk', 'design:bg-27-coral-reef', 'emoji-slot'],
+  },
+  {
+    key: 'nature',
+    name: 'رف الطبيعة',
+    discount: 25,
+    items: ['design:bg-15-lavender-field', 'design:bg-04-emerald-night', 'design:bg-39-jade-temple', 'design:bg-33-sunflower'],
+  },
+  {
+    key: 'night',
+    name: 'رف الليل',
+    discount: 20,
+    items: ['design:bg-12-winter-silence', 'design:bg-22-moonlit-teal', 'design:bg-19-royal-indigo', 'behavior-1'],
+  },
+  {
+    key: 'fire',
+    name: 'رف النار',
+    discount: 20,
+    items: ['design:bg-40-twilight-peach', 'design:bg-26-honey-amber', 'design:bg-14-lava-core', 'design:bg-23-blood-orange'],
+  },
+  {
+    key: 'neon',
+    name: 'رف النيون',
+    discount: 20,
+    items: ['design:bg-36-pink-lemonade', 'design:bg-32-sapphire-rain', 'design:bg-10-neon-tokyo', 'design:bg-21-cyber-sunset'],
+  },
+  {
+    key: 'legend',
+    name: 'رف الأساطير',
+    discount: 15,
+    items: ['design:bg-03-arctic-aurora', 'design:bg-37-deep-space', 'design:bg-49-spectrum-wave', 'design:bg-34-black-ink'],
+  },
+];
+
+/**
+ * Writes the default shelves once per guild, only when the guild has none of
+ * its own. Returns how many were written (0 when already seeded).
+ */
+export function ensureDefaultRotations(guildId, now = Date.now()) {
+  const database = db();
+  const row = database
+    .prepare('SELECT rotations_seeded_at FROM store_settings WHERE guild_id = ?')
+    .get(guildId);
+
+  if (row?.rotations_seeded_at) return 0;
+
+  const existing = listRotations(guildId).length;
+
+  if (existing === 0) {
+    for (const rotation of DEFAULT_ROTATIONS) saveRotation(guildId, rotation);
+  }
+
+  database
+    .prepare(
+      `INSERT INTO store_settings (guild_id, rotations_seeded_at, updated_at)
+       VALUES (?, ?, ?)
+       ON CONFLICT (guild_id) DO UPDATE SET
+         rotations_seeded_at = excluded.rotations_seeded_at,
+         updated_at = excluded.updated_at`,
+    )
+    .run(guildId, now, now);
+
+  if (existing === 0) logger.info(`Seeded ${DEFAULT_ROTATIONS.length} default Friday shelves in ${guildId}`);
+
+  return existing === 0 ? DEFAULT_ROTATIONS.length : 0;
 }
 
 /* ── The weekly shelf ────────────────────────────────────────────────────── */

@@ -270,6 +270,15 @@ function cleanText(value, max) {
     .slice(0, max);
 }
 
+/** The largest coin balance in the guild: the most any single bid can be. */
+export function richestBalance(guildId) {
+  const row = db()
+    .prepare('SELECT COALESCE(MAX(coins), 0) AS coins FROM profiles WHERE guild_id = ?')
+    .get(guildId);
+
+  return Number(row?.coins) || 0;
+}
+
 export function createLot({
   guildId,
   lotType = 'custom',
@@ -328,6 +337,18 @@ export function createLot({
 
   if (reserve !== null && (reserve < start || reserve > MAX_BID)) {
     return { ok: false, reason: 'reserve', start };
+  }
+
+  // A reserve (or a start) above every balance in the guild can never sell:
+  // the lot just holds bids and releases them all. Refuse it up front.
+  const richest = richestBalance(guildId);
+
+  if (reserve !== null && reserve > richest) {
+    return { ok: false, reason: 'reserve-unreachable', richest };
+  }
+
+  if (start > richest) {
+    return { ok: false, reason: 'start-unreachable', richest };
   }
 
   const image = String(imageUrl ?? '').trim();

@@ -31,16 +31,6 @@ function ephemeral(payload) {
   return { ...payload, flags: MessageFlags.Ephemeral };
 }
 
-async function requireManageServer(ctx) {
-  if (ctx.member?.permissions?.has(PermissionFlagsBits.ManageGuild)) return true;
-
-  await ctx.fail(
-    ephemeral(errorReply('صلاحيات ناقصة', 'تحتاج **إدارة السيرفر** عشان تغيّر تحويل الكوينز.')),
-  );
-
-  return false;
-}
-
 function line(limits) {
   const part = (value, unit) => (value > 0 ? `${formatNumber(value)} ${unit}` : 'مفتوح');
 
@@ -136,7 +126,10 @@ function applyLimit(ctx, name, value) {
 }
 
 export default {
-  data: new SlashCommandBuilder()
+  // The slash version lives in the /اقتصاد hub (src/commands/hub); this file
+  // keeps the prefix command and the handlers the hub runs.
+  hub: 'اقتصاد',
+  slashData: new SlashCommandBuilder()
     .setName('coins-config')
     .setDescription('إعدادات تحويل الكوينز: تشغيل/إيقاف وسقوف التحويل')
     .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
@@ -182,8 +175,6 @@ export default {
   permissions: ['ManageGuild'],
 
   async execute(ctx) {
-    if (!(await requireManageServer(ctx))) return;
-
     if (ctx.isSlash) {
       const limit = ctx.getString('limit');
       const value = ctx.getInteger('value');

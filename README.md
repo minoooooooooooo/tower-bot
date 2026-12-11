@@ -79,11 +79,10 @@ Both run `src/boot.js`, which checks the Node version before loading the bot and
 | `/emojibackfill [start\|status\|cancel]` | `:-importemojis`, `:-emojihistory` | Import older messages into the emoji stats (owner-only) |
 | `/avatar [user]` | `:-av`, `:-pfp` | Show a member's global and per-server avatar |
 | `/profile [user]` | `:-card`, `:-profilecard` | Generated profile card: status, role and point panels |
-| `/coins [user] [amount]` | `:-coin`, `:-balance`, `:-wallet` | Show your balance, show another member's, or send coins to a member |
-| `/coin-log [user] [type] [page]` | `:-coin-log`, `:-coins-log`, `:-coin-history`, `:-ledger` | Show recent coin movement, signed amounts and the balance after each; `global:true` / `all` shows the whole server |
-| `/coins-config [on\|off\|status]` | `:-coin-config`, `:-coinsconfig` | Turn coin transfers between members on or off (Manage Server, grantable) |
-| `/store [browse\|buy\|owned]` | `:-shop` | Spend coins on designs, XP, good behaviour, a title, a custom role or an emoji |
-| `/store-config <subcommand>` | `:-store-admin`, `:-shop-config` | Set prices, hide items, clear a member's purchases (Manage Server) |
+| `/محفظة [إجراء]` | `:-coins`, `:-coin`, `:-balance`, `:-wallet`, `:-coin-log`, `:-spending` | Member economy hub: balance, transfer (5% burned fee), daily reward, weekly missions, income, ledger, spending and the guide images |
+| `/اقتصاد [إجراء]` | `:-economy`, `:-econ`, `:-coins-config` | Staff economy hub: report, channels, price models, transfer limits, earning settings, event prizes, guide images and the older store actions (Manage Server, grantable with `/perm grant`) |
+| `/store [browse\|owned]` | `:-shop` | Read-only catalogue with the weekly Friday shelf plus **افتح المتجر**; all buying happens in the Store Activity |
+| `/store-config <subcommand>` | `:-store-admin`, `:-shop-config` | Prices, rentals, the Friday shelf (mode, slots, discounts, categories, overrides) and member purchases (Manage Server, grantable) |
 | `/background <subcommand>` | `:-bg`, `:-theme`, `:-wallpaper` | Pick an unlocked card design or upload a custom wallpaper |
 | `/banner [user]` | `:-userbanner` | Show a member's profile banner |
 | `/server-avatar [server]` | `:-serverav`, `:-servericon`, `:-sicon` | Show a server icon, including another server the bot is in |
@@ -159,32 +158,37 @@ Role names are searched, not just matched exactly: `:-role سكان` finds **س�
 | Rank | Nightmare + vex among current members, including linked-bot points. Ties share a rank; 0 points has no rank; members who left are not ranked |
 | Level | `floor(xp / 100) + 1` |
 | XP bar | `xp % 100`, painted over the template track, from `0 / 100` to `99 / 100` |
-| Coins | 5 per level gained (level 1 pays nothing); staff can add or subtract with `/profile-edit` |
+| Coins | 10 per level gained (level 1 pays nothing) plus a 25-coin bonus every 5th level; staff can add or subtract with `/profile-edit` |
 | Nightmare, Vex | Staff points, plus the linked-bot balances when those are configured |
 | Punishments | `floor(punishment mini points / 7)` |
 | Good behavior | Manual points added or subtracted by staff |
 
 XP is `max(0, floor((nightmare + vex) / 5) + xp_adjust - punishment toll)`. `xp_adjust` is the direct staff correction from `/profile-edit xp:<±n>`. Each time the **base** XP reaches a new high-water mark, 2 XP per displayed punishment is deducted from that gain (7 mini points = 1 punishment). The deduction is capped at the XP gained, so a card never goes backwards, and 3 punishments turn a `+10 XP` earned gain into `+4`. A staff XP edit is applied directly and is not tolled. Points members already had were not charged when the rule was introduced.
 
-Coins are paid once per level: reaching level `L` means `5 × (L − 1)` coins in total. Everybody who had already levelled was backfilled once at startup (linked-bot points included), and a member who loses a level and regains it is not paid twice.
+Coins are paid once per level: reaching level `L` means `10 × (L − 1)` coins plus 25 for every fifth level crossed. Everybody who had already levelled was backfilled once at startup (linked-bot points included), and a member who loses a level and regains it is not paid twice. Level rewards are only one income source now: the daily streak, activity income, the weekly leaderboard and missions, birthdays, good behaviour, event prizes and the Friday lottery all pay through the same ledger.
 
 ### Spending coins
 
-`/coins` (prefix `:-coins`, aliases `:-coin`, `:-balance`, `:-wallet`) reads:
+`/محفظة` (prefix `:-coins`, aliases `:-coin`, `:-balance`, `:-wallet`) reads:
 
 | Form | Result |
 |---|---|
-| `/coins` or `:-coins` | Your own balance |
-| `/coins user:@member` or `:-coins @member` | That member's balance |
-| `/coins user:@member amount:50` or `:-coins @member 50` | Send 50 coins to that member |
+| `/محفظة` or `:-coins` | Your own balance |
+| `/محفظة إجراء:الرصيد عضو:@member` or `:-coins @member` | That member's balance |
+| `/محفظة إجراء:تحويل عضو:@member مبلغ:50` or `:-coins @member 50` | Send 50 coins to that member |
+| `/محفظة إجراء:اليومية` or `:-محفظة اليومية` | Claim the daily reward and see the streak |
+| `/محفظة إجراء:المهام` | This week's three missions and the reward if the week ended now |
+| `/محفظة إجراء:الدخل` | Income by source over the last 30 days |
+| `/محفظة إجراء:المصروف` or `:-spending` | What you spent, with the purchases, transfers and fees behind it |
+| `/محفظة إجراء:الشرح` | The explainer images for earning and transferring |
 
-A transfer is atomic: the sender's balance is checked first, so an amount larger than the balance changes nothing. The command refuses bots, yourself and members who have left the server. Every transfer is logged with the sender, the recipient and the amount.
+A transfer is atomic: the sender's balance is checked first (the amount plus the fee), so an amount larger than the balance changes nothing. The sender pays a **5% burned fee** rounded down — transfers under 20 coins are free — and it is written as its own `transfer_fee` ledger row, so it shows up in the log and in `المصروف` but reaches nobody. The command refuses bots, yourself and members who have left the server. Every transfer is logged with the sender, the recipient and the amount.
 
-Coin transfers are on by default. `/coins-config off` (prefix `:-coins-config off`, **Manage Server**, grantable with `/perm grant`) stops transfers while leaving balances readable; `/coins-config on` turns them back on and `/coins-config status` shows the current state. Turning transfers off does not touch any balance.
+Coin transfers are on by default. `/اقتصاد إجراء:إعدادات التحويل حالة:إيقاف` (prefix `:-coins-config off`, **Manage Server**, grantable with `/perm grant`) stops transfers while leaving balances readable; choosing **تشغيل** turns them back on and **الحالة** shows the current state. Turning transfers off does not touch any balance.
 
 ### Coin log
 
-`/coin-log` (prefix `:-coin-log`, aliases `:-coins-log`, `:-coin-history`, `:-ledger`, `:-bank-log`) shows recent coin movement for you, or for another member if you have **Manage Server**:
+`/محفظة إجراء:السجل` (prefix `:-coin-log`, aliases `:-coins-log`, `:-coin-history`, `:-ledger`, `:-bank-log`) shows recent coin movement for you, or for another member if you have **Manage Server**:
 
 ```
 :-coin-log
@@ -194,36 +198,38 @@ Coin transfers are on by default. `/coins-config off` (prefix `:-coins-config of
 :-coin-log all purchase 2
 ```
 
-Each line is a signed amount, the kind of movement, a short detail, the balance after it and when it happened. Types are **Level reward**, **Opening balance**, **Transfer in/out**, **Purchase**, **Refund**, **Admin added/removed** and **Adjustment**; the `type` filter narrows the list to one group. There are eight records per page. The personal embed shows the current balance plus the filtered in/out totals.
+Each line is a signed amount, the kind of movement, a short detail, the balance after it and when it happened. Types are **Level reward**, **Opening balance**, **Transfer in/out**, **Transfer fee**, the income kinds (daily, activity, weekly prize, mission, birthday, behaviour, event, lottery), **Purchase**, **Refund**, **Admin added/removed** and **Adjustment**; the `type` filter narrows the list to one group (`المكافآت والدخل` covers every income kind). There are eight records per page. The personal embed shows the current balance plus the filtered in/out totals.
 
-With **Manage Server**, `global:true` on slash or `all` on prefix switches to the **server-wide** log: one list of every member’s movement, with that member mentioned on each line and the guild’s filtered In / Out totals and member count. `/coin-log user:@member` stays the focused view. The server-wide view does not invent opening balances for members who have never opened their own log; those rows appear when each member first checks their history.
+With **Manage Server**, `/اقتصاد إجراء:سجل السيرفر` (prefix `all`) switches to the **server-wide** log: one list of every member’s movement, with that member mentioned on each line and the guild’s filtered In / Out totals and member count. `/محفظة إجراء:السجل عضو:@member` stays the focused view. The server-wide view does not invent opening balances for members who have never opened their own log; those rows appear when each member first checks their history.
 
 The ledger is written in the same database transaction as the coin update, so a transfer, purchase or refund cannot commit without its history row. A member who already had coins before the ledger is given a one-time **Opening balance** entry at their current balance, rather than inventing backdated income. Staff coin changes from `/profile-edit` record the acting admin.
 
 ### Store
 
-`/store` (prefix `:-store`, alias `:-shop`) lists everything for sale with your balance; `/store buy <item>` spends coins and delivers the item immediately; `/store owned` shows what you have bought. The same key works from both styles:
+`/store` (prefix `:-store`, alias `:-shop`) is a read-only catalogue with your balance, the weekly Friday shelf and an **افتح المتجر** button that opens the **Store Activity**; `/store owned` lists what you have bought. All buying happens in the Activity — `:-store buy <item>` answers with a signpost to it, because the purchase sheet needs the item's options (name, colour, image, rent or buy) and Discord Activities are the only surface that can collect them.
 
 ```
 :-store
-:-store buy xp-10
-:-store buy behavior-1 5                 (5 points, 500 coins)
-:-store buy profile-title The Keeper
-:-store buy custom-role Sunset #ff8800
-:-store buy emoji-slot tower_star        (attach the image)
 :-store owned
 ```
 
 | Item | Default price | What you get |
 |---|---|---|
-| `xp-10` | 40 | +10 XP (50 Nightmare points). Punishments still tax the gain. |
-| `behavior-1` | 100 | +1 good behaviour point (stackable: buy a quantity at once) |
-| `profile-title` | 60 | Sets the title on your card (buy again to change it) |
-| `emoji-slot` | 75 | The bot uploads an emoji you provide (max 3 per member) |
-| `custom-role` | 120 | A role with your name and colour, created and assigned (one per member) |
+| `xp-10` | 50 | +10 XP (50 Nightmare points). Punishments still tax the gain. |
+| `behavior-1` | 100 | +1 good behaviour point (stackable, up to 100 per buy) |
+| `profile-title` | 50 | Sets the title on your card (buy again to change it) |
+| `emoji-slot` | 100 | The bot uploads an emoji you provide (max 3 per member) |
+| `custom-role` | 180 | A role with your name, created and assigned; rent-only |
+| `nickname` | 25 | The bot changes your server nickname |
+| `voice-room` | 200 | A private voice channel under **الغرف الخاصة** (one per member) |
+| `lottery-ticket` | 10 | One ticket in Friday's draw; the winner takes 80% of the week's ticket value |
 | `design:<id>` | design's `price` | Unlocks a paid card design for good |
 
-Stackable items charge the unit price times the quantity. Use `/store buy item:behavior-1 quantity:5` or `:-store buy behavior-1 5` for five points in one purchase (limit 100 per buy); everything else is one per purchase.
+Prices come from one ladder (50 / 100 / 125 / 200 / 325), and a guild-wide **price model** scales every price from 50% to 500% without editing the code (`/اقتصاد إجراء:نماذج الأسعار`). Stackable items charge the unit price times the quantity picked in the sheet; everything else is one per purchase.
+
+Every cosmetic can also be **rented** instead of bought: a week costs permanent ÷ 12 (the emoji slot is permanent ÷ 4 per 30 days, the custom role is always rented), renewals cost 90% of that, and the sheet offers **دائم / إيجار أسبوع / إيجار شهر** (a month is 3.5 weeks of rent). Buying for good within the last four rent payments credits half of that rent back, at most half the price. Rentals are listed in `/store owned` with their deadline and a renew button, remind by DM, and expire on their own.
+
+The store also rotates: in **auto** mode a weekly shelf of 8 items (default) hides the rest of the shop and discounts 4 of them by 15–40%; in **manual** mode the full shop stays visible with one staff bundle shelf. Every setting — mode, slots, discount range, categories, hide-the-rest — is stored per week, and the shelf changes on Friday. See `/store-config rotation-*`. Rentals and owned items never disappear from your view, and XP, behaviour, roles, emoji, nickname, voice and lottery tickets always stay on sale.
 
 A purchase is charged and recorded in one database transaction. If the delivery then fails — no free emoji slot, missing **Manage Roles**, a Discord error — the coins are refunded automatically and the record is marked `refunded`, so nobody pays for an item they did not get. Role names are 1–32 characters, emoji names use letters, numbers and `_`, and emoji images are limited to 256 KB (PNG, JPEG, WebP or GIF); everything is checked before the coins are taken.
 
@@ -237,8 +243,18 @@ A purchase is charged and recorded in one database transaction. If the delivery 
 | `/store-config enable item:emoji-slot` | Put it back on sale |
 | `/store-config reset item:xp-10` | Back to the default price and visibility |
 | `/store-config reset-user user:@member [item]` | Clear a member's purchases so they can buy again |
+| `/store-config rotation-toggle enabled:false` | Turn the weekly shelf off (the full shop shows immediately) |
+| `/store-config rotation-mode mode:manual` | Full shop plus one staff bundle shelf |
+| `/store-config rotation-slots slots:8` | How many items an auto shelf shows (default 8) |
+| `/store-config rotation-discounted discounted:4` | How many of them get a discount (never more than the slots) |
+| `/store-config rotation-discount-range min:15 max:40` | Discount range for an auto shelf, 1–90% |
+| `/store-config rotation-categories categories:background,title` | Which categories auto may draw from (add `character` to include it) |
+| `/store-config rotation-hide hide:true` | Hide the rest of the shop in auto mode |
+| `/store-config rotation-force item:<key> [discount]` | Add an extra visible item this week (never replaces an auto slot) |
+| `/store-config rotation-clear item:<key>` | Remove that override |
+| `/store-config rotation-list` / `rotation-pick` | Preview the shelf / re-pick it now (asks first when overrides exist) |
 
-The shop ships with **50 paid designs** (`bg-01-sakura-dusk` … `bg-50-pearl-sea`), priced from 60 to 360 coins, plus the five utility items. Buying a design writes a permanent purchase row; it is then available to equip at any level from `/background` or the store's **Backgrounds** tab.
+The shop ships with **50 paid designs** (`bg-01-sakura-dusk` … `bg-50-pearl-sea`), priced on four tiers (50 common, 125 rare, 200 epic, 325 legendary), plus the eight utility items. Buying a design writes a permanent purchase row; it is then available to equip at any level from `/background` or the store's **Backgrounds** tab.
 
 Paid backgrounds can also be added, edited or deleted from the **Store Activity** by a **Manage Server** member — no JSON editing or restart. The Backgrounds tab gets an **Add background** tile and **Edit** / **Delete** buttons on each design; uploads are normalised to 1868×1200 and stored in `data/backgrounds/`, while the manifest overrides live in `data/backgrounds.json`. The bot reloads the ladder in place, so the change is live immediately. A design can still be added by hand: give it a `"price"` in [`assets/profile/backgrounds/backgrounds.json`](assets/profile/backgrounds/backgrounds.json) (or the data overlay) and it appears as `design:<id>`.
 
@@ -292,7 +308,7 @@ A new free design unlocks every five levels and **equips itself automatically** 
 
 The ladder is data, not code: edit [`assets/profile/backgrounds/backgrounds.json`](assets/profile/backgrounds/backgrounds.json) and push, or create `data/backgrounds.json` on the host. The data file is now an **overlay**: entries merge over the bundled ones by id, new ids are appended, and `{ "id": "...", "deleted": true }` hides a bundled design. Each entry has `id`, `name`, `level`, an optional `price`, an optional `auto`, an optional `artMode`, and a `theme` (`from`, `to`, `accent`). To move `tier-05` to level 3, change its `level` to `3`. A design with `"price": 250` is sold in the [store](#store) as `design:<id>`: it never equips itself and requires a purchase even at a high level.
 
-The manifest ships **50 shop designs** (`bg-01-sakura-dusk` … `bg-50-pearl-sea`), priced from 60 to 360 coins by visual rarity — soft pastel palettes at the low end, vivid/legendary palettes at the top. They use `artMode: "wallpaper"`, so the bot adds the panels itself. Buy one in the store's **Backgrounds** tab; it stays in your collection and can be equipped at any level.
+The manifest ships **50 shop designs** (`bg-01-sakura-dusk` … `bg-50-pearl-sea`), priced on four tiers by visual rarity (50 · 125 · 200 · 325 coins) — soft pastel palettes at the low end, vivid/legendary palettes at the top. They use `artMode: "wallpaper"`, so the bot adds the panels itself. Buy one in the store's **Backgrounds** tab; it stays in your collection and can be equipped at any level.
 
 **Manage Server** members get an **Add background** tile in the same tab, plus **Edit** and **Delete** in every design's sheet. Adding/editing uploads a picture (10 MB max), sets a name and price, and writes `data/backgrounds.json` + `data/backgrounds/<id>.jpg`; the running bot reloads the ladder immediately. Deleting a bundled design writes a `deleted` override, so the shipped file can be restored later.
 
@@ -922,6 +938,12 @@ src/
       botinfo.js
       alias.js          admin-defined words that run a command
       profile.js        generated profile card (PNG attachment)
+      coins.js          balance + transfer (prefix; /محفظة)
+      coin-log.js       coin movement history (prefix; /محفظة)
+      spending.js       spending totals + history (prefix; /محفظة)
+    hub/
+      wallet.js         /محفظة — member economy hub
+      economy-admin.js  /اقتصاد — staff economy hub
     community/
       birthday.js       birthday registry + automatic role
       welcome.js        welcome cards
@@ -932,6 +954,9 @@ src/
     moderation/
       clear.js          bulk message deletion with author filter
       profile-edit.js   title + points, Manage Server or /perm grantable
+      economy.js        economy report/card, log and report channels (prefix; /اقتصاد)
+      coins-config.js   transfer switch and limits (prefix; /اقتصاد)
+      store-config.js   prices, rentals and the Friday shelf (slash + prefix)
       exile.js          assign an exile level to a member
       exile-setup.js    hide channels from an exile role, with exceptions
       exile-role.js     map main / 1-10 to exile roles
@@ -972,6 +997,14 @@ src/
     watch.js            matching, Arabic normalization, channel delivery
     store-catalog.js    the store catalogue (code items + paid designs)
     store.js            purchases, overrides, immediate delivery, refunds
+    store-rotation.js   weekly Friday shelf: settings, picks, discounts, hiding
+    store-rotation-scheduler.js 30-minute pick + announcement tick
+    price-models.js    guild-wide price multiplier (50%-500%)
+    earnings.js         daily/activity/weekly/mission/birthday/behaviour/event payouts
+    earnings-scheduler.js 10-minute payout + lottery draw tick
+    lottery.js          weekly tickets, pot and draw
+    guides.js           explainer images in assets/guides
+    command-hub.js      (src/lib) runs a command from a hub context
   activity/
     server.js           optional storefront HTTP server + static files
     store-api.js        OAuth exchange, member auth, storefront shape

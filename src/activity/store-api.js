@@ -76,6 +76,7 @@ import {
   rotationQuote,
   shelfDiscount,
 } from '../services/store-rotation.js';
+import { guildPrice } from '../services/price-models.js';
 
 const logger = createLogger('activity-store');
 
@@ -333,7 +334,8 @@ function shapeItem(item, counts, { rentals = new Map(), shelf = null } = {}) {
     level: item.level ?? null,
     ownedCount,
     atLimit: item.limit > 0 && ownedCount >= item.limit,
-    rarity: rarityFor(item.price),
+    // Rarity follows the list price, so a price model never relabels an item.
+    rarity: rarityFor(item.listPrice ?? item.price),
     art: item.type === 'background' && item.backgroundId ? artUrl(item.backgroundId) : null,
     theme: item.backgroundId ? (backgroundById(item.backgroundId)?.theme ?? null) : null,
     ...rent,
@@ -361,7 +363,7 @@ function shapeBackground(
     price,
     basePrice: base,
     discount: percent,
-    rarity: rarityFor(price),
+    rarity: rarityFor(Number(item?.listPrice ?? background.price) || base),
     art: artUrl(background.id),
     theme: background.theme ?? null,
     unlocked: isBackgroundUnlocked(background, level, owned),
@@ -372,14 +374,15 @@ function shapeBackground(
   };
 }
 
-function shapeCharacter(character, owned, shelf = null) {
+function shapeCharacter(character, owned, guildId, shelf = null) {
   const percent = shelfDiscount(shelf, `character:${character.id}`);
+  const base = guildPrice(guildId, character.price);
 
   return {
     id: character.id,
     name: character.name,
-    price: percent > 0 ? applyDiscount(character.price, percent) : character.price,
-    basePrice: character.price,
+    price: percent > 0 ? applyDiscount(base, percent) : base,
+    basePrice: base,
     discount: percent,
     rarity: rarityFor(character.price),
     art: characterArtUrl(character.id),
@@ -509,7 +512,7 @@ export async function storefront(client, guild, member, user) {
         const key = characterItemKey(character.id);
 
         return Boolean(shelf && (shelf.keys.has(key) || shelf.forced.has(key)));
-      }).map((character) => shapeCharacter(character, ownedCharacters, shelf))
+      }).map((character) => shapeCharacter(character, ownedCharacters, guildId, shelf))
     : [];
 
   return {
@@ -564,6 +567,7 @@ export async function storefront(client, guild, member, user) {
       ? {
           enabled: reserveSettings.enabled,
           price: reserveSettings.price,
+          basePrice: reserveSettings.basePrice,
           hasPending: Boolean(myReservation),
           reservation: myReservation,
           pendingCount: managerReservations.length,
@@ -665,7 +669,7 @@ export async function buyFromActivity({
     color,
     attachment: parsed.attachment,
     quantity,
-    mode: mode === 'rent' ? 'rent' : 'permanent',
+    mode: mode === 'rent' || mode === 'rent-month' ? mode : 'permanent',
   });
 
   // The internal item object includes fields the browser does not need.
@@ -1017,9 +1021,11 @@ export async function buyCharacterFromActivity({ client, guildId, user, characte
     };
   }
 
-  const quote = rotationQuote(context.guild.id, { key, price: character.price }, {
-    mode: 'permanent',
-  });
+  const quote = rotationQuote(
+    context.guild.id,
+    { key, price: guildPrice(context.guild.id, character.price) },
+    { mode: 'permanent' },
+  );
 
   return buyCharacter({
     guildId: context.guild.id,
@@ -1194,5 +1200,5 @@ export async function adminReserve({ client, guildId, user, enabled, price }) {
     price: priceValue,
   });
 
-  return { ok: true, reserve: { enabled: settings.enabled, price: settings.price } };
+  return { ok: true, reserve: { enabled: settings.enabled, price: settings.basePrice, memberPrice: settings.price } };
 }

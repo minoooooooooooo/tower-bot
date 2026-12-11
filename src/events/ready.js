@@ -8,6 +8,7 @@ import { startSummaryScheduler } from '../services/summary-scheduler.js';
 import { startModerationScheduler } from '../services/moderation-scheduler.js';
 import { initEconomyLog } from '../services/economy-log.js';
 import { startEconomyScheduler } from '../services/economy-scheduler.js';
+import { startEarningsScheduler } from '../services/earnings-scheduler.js';
 import { startRentalScheduler } from '../services/rental-scheduler.js';
 import { startRotationScheduler } from '../services/store-rotation-scheduler.js';
 import { startAuctionScheduler } from '../services/auction-scheduler.js';
@@ -41,6 +42,7 @@ export default {
     // report runs on its own tick and is idempotent per calendar month.
     initEconomyLog(client);
     startEconomyScheduler(client);
+    startEarningsScheduler(client);
     startRentalScheduler(client);
     startRotationScheduler(client);
     startAuctionScheduler(client);

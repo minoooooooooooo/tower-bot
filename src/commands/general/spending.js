@@ -125,6 +125,8 @@ function describe(row) {
     }
     case 'transfer_out':
       return detail.toUserId ? `إلى <@${detail.toUserId}>` : 'تحويل';
+    case 'transfer_fee':
+      return detail.toUserId ? `تحويل إلى <@${detail.toUserId}>` : 'تحويل';
     case 'auction_hold':
       return detail.lotTitle ? short(detail.lotTitle, 24) : 'مزاد';
     default:
@@ -310,7 +312,10 @@ async function runSpending(ctx, client) {
 }
 
 export default {
-  data: new SlashCommandBuilder()
+  // The slash version lives in the /محفظة hub (src/commands/hub); this file
+  // keeps the prefix command and the handlers the hub runs.
+  hub: 'محفظة',
+  slashData: new SlashCommandBuilder()
     .setName('spending')
     .setDescription('اعرض إجمالي مصروفات عضو وسجل صرفه')
     .setContexts(InteractionContextType.Guild)

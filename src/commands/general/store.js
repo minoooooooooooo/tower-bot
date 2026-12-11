@@ -33,7 +33,7 @@ import {
 } from '../../services/store.js';
 import { STORE_TYPE_LABELS } from '../../services/store-catalog.js';
 
-const TYPE_ORDER = ['background', 'xp', 'behavior', 'title', 'role', 'emoji'];
+const TYPE_ORDER = ['background', 'xp', 'behavior', 'title', 'nickname', 'role', 'emoji', 'voice', 'lottery'];
 
 function ephemeral(payload) {
   return { ...payload, flags: MessageFlags.Ephemeral };

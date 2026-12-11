@@ -432,7 +432,7 @@ const SCHEMA = `
   -- One signed row for every coin movement. balance_after is written in the
   -- same transaction as the profile update, so the history can be audited
   -- without replaying it. type is earn, backfill, transfer_in, transfer_out,
-  -- purchase, refund, admin_add, admin_remove or adjust.
+  -- transfer_fee (burned), purchase, refund, admin_add, admin_remove or adjust.
   CREATE TABLE IF NOT EXISTS coin_transactions (
     id            INTEGER PRIMARY KEY AUTOINCREMENT,
     guild_id      TEXT    NOT NULL,
@@ -909,6 +909,13 @@ const COLUMN_MIGRATIONS = [
   // report can show the discount that was granted without replaying details.
   ['store_purchases', 'list_price', 'INTEGER'],
   ['store_purchases', 'discount', 'INTEGER'],
+  // Price models (src/services/price-models.js): the active model and the
+  // staff-tuned percentage of each one. NULL means the shipped defaults.
+  ['store_settings', 'price_model', 'INTEGER NOT NULL DEFAULT 1'],
+  ['store_settings', 'price_models', 'TEXT'],
+  // Set once the default Friday rotations are written, so a guild that deletes
+  // them on purpose does not get them back on the next boot.
+  ['store_settings', 'rotations_seeded_at', 'INTEGER'],
 ];
 
 function applyMigrations(db) {

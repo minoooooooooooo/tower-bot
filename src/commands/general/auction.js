@@ -357,6 +357,11 @@ async function handleDrop(ctx, client) {
       title: 'اكتب اسم القطعة.',
       start: 'سعر البداية لازم يكون رقم صحيح أكبر من صفر.',
       reserve: 'السعر الاحتياطي لازم يكون أكبر من أو يساوي سعر البداية.',
+      'reserve-unreachable':
+        `السعر الاحتياطي أعلى من أغنى رصيد في السيرفر (**${formatNumber(created.richest ?? 0)}**)، ` +
+        'فالمزاد ما راح ينباع. نزّله لنحو نصف أغنى رصيد.',
+      'start-unreachable':
+        `سعر البداية أعلى من أغنى رصيد في السيرفر (**${formatNumber(created.richest ?? 0)}**).`,
       duration: `المدة من ${MIN_DURATION_HOURS} إلى ${MAX_DURATION_HOURS} ساعة.`,
       image: 'رابط الصورة لازم يبدأ بـ http أو https.',
       'unknown-item': 'المنتج مو موجود في المتجر. تحقق من المفتاح.',

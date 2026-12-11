@@ -1300,6 +1300,8 @@ async function handleList(ctx) {
 }
 
 export default {
+  // Also reached through /اقتصاد, but it keeps its own slash command because
+  // the rotation settings are richer than the hub's shared option set.
   data: new SlashCommandBuilder()
     .setName('store-config')
     .setDescription('أسعار المتجر والإيجارات ودوران رف الجمعة')

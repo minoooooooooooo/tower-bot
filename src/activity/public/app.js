@@ -25,6 +25,13 @@ const state = {
 
 const CUSTOM_ID = 'custom';
 
+// Mirrors MONTHLY_RENT_FACTOR in src/services/store.js: a month of a weekly
+// rental costs the same as three and a half weeks.
+const MONTHLY_RENT_FACTOR = 3.5;
+
+// Services that are not a cosmetic of their own kind share one tab.
+const EXTRA_TYPES = new Set(['nickname', 'voice', 'lottery']);
+
 const TABS = [
   { id: 'all', label: 'الكل' },
   { id: 'xp', label: 'الخبرة' },
@@ -32,6 +39,7 @@ const TABS = [
   { id: 'title', label: 'الألقاب' },
   { id: 'role', label: 'الرتب' },
   { id: 'emoji', label: 'الإيموجي' },
+  { id: 'extras', label: 'خدمات' },
   { id: 'background', label: 'الخلفيات' },
   { id: 'character', label: 'الشخصيات' },
 ];
@@ -516,6 +524,7 @@ function renderTabs() {
     title: data.items.filter((item) => item.type === 'title').length,
     role: data.items.filter((item) => item.type === 'role').length,
     emoji: data.items.filter((item) => item.type === 'emoji').length,
+    extras: data.items.filter((item) => EXTRA_TYPES.has(item.type)).length,
     background: data.backgrounds.length,
     character: charactersVisible
       ? characterCount +
@@ -563,7 +572,11 @@ function renderGrid() {
   }
 
   const list = state.data.items.filter(
-    (item) => item.type !== 'background' && (state.filter === 'all' || item.type === state.filter),
+    (item) =>
+      item.type !== 'background' &&
+      (state.filter === 'all' ||
+        item.type === state.filter ||
+        (state.filter === 'extras' && EXTRA_TYPES.has(item.type))),
   );
   const grid = $('#grid');
   const empty = $('#empty');
@@ -960,36 +973,41 @@ function openItemSheet(item) {
   );
   let mode = rentableItem && (item.rentOnly || item.rental) ? 'rent' : 'permanent';
   let quantity = 1;
+  const monthlyRent = () =>
+    Math.max(1, Math.round((item.rental ? item.renewalPrice : item.rentPrice) * MONTHLY_RENT_FACTOR));
 
   const gather = (entry) => {
-    const values = { quantity: mode === 'rent' ? 1 : quantity, mode };
+    const values = { quantity: mode === 'permanent' ? quantity : 1, mode };
 
     if (entry.type === 'title') values.name = $('#title-input')?.value?.trim() || '';
     if (entry.type === 'role') {
       values.name = $('#role-name')?.value?.trim() || '';
     }
     if (entry.type === 'emoji') values.name = $('#emoji-name')?.value?.trim() || '';
+    if (entry.type === 'nickname' || entry.type === 'voice') values.name = $('#extra-name')?.value?.trim() || '';
 
     return values;
   };
 
-  const unitPrice = () =>
-    mode === 'rent'
-      ? item.rental
-        ? item.renewalPrice
-        : item.rentPrice
-      : item.price;
+  const unitPrice = () => {
+    if (mode === 'rent-month') return monthlyRent();
+    if (mode === 'rent') return item.rental ? item.renewalPrice : item.rentPrice;
+
+    return item.price;
+  };
 
   const refresh = () => {
-    const count = mode === 'rent' ? 1 : quantity;
+    const count = mode === 'permanent' ? quantity : 1;
     const total = unitPrice() * count;
     const short = balanceNote(total);
     const label =
-      mode === 'rent'
-        ? `${item.rental ? 'تجديد' : 'إيجار'} ${rentPeriod(item.rentDays)} · ${format(total)} كوينز`
-        : count > 1
-          ? `شراء ${count} · ${format(total)} كوينز`
-          : `شراء · ${format(total)} كوينز`;
+      mode === 'rent-month'
+        ? `${item.rental ? 'تجديد' : 'إيجار'} شهر · ${format(total)} كوينز`
+        : mode === 'rent'
+          ? `${item.rental ? 'تجديد' : 'إيجار'} ${rentPeriod(item.rentDays)} · ${format(total)} كوينز`
+          : count > 1
+            ? `شراء ${count} · ${format(total)} كوينز`
+            : `شراء · ${format(total)} كوينز`;
 
     setAction(label, {
       disabled: state.busy || (mode === 'permanent' && item.atLimit) || short,
@@ -1004,10 +1022,14 @@ function openItemSheet(item) {
     const rentPill = `<button type="button" class="mode-pill" data-mode="rent">${
       item.rental ? 'تجديد' : 'إيجار'
     } ${rentPeriod(item.rentDays)} · ${format(item.rental ? item.renewalPrice : item.rentPrice)}</button>`;
+    const monthPill =
+      item.rentDays === 7
+        ? `<button type="button" class="mode-pill" data-mode="rent-month">${item.rental ? 'تجديد' : 'إيجار'} شهر · ${format(monthlyRent())}</button>`
+        : '';
 
     sheetEls.controls.insertAdjacentHTML(
       'afterbegin',
-      `<div class="mode-toggle" role="group" aria-label="طريقة الشراء">${permanentPill}${rentPill}</div>`,
+      `<div class="mode-toggle" role="group" aria-label="طريقة الشراء">${permanentPill}${rentPill}${monthPill}</div>`,
     );
 
     const paint = () => {
@@ -1054,6 +1076,15 @@ function openItemSheet(item) {
         refresh();
       });
     }
+  }
+
+  if (item.type === 'nickname' || item.type === 'voice') {
+    sheetEls.controls.insertAdjacentHTML(
+      'beforeend',
+      `<div class="field"><label for="extra-name">${item.type === 'voice' ? 'اسم الغرفة' : 'اسمك الجديد'}</label>
+        <input id="extra-name" type="text" maxlength="32" placeholder="${item.type === 'voice' ? 'ركن البرج' : 'حارس البرج'}" autocomplete="off"></div>`,
+    );
+    $('#extra-name').addEventListener('input', refresh);
   }
 
   if (item.type === 'title') {
@@ -1211,12 +1242,17 @@ function openBackgroundSheet(background) {
     setAction('تفعيل', { onClick: () => equipBackground(background) });
   } else if (background.price > 0 && rentable) {
     let mode = 'permanent';
+    const monthRent =
+      background.rentDays === 7
+        ? Math.max(1, Math.round(background.rentPrice * MONTHLY_RENT_FACTOR))
+        : null;
 
     sheetEls.controls.insertAdjacentHTML(
       'afterbegin',
       `<div class="mode-toggle" role="group" aria-label="طريقة الشراء">
         <button type="button" class="mode-pill" data-mode="permanent">دائم · ${format(background.price)}</button>
         <button type="button" class="mode-pill" data-mode="rent">إيجار ${rentPeriod(background.rentDays)} · ${format(background.rentPrice)}</button>
+        ${monthRent === null ? '' : `<button type="button" class="mode-pill" data-mode="rent-month">إيجار شهر · ${format(monthRent)}</button>`}
       </div>`,
     );
 
@@ -1227,13 +1263,20 @@ function openBackgroundSheet(background) {
     };
 
     const refresh = () => {
-      const unit = mode === 'rent' ? background.rentPrice : background.price;
-      const short = balanceNote(unit);
+      const unit =
+        mode === 'rent-month'
+          ? monthRent
+          : mode === 'rent'
+            ? background.rentPrice
+            : background.price;
+      const short = balanceNote(unit || 0);
 
       setAction(
-        mode === 'rent'
-          ? `إيجار ${rentPeriod(background.rentDays)} · ${format(unit)} كوينز`
-          : `شراء · ${format(unit)} كوينز`,
+        mode === 'rent-month'
+          ? `إيجار شهر · ${format(unit)} كوينز`
+          : mode === 'rent'
+            ? `إيجار ${rentPeriod(background.rentDays)} · ${format(unit)} كوينز`
+            : `شراء · ${format(unit)} كوينز`,
         { disabled: short, onClick: () => buyBackground(background, mode) },
       );
     };
@@ -2058,8 +2101,8 @@ function openReserveSettings() {
   sheetEls.rarity.style.color = 'var(--gold)';
 
   sheetEls.controls.innerHTML = `<div class="field">
-      <label for="reserve-price">السعر (كوينز)</label>
-      <input id="reserve-price" type="number" min="0" max="100000" value="${Number(reserve.price) || 0}">
+      <label for="reserve-price">السعر الأساسي (كوينز، يتضاعف حسب نموذج الأسعار)</label>
+      <input id="reserve-price" type="number" min="0" max="100000" value="${Number(reserve.basePrice ?? reserve.price) || 0}">
     </div>
     <label class="check-row">
       <input id="reserve-enabled" type="checkbox" ${reserve.enabled ? 'checked' : ''}>
@@ -2248,7 +2291,7 @@ function demoData() {
       type: 'xp',
       name: '10 خبرة',
       summary: 'يضيف 10 خبرة (50 نقطة Nightmare). العقوبات لسا تنقص من المكسب.',
-      price: 40,
+      price: 50,
       amount: 10,
       limit: 0,
       stackable: false,
@@ -2280,7 +2323,7 @@ function demoData() {
       type: 'title',
       name: 'لقب الملف',
       summary: 'يحط اللقب على بطاقتك. اشتره مرة ثانية عشان تغيّره.',
-      price: 60,
+      price: 50,
       amount: 1,
       limit: 0,
       stackable: false,
@@ -2296,7 +2339,7 @@ function demoData() {
       type: 'emoji',
       name: 'إيموجي سيرفر',
       summary: 'البوت يرفع الإيموجي اللي تعطيه.',
-      price: 75,
+      price: 100,
       amount: 1,
       limit: 3,
       stackable: false,
@@ -2312,7 +2355,7 @@ function demoData() {
       type: 'role',
       name: 'رتبة خاصة',
       summary: 'ينشئ لك رتبة خاصة باسمك ويعطيك إياها. تقدر تغيّر لونها بعدين بأمر لون.',
-      price: 120,
+      price: 180,
       amount: 1,
       limit: 1,
       stackable: false,
@@ -2321,6 +2364,54 @@ function demoData() {
       ownedCount: 0,
       atLimit: false,
       rarity: 'rare',
+      art: null,
+    },
+    {
+      key: 'nickname',
+      type: 'nickname',
+      name: 'تغيير اسمك',
+      summary: 'البوت يغيّر اسمك في السيرفر للاسم اللي تكتبه (حتى 32 حرف).',
+      price: 25,
+      amount: 1,
+      limit: 0,
+      stackable: false,
+      needs: ['name'],
+      backgroundId: null,
+      ownedCount: 0,
+      atLimit: false,
+      rarity: 'common',
+      art: null,
+    },
+    {
+      key: 'voice-room',
+      type: 'voice',
+      name: 'غرفة صوتية خاصة',
+      summary: 'ينشئ لك غرفة صوتية باسمك تحت «الغرف الخاصة».',
+      price: 200,
+      amount: 1,
+      limit: 1,
+      stackable: false,
+      needs: ['name'],
+      backgroundId: null,
+      ownedCount: 0,
+      atLimit: false,
+      rarity: 'epic',
+      art: null,
+    },
+    {
+      key: 'lottery-ticket',
+      type: 'lottery',
+      name: 'تذكرة يانصيب',
+      summary: 'تذكرة في سحب الجمعة. الفائز ياخذ 80% من قيمة تذاكر الأسبوع.',
+      price: 10,
+      amount: 1,
+      limit: 0,
+      stackable: true,
+      needs: [],
+      backgroundId: null,
+      ownedCount: 0,
+      atLimit: false,
+      rarity: 'common',
       art: null,
     },
   ];
@@ -2424,7 +2515,7 @@ function demoData() {
     }
 
     const days = weekly ? 7 : 30;
-    const rent = item.type === 'role' ? 5 : Math.max(1, Math.ceil(item.price / (weekly ? 24 : 8)));
+    const rent = Math.max(1, Math.ceil(item.price / (weekly ? 12 : 4)));
 
     return {
       rentable: true,

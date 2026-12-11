@@ -8,6 +8,7 @@ import { createLogger } from '../lib/logger.js';
 import { recordCoinTransaction } from './coin-ledger.js';
 import { WallpaperError } from './profile-backgrounds.js';
 import { settleProfile } from './profile-store.js';
+import { guildPrice } from './price-models.js';
 
 const logger = createLogger('characters');
 
@@ -362,12 +363,15 @@ export function buyCharacter({
 
   const db = getDb();
   const now = Date.now();
+  // Manifest prices are list prices; the guild's price model scales them, then
+  // this week's rotation quote (when the caller passes one) applies on top.
+  const basePrice = guildPrice(guildId, character.price);
   const price =
     chargedPrice === null
-      ? character.price
+      ? basePrice
       : Math.max(0, Math.trunc(Number(chargedPrice) || 0));
   const list =
-    listPrice === null ? character.price : Math.max(0, Math.trunc(Number(listPrice) || 0));
+    listPrice === null ? basePrice : Math.max(0, Math.trunc(Number(listPrice) || 0));
   const key = characterItemKey(character.id);
 
   db.exec('BEGIN');

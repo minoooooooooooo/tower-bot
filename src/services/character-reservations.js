@@ -2,6 +2,7 @@ import { getDb } from '../lib/db.js';
 import { createLogger } from '../lib/logger.js';
 import { recordCoinTransaction } from './coin-ledger.js';
 import { settleProfile } from './profile-store.js';
+import { guildPrice } from './price-models.js';
 
 const logger = createLogger('characters');
 
@@ -56,14 +57,19 @@ export function reservationSettings(guildId) {
     .prepare('SELECT price, enabled FROM store_items WHERE guild_id = ? AND item_key = ?')
     .get(guildId, RESERVE_KEY);
 
+  const basePrice =
+    row && row.price !== null
+      ? Math.max(0, Math.min(MAX_RESERVE_PRICE, Number(row.price) || 0))
+      : DEFAULT_RESERVE_PRICE;
+
   return {
     // Visible by default so the option appears after the update. A manager can
     // hide it from the Characters tab at any time.
     enabled: row && row.enabled !== null ? row.enabled !== 0 : true,
-    price:
-      row && row.price !== null
-        ? Math.max(0, Math.min(MAX_RESERVE_PRICE, Number(row.price) || 0))
-        : DEFAULT_RESERVE_PRICE,
+    // The stored price is the list price; members pay it under the active
+    // price model, like every other catalogue price.
+    basePrice,
+    price: guildPrice(guildId, basePrice),
     overridden: Boolean(row),
   };
 }
@@ -72,7 +78,7 @@ export function setReservationSettings(guildId, { enabled, price } = {}) {
   const current = reservationSettings(guildId);
   const nextPrice =
     price === undefined
-      ? current.price
+      ? current.basePrice
       : Math.max(0, Math.min(MAX_RESERVE_PRICE, Math.trunc(Number(price) || 0)));
   const nextEnabled = enabled === undefined ? current.enabled : Boolean(enabled);
 

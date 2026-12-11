@@ -29,3 +29,7 @@ build.json
 # Editor
 .vscode/
 .idea/
+
+# Local npm cache and source archives (too big for GitHub)
+.npm/
+archive-*.tar.gz

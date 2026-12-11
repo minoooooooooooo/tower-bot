@@ -1,4 +1,5 @@
-import { PermissionFlagsBits } from 'discord.js';
+import { ChannelType, PermissionFlagsBits } from 'discord.js';
+import { addTickets } from './lottery.js';
 import { getDb } from '../lib/db.js';
 import { createLogger } from '../lib/logger.js';
 import { parseColor } from '../commands/general/color.js';
@@ -14,6 +15,7 @@ import {
   syncRentalRole,
 } from './rentals.js';
 import { rotationQuote, activeShelf, isItemVisible } from './store-rotation.js';
+import { pricePercent, scalePrice } from './price-models.js';
 import {
   MAX_EMOJI_BYTES,
   EMOJI_NAME_PATTERN,
@@ -72,13 +74,20 @@ function overrideRow(guildId, key) {
 
 /** The code catalogue plus this guild's price and visibility changes. */
 export function storeCatalog(guildId) {
+  // The active price model scales every code price once here, so the shop,
+  // rent, renewals, rotations and the Activity all read the same number. A
+  // manual override is a deliberate number and is left alone.
+  const percent = pricePercent(guildId);
+
   return baseStoreItems().map((item) => {
     const row = overrideRow(guildId, item.key);
+    const modelPrice = scalePrice(item.price, percent);
 
     return {
       ...item,
-      defaultPrice: item.price,
-      price: row && row.price !== null ? Number(row.price) : item.price,
+      listPrice: item.price,
+      defaultPrice: modelPrice,
+      price: row && row.price !== null ? Number(row.price) : modelPrice,
       rentPrice:
         row && row.rent_price !== null && row.rent_price !== undefined
           ? Number(row.rent_price)
@@ -324,7 +333,22 @@ function hasFreeEmojiSlot(guild, animated) {
 
 /* ── Delivery ────────────────────────────────────────────────────────────── */
 
-async function deliver({ item, guild, guildId, userId, member, name, color, attachment, quantity = 1 }) {
+const PRIVATE_ROOMS = 'الغرف الخاصة';
+
+/** The category private rooms go into; created on the first sale. */
+async function privateRoomsCategory(guild) {
+  const existing = guild.channels.cache.find(
+    (channel) => channel.type === ChannelType.GuildCategory && channel.name === PRIVATE_ROOMS,
+  );
+
+  if (existing) return existing;
+
+  return guild.channels
+    .create({ name: PRIVATE_ROOMS, type: ChannelType.GuildCategory, reason: 'غرف المتجر الخاصة' })
+    .catch(() => null);
+}
+
+async function deliver({ item, guild, guildId, userId, member, name, color, attachment, quantity = 1, paid = 0 }) {
   switch (item.type) {
     case 'xp': {
       const xp = Math.max(1, Math.trunc(Number(item.amount) || 1)) * quantity;
@@ -382,8 +406,48 @@ async function deliver({ item, guild, guildId, userId, member, name, color, atta
       return { emojiId: emoji.id, name: emoji.name, animated: Boolean(emoji.animated) };
     }
 
+    case 'nickname': {
+      const target = member ?? (await guild.members.fetch(userId));
+      const previous = target.nickname ?? null;
+
+      await target.setNickname(name, 'شراء من المتجر');
+      return { nickname: name, previous };
+    }
+
+    case 'voice': {
+      const category = await privateRoomsCategory(guild);
+      const channel = await guild.channels.create({
+        name,
+        type: ChannelType.GuildVoice,
+        parent: category?.id ?? null,
+        reason: 'غرفة خاصة من المتجر',
+        permissionOverwrites: [
+          {
+            id: userId,
+            allow: [
+              PermissionFlagsBits.ViewChannel,
+              PermissionFlagsBits.Connect,
+              PermissionFlagsBits.Speak,
+              PermissionFlagsBits.ManageChannels,
+              PermissionFlagsBits.MoveMembers,
+              PermissionFlagsBits.MuteMembers,
+            ],
+          },
+        ],
+      });
+
+      return { channelId: channel.id, name: channel.name };
+    }
+
+    case 'lottery': {
+      // The pot is built from what was actually paid, so a discounted ticket
+      // does not pay out more than it burned.
+      const status = addTickets(guildId, userId, quantity, Math.max(0, Math.trunc(Number(paid) || 0)));
+      return { tickets: quantity, ...status };
+    }
+
     default:
-      throw new Error(`No delivery handler for item type "${item.type}".`);
+      throw new Error('No delivery handler for item type "' + item.type + '".');
   }
 }
 
@@ -450,6 +514,37 @@ function deliveryMessage(error) {
  *
  * Returns `{ ok: true, ... }` or `{ ok: false, reason, ... }`.
  */
+export const MONTHLY_RENT_FACTOR = 3.5;
+export const RENT_TO_OWN_SHARE = 0.5;
+const RENT_TO_OWN_PAYMENTS = 4;
+
+/**
+ * The discount a member gets on buying an item for good after renting it:
+ * half of the rent paid since their last permanent purchase of the same
+ * item, from the last four rent payments, and never more than half the price.
+ */
+export function rentToOwnCredit(guildId, userId, itemKey, price) {
+  const lastOwned =
+    Number(
+      db()
+        .prepare(
+          `SELECT MAX(created_at) AS at FROM store_purchases
+            WHERE guild_id = ? AND user_id = ? AND item_key = ? AND mode = 'permanent' AND status = ?`,
+        )
+        .get(guildId, userId, itemKey, FULFILLED)?.at,
+    ) || 0;
+  const paid = db()
+    .prepare(
+      `SELECT price FROM store_purchases
+        WHERE guild_id = ? AND user_id = ? AND item_key = ? AND mode = 'rent' AND status = ? AND created_at > ?
+        ORDER BY created_at DESC LIMIT ?`,
+    )
+    .all(guildId, userId, itemKey, FULFILLED, lastOwned, RENT_TO_OWN_PAYMENTS)
+    .reduce((sum, row) => sum + (Number(row.price) || 0), 0);
+
+  return Math.min(Math.floor(paid * RENT_TO_OWN_SHARE), Math.floor(Math.max(0, price) / 2));
+}
+
 export async function buyStoreItem({
   guild = null,
   guildId,
@@ -471,7 +566,9 @@ export async function buyStoreItem({
 
   // The custom role is rent-only by design; everything else defaults to a
   // permanent purchase and opts into rent with `mode`.
-  const rentalMode = item.type === 'role' || mode === 'rent';
+  const rentalMode = item.type === 'role' || mode === 'rent' || mode === 'rent-month';
+  // A month of a weekly rental: four weeks for the price of three and a half.
+  const monthly = rentalMode && mode === 'rent-month' && rentDays(item) === 7;
 
   if (rentalMode && !rentable(item)) {
     return { ok: false, reason: 'no-rent', item };
@@ -522,14 +619,27 @@ export async function buyStoreItem({
 
   if (unitPrice === null) return { ok: false, reason: 'no-rent', item };
 
-  const totalPrice = unitPrice * qty;
-  const listPrice = (quote.listPrice ?? unitPrice) * qty;
+  const periodPrice = monthly ? Math.max(1, Math.round(unitPrice * MONTHLY_RENT_FACTOR)) : unitPrice;
+  const periodList = monthly
+    ? Math.max(1, Math.round((quote.listPrice ?? unitPrice) * MONTHLY_RENT_FACTOR))
+    : (quote.listPrice ?? unitPrice);
+  // Rent-to-own: half of what was paid in rent since the last permanent buy
+  // (at most the last four payments) comes off the permanent price.
+  const ownCredit = !rentalMode && rentable(item) ? rentToOwnCredit(id, userId, item.key, periodPrice) : 0;
+  const totalPrice = Math.max(0, (periodPrice - ownCredit) * qty);
+  // The list price is the same base before this week's shelf discount, so the
+  // ledger can report exactly what the discount gave away.
+  const listPrice = Math.max(0, (periodList - ownCredit) * qty);
   const discountPercent = quote.percent;
   const discountAmount = Math.max(0, listPrice - totalPrice);
-  const rentalDays = rentalMode ? rentDays(item) : 0;
+  const rentalDays = rentalMode ? rentDays(item) * (monthly ? 4 : 1) : 0;
 
   // A renewal extends the same entitlement, so it never trips the limit.
-  if (!renewal && item.limit > 0 && entitlementCount(id, userId, item.key) >= item.limit) {
+  // Buying a one-per-member item for good while renting it converts the
+  // rental (rent-to-own), so the live rental does not count against the limit.
+  const converting = !rentalMode && item.limit === 1 && rentalFor(id, userId, item.key)?.status === 'active';
+
+  if (!renewal && !converting && item.limit > 0 && entitlementCount(id, userId, item.key) >= item.limit) {
     return { ok: false, reason: 'limit', item, limit: item.limit };
   }
 
@@ -649,6 +759,21 @@ export async function buyStoreItem({
     }
   }
 
+  if ((item.type === 'nickname' || item.type === 'voice') && !renewal) {
+    title = cleanTitle(name);
+
+    if (!title) {
+      return {
+        ok: false,
+        reason: 'name',
+        item,
+        message: item.type === 'nickname' ? 'اكتب اسمك الجديد (حتى 32 حرف).' : 'اكتب اسم الغرفة (حتى 32 حرف).',
+      };
+    }
+
+    if (!guild) return { ok: false, reason: 'guild', item };
+  }
+
   // A level reached since the last read may already have paid coins.
   settleProfile(id, userId);
 
@@ -710,12 +835,14 @@ export async function buyStoreItem({
         itemName: item.name,
         itemType: item.type,
         quantity: qty,
-        unitPrice,
-        listUnitPrice: quote.listPrice,
+        unitPrice: periodPrice,
+        listUnitPrice: periodList,
         discountPercent,
         discountAmount,
         mode: rentalMode ? 'rent' : 'permanent',
         renewal,
+        monthly: monthly || undefined,
+        ownCredit: ownCredit || undefined,
       },
     });
 
@@ -741,6 +868,7 @@ export async function buyStoreItem({
           color,
           attachment,
           quantity: qty,
+          paid: totalPrice,
         });
   } catch (error) {
     logger.warn(`Delivery failed for ${item.key} to ${userId}: ${error?.message ?? error}`);
@@ -829,7 +957,9 @@ export async function buyStoreItem({
     listPrice,
     discountPercent,
     discountAmount,
-    unitPrice,
+    unitPrice: periodPrice,
+    ownCredit,
+    monthly,
     quantity: qty,
     balance,
     mode: rentalMode ? 'rent' : 'permanent',

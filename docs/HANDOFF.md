@@ -1,19 +1,20 @@
 # Handoff — Discord bot
 
-Last updated: 2026-12-09. Read this before continuing work. It exists so a fresh
+Last updated: 2026-12-10. Read this before continuing work. It exists so a fresh
 OpenCode session can resume without the original conversation.
 
 ## Status
 
-The bot is **built and running locally** from `start.bat`. Fifty-seven commands are
+The bot is **built and running locally** from `start.bat`. Fifty-nine commands are
 implemented: `/ping`, `/help`, `/botinfo`, `/color`, `/colors`, `/birthday`, `/welcome`,
 `/clear`, `/top`, `/rank`, `/topchannels`, `/compare`, `/serverstats`, `/topemojis`, `/summary`, `/watch`,
 `/glossary`, `/autoreport`, `/alias`, the profile lookup and moderation packages, the
 generated profile cards (`/profile`, `/profile-edit`, `/background`), `/rank`, the emoji package
 (`/topemojis`, `/emojibackfill`), the ticket package (`/ticket`), the exile package
 (`/exile-setup`, `/exile-role`, `/exile`, `/exile-release`, `/exile-list`, `/exile-log`), the
-economy package (`/economy`, `/coins`, `/coin-log`, `/spending`, `/store`, `/store-config`) and
-the auction package (`/auction`).
+economy package (`/محفظة`, `/اقتصاد`, `/store`, `/store-config` — the old
+`economy`/`coins`/`coin-log`/`spending`/`coins-config` files keep their prefix
+commands only) and the auction package (`/auction`).
 
 **Source is on GitHub:** <https://github.com/minoooooooooooo/tower-bot>
 (public, branch `main`). Pushed 2026-10-31 with Git 2.56.0 + `gh` browser auth; no
@@ -36,9 +37,9 @@ undeletable. The server was deleted and recreated; the new node logged in on the
 first attempt. Current state (boot 10:29 UTC): Node **26.12.1**, `Logged in as
 11/10#8627`, `SQLite ready at /home/container/data/bot.db`, scheduler running,
 slash commands registered instantly in "𝗧𝗵𝗲 𝗧𝗼𝘄𝗲𝗿 v2". The process now loads
-**57 commands / 8 events** (birthday, welcome, clear, lock/unlock, colors, color, activity,
+**59 commands / 8 events** (birthday, welcome, clear, lock/unlock, colors, color, activity,
 emoji stats, profile lookups and cards, backgrounds, nicknames, roles, moderation, summary, watch,
-glossary, autoreport, alias, tickets, the six exile commands, and `/economy`). The profile cards add `@napi-rs/canvas`, so the panel
+glossary, autoreport, alias, tickets, the six exile commands, and the `/محفظة` + `/اقتصاد` hubs). The profile cards add `@napi-rs/canvas`, so the panel
 must run an install on the next restart before `/profile` can import.
 
 The profile card's status panel also reads **live presence**, so the bot now
@@ -72,17 +73,20 @@ template v5: the old RANK panel split into **COINS** (wide, left), **LEVEL**
 move. The six panels are still controlled by `PANELS` / `PANEL_LABELS` in
 `src/services/profile-card.js`, and the background ladder was not touched.
 
-Members earn **5 coins per level** (level 1 pays nothing, so level `L` means
-`5 × (L − 1)` coins). Existing members are backfilled once per guild at startup
+Members earn **10 coins per level** (raised from 5 in December 2026; level 1
+pays nothing) plus a **25-coin bonus at every fifth level** (`levelUpCoins`).
+Transfers carry a burned 5% fee (`transfer_fee` ledger rows), and an auction
+cannot open with a start or reserve above the richest balance. Existing members are backfilled once per guild at startup
 (`ensureCoinBackfill`, flagged by `profile_meta.coins_seeded_at`, linked-bot
 points included). `/profile-edit` gained a `coins` option (prefix field `coins`
 or `coin`) that works like the other points, and `/profile` (COINS panel) and
 `/rank` (per-row coins) display the balance.
 
-**Coin transfers (added 2026-11-17).** `/coins` (prefix `:-coins`, aliases
-`coin`, `balance`, `wallet`) reads the caller's balance, another member's
-balance (`/coins user:@member`, `:-coins @member`), or sends coins
-(`/coins user:@member amount:50`, `:-coins @member 50`). The balance view and a
+**Coin transfers (added 2026-11-17).** `/محفظة إجراء:الرصيد|تحويل` is the slash
+surface (`/coins` and its prefix aliases `coin`, `balance`, `wallet` still work)
+and reads the caller's balance, another member's balance, or sends coins
+(`/محفظة إجراء:تحويل عضو:@member مبلغ:50`, `:-coins @member 50`). A transfer
+also burns a 5% fee (`transfer_fee`). The balance view and a
 transfer both run `ensureCoinBackfill` + `settleProfile` first, so the shown
 number includes a level the member just reached. Transfers go through
 `transferCoins` in `src/services/profile-store.js`: one SQLite transaction, the
@@ -90,13 +94,13 @@ sender's balance read and checked inside it, so a refusal leaves both sides
 untouched; bots, self-pay and members who left are refused in the command;
 every success is logged.
 
-`/coins-config` (prefix `:-coins-config`, aliases `coin-config`, `coinsconfig`)
-is the management switch: `on`, `off` or `status` (**Manage Server**, grantable
-through `/perm grant`). The state lives in the `coin_settings` table
-(`guild_id`, `transfer_enabled`, `updated_at`; a missing row means on), read by
-`transferEnabled()` and written by `setTransferEnabled()`. Turning transfers off
-only blocks `transferCoins` calls from `/coins`; balances stay readable and no
-balance changes.
+`/اقتصاد إجراء:إعدادات التحويل` (prefix `:-coins-config`, aliases `coin-config`,
+`coinsconfig`) is the management switch: `on`, `off` or `status` (**Manage
+Server**, grantable through `/perm grant`). The state lives in the
+`coin_settings` table (`guild_id`, `transfer_enabled`, `updated_at`; a missing
+row means on), read by `transferEnabled()` and written by
+`setTransferEnabled()`. Turning transfers off only blocks `transferCoins` calls;
+balances stay readable and no balance changes.
 
 **Coin ledger and `/coin-log` (added 2026-11-20).** Every signed coin movement
 writes a `coin_transactions` row in the same SQLite transaction as the
@@ -206,7 +210,9 @@ admin edits are `store_rotation_overrides` rows. `/store-config` owns them:
 `rotation-toggle`, `rotation-mode`, `rotation-slots`, `rotation-discounted`,
 `rotation-discount-range`, `rotation-categories`, `rotation-hide`,
 `rotation-force`, `rotation-clear`, `rotation-list`, `rotation-pick`, and the
-manual-bundle commands. Every setting is baked into the shelf row when it is
+manual-bundle commands. `/اقتصاد` repeats only the older store actions; the
+rotation settings are `/store-config` only. Every setting is baked into the
+shelf row when it is
 picked, so changing it mid-week cannot rearrange the live week; the next pick
 (or `rotation-pick`, which applies immediately) uses the new values.
 
@@ -223,7 +229,8 @@ Hiding is a sale-visibility layer, not a catalogue change: `isItemVisible` in
 `store-rotation.js` is used by `/store` and the Activity, while
 `/store-config`, `/store owned`, auctions and admin tools still see everything.
 Owned/rented items, free or level backgrounds (effective price ≤ 0), forced
-items, and XP/behavior/role/emoji stay visible. In auto mode the rest of the
+items, and XP/behavior/role/emoji/nickname/voice/lottery stay visible (the last
+three share the Activity's **خدمات** tab). In auto mode the rest of the
 shop is hidden and the shop says "رف جديد كل جمعة". A shelf with no
 picked keys hides nothing even when overrides exist, so a misconfiguration
 cannot empty the shop.
@@ -425,6 +432,19 @@ pagers.
 
 ## What exists
 
+### Economy hubs (Arabic)
+
+Two slash commands replace most of the economy slash commands; the old files keep their prefix commands and handlers and are marked `hub:` so the registry skips their slash registration. `/store-config` keeps its own slash command because its rotation settings are richer than the hub's shared options.
+
+- `/محفظة إجراء:…` (members): الرصيد، تحويل، اليومية، المهام، الدخل، السجل، المصروف، الشرح. Runs `coins`, `coin-log` and `spending` through `src/lib/command-hub.js`. Prefix: `:-محفظة`.
+- `/اقتصاد إجراء:…` (ManageGuild): report, channels, price models, server ledger, transfer limits, earning settings, event prizes, guide images, and all `store-config` actions (25 choices; `سحب-رف` and the newer rotation settings are prefix or `/store-config` only). Prefix: `:-اقتصاد`.
+- Earnings (`src/services/earnings.js`, ticked by `earnings-scheduler.js` every 10 min): daily 1→3 with streak, activity income (1 per 20 messages / 30 voice minutes, 3+3 per day, today's bucket only so /backfill mints nothing), weekly top 3 (30/20/10) and missions (10 each + 10 bonus) paid on Friday, birthday 50, good behaviour 15/month (first run only snapshots), event prizes 10/25/50 within a 300/month budget. Accounts under 30 days earn nothing from these. Every payout has a claim row in `economy_rewards`, so ticks and restarts never pay twice; the first weekly settlement only marks the week.
+- New store items (`store-catalog.js`): `nickname` (25, the bot sets the member's server nickname; needs Manage Nicknames, fails for the owner and higher roles and refunds), `voice-room` (200 or 17/week, a voice channel the owner manages inside an auto-created "الغرف الخاصة" category, deleted when the rental lapses), `lottery-ticket` (10, stackable; `services/lottery.js` draws one ticket each Friday for 80% of the week's ticket value, 20% stays burned; prize ledger type `lottery`). The Activity shows them under a "خدمات" tab.
+- Fixed: rental expiry never revoked anything because `revoke()` switched on `detail.type`, which deliveries never stored. It now reads the type from the item key.
+- Guide images: `assets/guides/guide-*.png`, attached by `/محفظة إجراء:الشرح` and `/اقتصاد إجراء:صور الشرح`.
+- Price models (`src/services/price-models.js`): one guild-wide multiplier over every price in code and in a manifest, including rent and characters. Defaults are 100/125/150/200%, editable from 50% to 500%; a manual `/store-config price` or `rent` override is never scaled. `/اقتصاد إجراء:نماذج الأسعار` shows and switches the active model, and `action:price-model` retunes one. `storeCatalog` applies the model once, so the shop, Activity, rents and rotation quotes all read the same number.
+
+
 | Command | Aliases | Notes |
 |---|---|---|
 | `/ping` | `pong` | WebSocket + roundtrip latency |
@@ -449,10 +469,10 @@ pagers.
 | `/unlock [#channel]` | - | Restore the permissions saved by `/lock` |
 | `/avatar [user]` | `av`, `pfp` | Global + per-server avatar |
 | `/profile [user]` | `card`, `profilecard` | Generated PNG card: title, coins, rank, level, points, XP |
-| `/coins [user] [amount]` | `coin`, `balance`, `wallet` | Own balance, another member's balance, or a transfer (asks for typed confirmation) |
-| `/coin-log [user] [type] [page]` | `coins-log`, `coin-history`, `coinlog`, `ledger` | Recent signed coin movement; `global:true` / `all` shows the whole server |
+| `/محفظة [إجراء]` | `wallet` prefix alias | Member hub: balance, transfer, daily, missions, income, ledger, spending, guide. Runs `coins`, `coin-log` and `spending` |
+| `/coin-log …` (prefix) | `coins-log`, `coin-history`, `coinlog`, `ledger` | Recent signed coin movement through `/محفظة`; `global:true` / `all` shows the whole server |
 | `/coin-remove [@member \| id] [page] [confirm]` | `coin-delete`, `coin-purge` | Owner-only: paged list of admin adjustments, member filter, typed confirmation before delete |
-| `/coins-config [on\|off\|status]` | `coin-config`, `coinsconfig` | Turn coin transfers on/off (Manage Server, grantable) |
+| `/coins-config …` (prefix) | `coin-config`, `coinsconfig` | Turn coin transfers on/off through `/اقتصاد` (Manage Server, grantable) |
 | `/store [browse\|owned]` | `shop` | Read-only catalogue with the weekly shelf; buying happens in the Activity |
 | `/store-config <sub>` | `store-admin`, `shop-config` | Prices, visibility, rentals, weekly rotation and `reset-user` (Manage Server, grantable) |
 | `/banner [user]` | `userbanner` | Profile banner, fetched fresh |
@@ -616,7 +636,7 @@ Behavior that must be preserved:
 - **Exile history is imported once per guild.** `profile_meta.exile_seeded_at` gates `ensureExileBackfill`, which groups the rows by member and level and adds each level's value (`main` 0, 1–9 = level, 10 = 70). `/exile` calls it **before** `createExile`, so the new row cannot be counted by both the import and the live hook. `/profile` and `/profile-edit` call it too, so old points appear without needing an exile first.
 - **The slash reply defers before any fetch or render.** Avatar download, full member fetch for rank and the canvas render can exceed Discord's three-second window; `ctx.defer()` happens first and the error path uses `ctx.fail`.
 - **Other bots' points arrive through Discord, not a shared database.** `services/ebot-vex.js` reads one message with a JSON attachment (`vex-balances.json` from E Bot 1, `nightmare-balances.json` from Al-Kabus) in a private channel, trusts only the configured bot id, ignores a `guildId` for another server, caches for 60 seconds and returns `null` on any failure so the card still renders. `profileStats`/`rankFor` take an optional `{ vex, nightmare }` map and add it to every member's stored numbers, which keeps the card and the ranking consistent. Env: `EBOT_VEX_CHANNEL_ID`/`EBOT_BOT_ID` and `NIGHTMARE_CHANNEL_ID` (defaults to the Vex channel)/`NIGHTMARE_BOT_ID`.
-- **Backgrounds are a data-driven ladder plus a shop.** `services/profile-backgrounds.js` loads the bundled `assets/profile/backgrounds/backgrounds.json` and merges `data/backgrounds.json` over it by id (new ids append, `deleted: true` hides a bundled design). It validates every entry, keeps the live `BACKGROUNDS` array mutable and exposes `reloadBackgrounds()`, so admin edits take effect without a restart. Each design has a `level`, optional `price`/`auto`, an optional `artMode`, and a `theme`. The manifest now ships 11 free designs and 50 shop designs (`bg-01-sakura-dusk` … `bg-50-pearl-sea`, 60–360 coins). A paid design (`price > 0`) is unlocked only by ownership, never by level alone; it never auto-equips. The storefront/shop sorts the custom item first, then paid designs by price, then the free ladder. `BACKGROUND_CUSTOM_LEVEL` overrides the custom-wallpaper level; `BACKGROUND_AUTO_EQUIP=0` disables auto-equipping. Artwork is checked in `data/backgrounds/<id>.<ext>` first and then `assets/profile/backgrounds/<id>.<ext>`; the renderer cover-crops `wallpaper` art and draws the glass panels, while `template` art is a complete card.
+- **Backgrounds are a data-driven ladder plus a shop.** `services/profile-backgrounds.js` loads the bundled `assets/profile/backgrounds/backgrounds.json` and merges `data/backgrounds.json` over it by id (new ids append, `deleted: true` hides a bundled design). It validates every entry, keeps the live `BACKGROUNDS` array mutable and exposes `reloadBackgrounds()`, so admin edits take effect without a restart. Each design has a `level`, optional `price`/`auto`, an optional `artMode`, and a `theme`. The manifest now ships 11 free designs and 50 shop designs (`bg-01-sakura-dusk` … `bg-50-pearl-sea`, four tiers: 50 · 125 · 200 · 325 coins). A paid design (`price > 0`) is unlocked only by ownership, never by level alone; it never auto-equips. The storefront/shop sorts the custom item first, then paid designs by price, then the free ladder. `BACKGROUND_CUSTOM_LEVEL` overrides the custom-wallpaper level; `BACKGROUND_AUTO_EQUIP=0` disables auto-equipping. Artwork is checked in `data/backgrounds/<id>.<ext>` first and then `assets/profile/backgrounds/<id>.<ext>`; the renderer cover-crops `wallpaper` art and draws the glass panels, while `template` art is a complete card.
 - **Custom wallpapers are normalised, not stored raw.** At the configured custom level (50 by default) or once a file already exists, `/background custom` downloads the attachment, checks type/size/dimensions, cover-crops it to 1868×1200 and re-encodes JPEG at quality 90 under `data/profile-backgrounds/<guild>/<user>.jpg`. Re-encoding strips metadata and bounds disk use. The renderer redraws the glass panels over the picture so text stays legible. **Manage Server** can reset another member, upload a custom wallpaper at any level for themselves, and upload one for another member with `/background custom user:@member` (prefix: `:-background custom @member`, image attached). The level bypass is deliberately scoped to custom wallpapers: a level design set on a low-level member would still fall back to Classic at render time, because `resolveBackground` re-checks the ladder. `reset` deletes the wallpaper and stores `'default'`; a level correction never deletes it on its own.
 - **The custom wallpaper is also a store item.** `storefront()` puts a synthetic `id: "custom"` entry at the top of the Backgrounds tab with a 480×308 JPEG preview (data URL, cached by file mtime) whenever the member has an upload. `POST /api/background/custom` accepts a data URL up to 10 MB, enforces level 50 / Manage Server / existing ownership, reuses `saveCustomWallpaper()` and equips it. The sheet can equip it, replace the image, and shows “unlocks at level 50” when the member has none. It stays in the collection after switching away, so it can be re-equipped later.
 - **Manage Server can edit the shop from the Activity.** The Backgrounds tab shows an **Add background** tile for managers, and every non-default design sheet has **Edit** and **Delete**. `POST /api/admin/background` re-checks Manage Server, then `services/background-admin.js` writes the `data/backgrounds.json` overlay and `data/backgrounds/<id>.jpg` (cover-cropped, quality 90, auto theme) and reloads the ladder. Delete writes `{id, deleted: true}` for a bundled design or removes an uploaded one and its art; per-guild store overrides for the design are cleared. `profile-card` caches art by file mtime/size, so a replacement is picked up on the next render.
@@ -1032,14 +1052,14 @@ Behavior that must be preserved:
 - Max 10 schedules per server; mutations need **Manage Server**, `list` is open to everyone.
 - `zonedClock` in `lib/dates.js` supplies the wall clock; `dailyInstant` converts a local midnight via `zonedMidnightUnix` so the report fires at the right minute in `Asia/Riyadh`, DST zones included.
 
-`/economy` (prefix `:-economy`, alias `econ`) subcommands: `show`, `post`, `log`, `report`.
+`/اقتصاد` (prefix `:-economy`, alias `econ`) actions: `عرض الاقتصاد`, `نشر التقرير`, `قناة السجل`, `قناة التقرير`, plus `نماذج الأسعار` and `price-model`.
 
 - **Phase 0 of the economy study is measurement, so nothing new is stored.** `economySnapshot` in `services/economy.js` computes every number from the two tables that already exist: `coin_transactions` (the ledger `/coin-log` reads) and `profiles.coins` (balances). There is no `economy_meta` table, no second ledger and no cached totals to drift.
 - **Minted is every coin created, burned is every coin destroyed.** Minted = `earn` + `backfill` + `admin_add` + positive `adjust`; burned = `purchase` + `admin_remove` + negative `adjust` − `refund`, because a refund un-burns a purchase. Transfers (`transfer_in`/`transfer_out`) never count on either side: they move coins, they do not print or destroy them, and counting them would double every movement.
 - **`show` takes `30d` (rolling) or `month` (the calendar month that just ended).** The window is half-open `[since, until)`, built from `zonedMidnightUnix` in the guild's own time zone, so a report for November covers local November and not UTC November. `previousMonth` is unit-tested across a year boundary and against a zone behind UTC.
 - **The numbers are the study's five signals:** circulating supply and holders, minted vs burned with a burn ratio, the top-10% share of the supply, the median balance, and the median member's weekly income from level rewards (`earn` rows divided by the weeks in the window). `periodNotes` turns the thresholds into one-line Arabic findings instead of leaving the admin to read a table.
 - **The monthly report card is one PNG per month** (`services/economy-card.js`, 1000×640, `@napi-rs/canvas`), posted with an embed that repeats circulating/minted/burned and the same notes, so the message is readable before the image loads. Arabic is shaped by Skia and drawn right-aligned with an RLM anchor; labels and numbers are drawn as separate strings so bidi never reorders a number.
-- **The report is idempotent per calendar month.** `economy_settings.last_report_month` holds the local `YYYY-MM` already published; `startEconomyScheduler` (30-minute tick, one immediate tick) skips guilds whose month matches. A failed send is retried on the next tick, but a deleted channel is marked anyway so a dead channel cannot retry forever. `/economy post month` marks the month too, so a manual publication is not repeated half an hour later.
+- **The report is idempotent per calendar month.** `economy_settings.last_report_month` holds the local `YYYY-MM` already published; `startEconomyScheduler` (30-minute tick, one immediate tick) skips guilds whose month matches. A failed send is retried on the next tick, but a deleted channel is marked anyway so a dead channel cannot retry forever. `/اقتصاد إجراء:نشر التقرير` marks the month too, so a manual publication is not repeated half an hour later.
 - **The public log covers transfers and purchases only.** Level rewards would be dozens of messages a day and the one-time backfill is history, so those stay in `/coin-log`. `services/economy-log.js` is wired from `transferCoins` and `buyStoreItem` as best-effort `void` calls: the coins already moved or the purchase is already committed, so a missing channel or permission is logged once an hour and never turns a success into an error.
 - **One settings row per guild, not new columns on `guild_settings`.** `economy_settings` (`log_channel_id`, `report_channel_id`, `last_report_month`, `updated_at`) is created by the schema and needs no `ALTER TABLE`, which keeps the two channels and the publish marker in one place. An unset channel means the feature is off, not broken.
 - `/economy` needs **Manage Server**, both to read the numbers and to set channels. Choosing a channel checks View Channel, Send Messages and Embed Links (plus Attach Files for the report) before saving, so a wrong channel is refused at the command instead of failing at midnight on the first of the month.
@@ -1051,8 +1071,8 @@ Behavior that must be preserved:
 The recurring sink: permanent purchases stay available, and the same cosmetics can be rented for a period.
 
 - **One row per (member, item), not per purchase.** `store_rentals` holds `expires_at`, `reminders` and the JSON `detail` needed to revoke (role id, emoji id, title, background id). Renewing pushes `expires_at` forward — it never resets the clock. The money history stays in `store_purchases`, where `mode` is `rent` or `permanent`.
-- **Prices:** backgrounds and titles cost permanent ÷ 24 per 7 days, the emoji slot permanent ÷ 8 per 30 days, and the custom role is flat **5 coins/week**. A renewal costs `ceil(rent × 0.9)`. `store_items.rent_price` overrides one item; `/store-config rent <key> <coins>` sets it, and `0` restores the default.
-- **The custom role is rent-only.** `mode:permanent` is ignored for it. Every other rentable item offers both modes in `/store buy mode:rent|permanent`; the prefix form accepts a trailing `rent`/`permanent`.
+- **Prices:** backgrounds, titles and the custom role cost permanent ÷ 12 per 7 days (role 180 → **15/week**), the emoji slot permanent ÷ 4 per 30 days. A renewal costs `ceil(rent × 0.9)`. A month (`mode: rent-month`) is four weeks for 3.5× the weekly rent. Buying an item for good credits half of the rent paid since the last permanent buy (last 4 payments, at most half the price), and a live rental of a one-per-member item converts instead of hitting the limit. `store_items.rent_price` overrides one item; `/store-config rent <key> <coins>` sets it, and `0` restores the default.
+- **The custom role is rent-only.** `mode:permanent` is ignored for it. Every other rentable item offers a `دائم` / `إيجار أسبوع` / `إيجار شهر` toggle in the Activity (the month pill appears for the 7-day items only); `:-store buy` is just a signpost to the Activity now.
 - **Grandfathering:** `store_purchases.mode` defaults to `permanent`, so every purchase made before this feature is permanent, never reminds and never expires.
 - **Revocation is scoped:** the role is deleted, the emoji is deleted, the title is cleared only if it still matches, and the background is cleared only if it is still selected. The purchase row is kept and marked `expired`; no coins move.
 - **Reminders:** a DM at 2 days and 12 hours before the deadline; a closed DM is skipped. `/store owned` is the authoritative list, with expiry and a renew button per live rental.
@@ -1060,14 +1080,14 @@ The recurring sink: permanent purchases stay available, and the same cosmetics c
 - **The scheduler** `services/rental-scheduler.js` ticks hourly (and once immediately on boot): `sendRentalReminders` then `expireDueRentals` (100 rows per tick). Rentals bought without a configured client are still granted; the role sync is simply a no-op.
 - **Renting something already owned permanently is refused** (`reason: owned`), and buying the permanent version of a live rental retires the rental without revoking the entitlement.
 
-### Friday rotation (`رف الجمعة`)
+### Friday bundle shelves (manual mode)
 
-A staff-defined bundle of catalogue items sold at a discount for one week.
+A staff-defined bundle of catalogue items sold at a discount for one week. Manual mode uses these bundles; auto mode draws its own shelf from the catalogue (see the weekly shelf section above).
 
-- `store_rotations` holds the key, display name, discount and item keys (JSON). `store_rotation_state` holds the live key and the local Friday window, so a restart cannot re-pick mid-week.
-- The scheduler ticks every 30 minutes (and immediately on boot). It computes the most recent Friday 00:00 in the guild time zone (`rotationPeriod`), and when the state belongs to an older window it picks a bundle at random, excluding the previous one while at least two exist. Bundles with no items are never picked.
+- `store_rotations` holds the key, display name, discount and item keys (JSON); the live shelf row in `store_rotation_shelves` records which bundle the current week uses, so a restart cannot re-pick mid-week. The legacy `store_rotation_state` table is no longer read.
+- The scheduler ticks every 30 minutes (and immediately on boot). It computes the most recent Friday 00:00 in the guild time zone (`rotationPeriod`), and when the week has no shelf row it picks a bundle at random, excluding the previous one while at least two exist. Bundles with no items are never picked.
 - The discount applies to the permanent price and the rent; a renewal takes the loyalty 10% off the already-discounted rent for that week. Valid range is 1–90%; `applyDiscount` rounds up and never reaches 0.
-- `/store-config rotation-list`, `rotation-add <key> <discount> [name]`, `rotation-item|rotation-unitem <key> <item>`, `rotation-delete`, `rotation-pick` (re-roll for testing). Manage Server, like the rest of the store surface.
+- `/store-config rotation-list`, `rotation-add <key> <discount> [name]`, `rotation-item|rotation-unitem <key> <item>`, `rotation-delete`, `rotation-pick` (re-roll for testing). Manage Server, like the rest of the store surface. The `/اقتصاد` hub exposes the same actions.
 - `/store browse` gets a `🛍️ رف الجمعة` field with the bundle name, discount, item count and countdown; discounted lines show the old price struck through.
 - The pick is announced in the economy log channel when one is configured. No channel means no announcement, not an error.
 - A pick is idempotent for the week; `rotation-pick` is the only way to re-roll inside the same week.
@@ -1078,9 +1098,9 @@ The Activity storefront mirrors the slash surface, including rent, so a member n
 
 - `storefront()` shapes every item and design with `rentable`, `rentOnly`, `rentDays`, `rentPrice` (the amount charged), `rentBasePrice`, `renewalPrice`, and a live `rental` (`{ startedAt, expiresAt }`) when `activeRentals` has a row. The Friday shelf discount is applied to the permanent and rent prices, with `basePrice`/`discount` kept for the struck-through original.
 - Item sheets (titles, emoji, the custom role) show a **دائم / إيجار** toggle; the role is rent-only, so it has a single rent pill. A live rental defaults the toggle to rent and the action becomes **تجديد** at the renewal price, with the deadline in the sheet. Permanently owned items hide the rent option, because the server refuses that purchase.
-- **The role sheet no longer asks for a colour.** The role is created with Discord's default colour, and the sheet says so in a highlighted hint that points at the server's `لون` alias (and `ألوان` for the palette); `/color` edits the member's highest personal role, which is the purchased one. The slash `/store buy` colour option still exists for anyone who wants to set it up front.
+- **The role sheet no longer asks for a colour.** The role is created with Discord's default colour, and the sheet says so in a highlighted hint that points at the server's `لون` alias (and `ألوان` for the palette); `/color` edits the member's highest personal role, which is the purchased one.
 - Background sheets offer the same toggle while the design is not owned. Once it is rented (the rental unlocks it like a purchase), the sheet's action is **تفعيل** and a **تجديد** button appears next to it, since the design is already unlocked.
-- `POST /api/buy` accepts `mode: 'rent' | 'permanent'` and passes it to `buyStoreItem`, so pricing, role/emoji/title/background delivery, the renter role and the expiry scheduler are the exact same code path as `/store buy`.
+- `POST /api/buy` accepts `mode: 'rent' | 'permanent'` and passes it to `buyStoreItem`, so pricing, role/emoji/title/background delivery, the renter role and the expiry scheduler are the exact same code path as `/store buy` used to be.
 - **Characters stay permanent.** The Characters tab and `/api/character/buy` are untouched: no rent metadata is shaped for them and no mode is sent.
 
 ### Auctions (`/auction` + the bid channel)
@@ -1184,7 +1204,7 @@ The operator wants the bot to eventually show only 8 items, hide the rest, and p
 - **Replies are plain Arabic text, not embeds.** The operator wants short answers and a fully Arabic bot. A translation dictionary was rejected: the server has one language, so a second lookup table would add a file to edit for every command and a way for keys to drift. Instead `src/lib/replies.js` renders `✅ **عنوان**` plus one optional line, and the Arabic lives next to the logic it explains. The icon replaces the embed colour, so tone survives. Commands that are really tables (`/help`, `/store`, `/coin-log`, `/exile-list`, `/perm list`, `/store-config list`) keep their embeds until a text layout is approved. Command names, aliases and `usage` stay English, because the prefix parser and slash names are Latin; descriptions and options are Arabic. `RLM` (`\u200F`) is exported for lines that mix Arabic with a mention, id or number, and every mixed line was checked for reordering — the failure mode is visual, so it needs eyes, not tests.
 - **The coin economy stays in this bot.** The study (an Arabic PDF the operator supplied, "دراسة تطوير اقتصاد عملة البرج") assumed the coin would be handed to the Vex economy in **E Bot**; the operator changed course after seeing that this bot already owns the balance (`profiles.coins`), the ledger (`coin_transactions`), the store and the level pipeline. Splitting the balance across two bots would mean one authoritative copy, one mirror, and a reconciliation job for a benefit nobody asked for. "بوت عماد" in the study means E Bot, and "11/10" means this bot.
 - **Economy work starts with measurement, not mechanics.** Phase 0 is `/economy` + a public log + a monthly card; minting rates, caps, a floor price or a market must wait until minted/burned numbers exist for at least one full month. Building a sink before knowing the source is how a currency gets a second, unrelated balance.
-- **The mint rate is uncapped on purpose, and any future cap must be a cutover.** 5 points → 1 XP, 100 XP → 1 level, 5 coins per level is **1 coin per 100 linked Vex+Nightmare points**, with no ceiling. `profiles.level_coins_paid` is the ratchet that says what has already been paid, so introducing a cap must pay new levels under the new rule from a chosen level onward. Recomputing `level_coins_paid` from scratch would retroactively change every balance and every purchase.
+- **The mint rate is uncapped on purpose, and any future cap must be a cutover.** 5 points → 1 XP, 100 XP → 1 level, 10 coins per level (plus 25 at every fifth level) is **about 1 coin per 50 linked Vex+Nightmare points**, with no ceiling. `profiles.level_coins_paid` is the ratchet that says what has already been paid, so introducing a cap must pay new levels under the new rule from a chosen level onward. Recomputing `level_coins_paid` from scratch would retroactively change every balance and every purchase.
 - **`/coins` still has no transfer law.** There is no weekly cap, no account-age check and (before this change) no public record. The public log now makes transfers **visible**, which is the measurement half; a cap is a product decision that belongs with the Phase 1 numbers, and it must land in `transferCoins` (the single write path) rather than in the command.
 - **Escrow exists now, as a signed movement.** An auction hold deducts from `profiles.coins` and writes an `auction_hold` row, so the coins are genuinely unavailable; an outbid writes `auction_release`. Treating the hold as a burn and the release as a refund keeps `/economy` self-correcting instead of inventing a third balance column that could drift from `profiles.coins`. A future contract system should reuse this pair rather than add a second escrow table.
 
@@ -1263,15 +1283,15 @@ The operator wants the bot to eventually show only 8 items, hide the rest, and p
 - [ ] **Tower Control Center:** push this commit, restart Wispbyte, then add `TCC_URL` and `TCC_AGENT_SECRET` (the site owner's exact values) to the host `.env` and restart again. Confirm the console prints `[tcc] Tower Control Center agent started`.
 - [ ] Confirm the website shows the bot online, then test one read command (member lookup or stats) and one write command (send an embed) before trusting the rest. Only enable TCC if you trust the site owner: it can write files, deploy, restore the database and restart the bot. See `docs/tcc.md`.
 - [ ] If the close button still feels slow after this deploy, read the `[ticket] transcript` timing line in the console; the rename is already skipped when Discord rate-limits it.
-- [ ] **Set up the economy surfaces on the host:** restart so the new build pulls, then `/economy log channel:#coin-log` (or whatever the public log channel is) and `/economy report channel:#economy-reports`. Both channels need **View Channel**, **Send Messages** and **Embed Links**; the report channel also needs **Attach Files** or the monthly card will not upload. Leaving a channel empty simply turns that surface off.
-- [ ] Run `/economy` and `/economy period:month` as an admin and confirm the numbers look sane against `/coin-log` totals; run it as a non-admin and confirm the refusal. Paste a small transfer and a store purchase in the log channel and confirm both appear there (not in `/coin-log`'s channel, which is a separate view of the same ledger).
-- [ ] Test `/economy post period:month` and confirm one card arrives in the report channel; then confirm the scheduler does not post the same month again after a restart (it is recorded in `economy_settings.last_report_month`).
+- [ ] **Set up the economy surfaces on the host:** restart so the new build pulls, then `/اقتصاد إجراء:قناة السجل قناة:#coin-log` (or whatever the public log channel is) and `/اقتصاد إجراء:قناة التقرير قناة:#economy-reports`. Both channels need **View Channel**, **Send Messages** and **Embed Links**; the report channel also needs **Attach Files** or the monthly card will not upload. Leaving a channel empty simply turns that surface off.
+- [ ] Run `/اقتصاد إجراء:عرض الاقتصاد` with `فترة:الشهر الماضي` as an admin and confirm the numbers look sane against `:-coin-log` totals; run it as a non-admin and confirm the refusal. Paste a small transfer and a store purchase in the log channel and confirm both appear there (not in `:-coin-log`'s channel, which is a separate view of the same ledger).
+- [ ] Test `/اقتصاد إجراء:نشر التقرير فترة:الشهر الماضي` and confirm one card arrives in the report channel; then confirm the scheduler does not post the same month again after a restart (it is recorded in `economy_settings.last_report_month`).
 - [ ] Decide the three open Phase 1 questions after the first month of numbers: who is the economy minister (who may change prices), which privileges the price floor applies to, and whether a price change needs a delay/cool-down before it takes effect. None of them are code yet.
-- [ ] **Set up rentals on the host:** restart, then `/store-config rental-role role:@مستأجر` (create a role for it first and keep the bot's role above it) and confirm `/store-config list` shows the 5-coin weekly role and the per-item rent prices. `rent` defaults are already the intended ones.
+- [ ] **Set up rentals on the host:** restart, then `/store-config rental-role role:@مستأجر` (create a role for it first and keep the bot's role above it) and confirm `/store-config list` shows the 10-coin weekly role and the per-item rent prices. `rent` defaults are already the intended ones.
 - [ ] Rent one background/title and one role: confirm the coins are burned, the renter role appears, `/store owned` shows the deadline and a renew button, and renewing stacks 7 more days instead of resetting. Confirm the 2-day and 12-hour DMs at least once with a shortened deadline.
 - [ ] Let one rental lapse (or force `expires_at` back on a test row) and confirm only the rented entitlement is revoked, the renter role drops when the last rental is gone, and the purchase stays in `/store owned` as expired.
 - [ ] **Set up two or three Friday rotations** (3–4 items each) with `/store-config rotation-add` + `rotation-item`, run `/store-config rotation-pick`, and confirm `/store browse` shows the shelf, a discounted line and a discounted purchase. Leave one bundle current and confirm the next Friday tick picks a different one.
-- [ ] **Check renting from the Activity:** open the store, pick a title or background and switch the sheet to **إيجار**; confirm the charge, the deadline and the renter role match `/store buy mode:rent`. Renew from the sheet (the action becomes **تجديد**) and confirm the deadline stacks. Confirm a rented background shows **تفعيل** plus a **تجديد** button, and that the Characters tab has no rent option.
+- [ ] **Check renting from the Activity:** open the store, pick a title or background and switch the sheet to **إيجار**; confirm the charge, the deadline and the renter role match the prefix `:-store buy <key> rent` path. Renew from the sheet (the action becomes **تجديد**) and confirm the deadline stacks. Confirm a rented background shows **تفعيل** plus a **تجديد** button, and that the Characters tab has no rent option.
 - [ ] **Set up auctions on the host:** restart so the new build pulls, then `/auction channel channel:#auctions`. The bot needs **Send Messages**, **Embed Links**, **Read Message History** and **Manage Messages** there (it deletes bid messages and edits the pinned card).
 - [ ] `/auction drop type:custom title:"..." description:"..." start:100 hours:12`; confirm the card is posted and pinned. Type `150` in the bid channel as an alt, expect the hold warning, then `تأكيد`; confirm the card, the bidder's balance and `/coin-log` (filter `auction`) all update.
 - [ ] Bid from a second alt and confirm the first bidder's coins return; try a low bid, a self-bid, a bid above the balance and a bid on an item the member owns — all must be refused with the right line.
@@ -1279,7 +1299,7 @@ The operator wants the bot to eventually show only 8 items, hide the rest, and p
 - [ ] Test the clock: `/auction close` (early close), `/auction cancel` (refund), a reserve above the top bid, and a bid inside the last 10 minutes (the card should show the extension). Restart the bot mid-lot and confirm the scheduler finishes a settlement and still closes the lot exactly once.
 - [ ] Open the Store Activity during a live lot: the gold banner should show the countdown and the top bid; press **زايد**, enter a number, and confirm the balance, the banner and the bid-channel announcement all update.
 - [ ] After the auction passes, push and **panel Restart**; the new tables are created by `applyMigrations` on the first boot.
-- [ ] Try `/spending` as yourself and confirm it matches the purchase/transfer lines in `/coin-log`; try `period:7d` and the pager. Then check another member as a manager and confirm a non-manager is refused. A member with a refund should show the return subtracted from the total, not added to it.
+- [ ] Try `/محفظة إجراء:المصروف` (prefix `:-spending`) as yourself and confirm it matches the purchase/transfer lines in `:-coin-log`; try `فترة:آخر 7 أيام` and the pager. Then check another member as a manager and confirm a non-manager is refused. A member with a refund should show the return subtracted from the total, not added to it.
 
 ### Arabic conversion batches
 

@@ -131,7 +131,7 @@
       "id": "bg-01-sakura-dusk",
       "name": "غروب الساكورا",
       "level": 1,
-      "price": 130,
+      "price": 125,
       "artMode": "wallpaper",
       "theme": {
         "from": "#5b3e4f",
@@ -143,7 +143,7 @@
       "id": "bg-02-golden-hour",
       "name": "الساعة الذهبية",
       "level": 1,
-      "price": 140,
+      "price": 125,
       "artMode": "wallpaper",
       "theme": {
         "from": "#603f39",
@@ -155,7 +155,7 @@
       "id": "bg-03-arctic-aurora",
       "name": "شفق القطب",
       "level": 1,
-      "price": 150,
+      "price": 125,
       "artMode": "wallpaper",
       "theme": {
         "from": "#395360",
@@ -167,7 +167,7 @@
       "id": "bg-04-emerald-night",
       "name": "ليل الزمرد",
       "level": 1,
-      "price": 140,
+      "price": 125,
       "artMode": "wallpaper",
       "theme": {
         "from": "#444b55",
@@ -191,7 +191,7 @@
       "id": "bg-06-crimson-eclipse",
       "name": "كسوف قرمزي",
       "level": 1,
-      "price": 210,
+      "price": 200,
       "artMode": "wallpaper",
       "theme": {
         "from": "#602f4c",
@@ -203,7 +203,7 @@
       "id": "bg-07-ocean-depths",
       "name": "أعماق المحيط",
       "level": 1,
-      "price": 130,
+      "price": 125,
       "artMode": "wallpaper",
       "theme": {
         "from": "#43564d",
@@ -215,7 +215,7 @@
       "id": "bg-08-cotton-candy",
       "name": "غزل البنات",
       "level": 1,
-      "price": 70,
+      "price": 50,
       "artMode": "wallpaper",
       "theme": {
         "from": "#6d2c63",
@@ -227,7 +227,7 @@
       "id": "bg-09-desert-mirage",
       "name": "سراب الصحراء",
       "level": 1,
-      "price": 120,
+      "price": 125,
       "artMode": "wallpaper",
       "theme": {
         "from": "#625137",
@@ -239,7 +239,7 @@
       "id": "bg-10-neon-tokyo",
       "name": "طوكيو النيون",
       "level": 1,
-      "price": 220,
+      "price": 200,
       "artMode": "wallpaper",
       "theme": {
         "from": "#6a2f57",
@@ -251,7 +251,7 @@
       "id": "bg-11-autumn-maple",
       "name": "قيقب الخريف",
       "level": 1,
-      "price": 135,
+      "price": 125,
       "artMode": "wallpaper",
       "theme": {
         "from": "#5c413d",
@@ -263,7 +263,7 @@
       "id": "bg-12-winter-silence",
       "name": "صمت الشتاء",
       "level": 1,
-      "price": 65,
+      "price": 50,
       "artMode": "wallpaper",
       "theme": {
         "from": "#454d54",
@@ -275,7 +275,7 @@
       "id": "bg-13-mint-sorbet",
       "name": "نعناع مثلج",
       "level": 1,
-      "price": 60,
+      "price": 50,
       "artMode": "wallpaper",
       "theme": {
         "from": "#484356",
@@ -287,7 +287,7 @@
       "id": "bg-14-lava-core",
       "name": "قلب الحمم",
       "level": 1,
-      "price": 230,
+      "price": 200,
       "artMode": "wallpaper",
       "theme": {
         "from": "#613a38",
@@ -299,7 +299,7 @@
       "id": "bg-15-lavender-field",
       "name": "حقل اللافندر",
       "level": 1,
-      "price": 65,
+      "price": 50,
       "artMode": "wallpaper",
       "theme": {
         "from": "#594050",
@@ -311,7 +311,7 @@
       "id": "bg-16-midnight-gold",
       "name": "ذهب منتصف الليل",
       "level": 1,
-      "price": 150,
+      "price": 125,
       "artMode": "wallpaper",
       "theme": {
         "from": "#623745",
@@ -323,7 +323,7 @@
       "id": "bg-17-peach-fizz",
       "name": "خوخ فوّار",
       "level": 1,
-      "price": 60,
+      "price": 50,
       "artMode": "wallpaper",
       "theme": {
         "from": "#5b503e",
@@ -335,7 +335,7 @@
       "id": "bg-18-toxic-slime",
       "name": "وحل سام",
       "level": 1,
-      "price": 210,
+      "price": 200,
       "artMode": "wallpaper",
       "theme": {
         "from": "#5c593d",
@@ -359,7 +359,7 @@
       "id": "bg-20-rose-gold",
       "name": "ذهب وردي",
       "level": 1,
-      "price": 80,
+      "price": 50,
       "artMode": "wallpaper",
       "theme": {
         "from": "#534455",
@@ -371,7 +371,7 @@
       "id": "bg-21-cyber-sunset",
       "name": "غروب سايبراني",
       "level": 1,
-      "price": 220,
+      "price": 200,
       "artMode": "wallpaper",
       "theme": {
         "from": "#363564",
@@ -383,7 +383,7 @@
       "id": "bg-22-moonlit-teal",
       "name": "فيروزي قمري",
       "level": 1,
-      "price": 140,
+      "price": 125,
       "artMode": "wallpaper",
       "theme": {
         "from": "#435644",
@@ -395,7 +395,7 @@
       "id": "bg-23-blood-orange",
       "name": "برتقالي دموي",
       "level": 1,
-      "price": 210,
+      "price": 200,
       "artMode": "wallpaper",
       "theme": {
         "from": "#5f3a41",
@@ -407,7 +407,7 @@
       "id": "bg-24-lilac-dream",
       "name": "حلم الليلك",
       "level": 1,
-      "price": 70,
+      "price": 50,
       "artMode": "wallpaper",
       "theme": {
         "from": "#3f3e5b",
@@ -419,7 +419,7 @@
       "id": "bg-25-glacier",
       "name": "نهر جليدي",
       "level": 1,
-      "price": 75,
+      "price": 50,
       "artMode": "wallpaper",
       "theme": {
         "from": "#415852",
@@ -443,7 +443,7 @@
       "id": "bg-27-coral-reef",
       "name": "شعاب مرجانية",
       "level": 1,
-      "price": 135,
+      "price": 125,
       "artMode": "wallpaper",
       "theme": {
         "from": "#533c5d",
@@ -455,7 +455,7 @@
       "id": "bg-28-plum-smoke",
       "name": "دخان البرقوق",
       "level": 1,
-      "price": 190,
+      "price": 200,
       "artMode": "wallpaper",
       "theme": {
         "from": "#583d5c",
@@ -467,7 +467,7 @@
       "id": "bg-29-spring-meadow",
       "name": "مرج الربيع",
       "level": 1,
-      "price": 70,
+      "price": 50,
       "artMode": "wallpaper",
       "theme": {
         "from": "#644d35",
@@ -479,7 +479,7 @@
       "id": "bg-30-steel-dawn",
       "name": "فجر فولاذي",
       "level": 1,
-      "price": 120,
+      "price": 125,
       "artMode": "wallpaper",
       "theme": {
         "from": "#613a38",
@@ -491,7 +491,7 @@
       "id": "bg-31-candy-rainbow",
       "name": "قوس حلوى",
       "level": 1,
-      "price": 320,
+      "price": 325,
       "artMode": "wallpaper",
       "theme": {
         "from": "#3e515b",
@@ -503,7 +503,7 @@
       "id": "bg-32-sapphire-rain",
       "name": "مطر الياقوت",
       "level": 1,
-      "price": 145,
+      "price": 125,
       "artMode": "wallpaper",
       "theme": {
         "from": "#444257",
@@ -515,7 +515,7 @@
       "id": "bg-33-sunflower",
       "name": "عبّاد الشمس",
       "level": 1,
-      "price": 220,
+      "price": 200,
       "artMode": "wallpaper",
       "theme": {
         "from": "#5a553f",
@@ -527,7 +527,7 @@
       "id": "bg-34-black-ink",
       "name": "حبر أسود",
       "level": 1,
-      "price": 340,
+      "price": 325,
       "artMode": "wallpaper",
       "theme": {
         "from": "#475250",
@@ -539,7 +539,7 @@
       "id": "bg-35-sepia-memory",
       "name": "ذكرى قديمة",
       "level": 1,
-      "price": 65,
+      "price": 50,
       "artMode": "wallpaper",
       "theme": {
         "from": "#625037",
@@ -551,7 +551,7 @@
       "id": "bg-36-pink-lemonade",
       "name": "ليمونادة وردية",
       "level": 1,
-      "price": 75,
+      "price": 50,
       "artMode": "wallpaper",
       "theme": {
         "from": "#564344",
@@ -563,7 +563,7 @@
       "id": "bg-37-deep-space",
       "name": "فضاء سحيق",
       "level": 1,
-      "price": 350,
+      "price": 325,
       "artMode": "wallpaper",
       "theme": {
         "from": "#66335d",
@@ -575,7 +575,7 @@
       "id": "bg-38-fire-opal",
       "name": "أوبال ناري",
       "level": 1,
-      "price": 220,
+      "price": 200,
       "artMode": "wallpaper",
       "theme": {
         "from": "#535246",
@@ -587,7 +587,7 @@
       "id": "bg-39-jade-temple",
       "name": "معبد اليشم",
       "level": 1,
-      "price": 130,
+      "price": 125,
       "artMode": "wallpaper",
       "theme": {
         "from": "#5c4f3d",
@@ -599,7 +599,7 @@
       "id": "bg-40-twilight-peach",
       "name": "خوخ الغروب",
       "level": 1,
-      "price": 80,
+      "price": 50,
       "artMode": "wallpaper",
       "theme": {
         "from": "#544549",
@@ -611,7 +611,7 @@
       "id": "bg-41-electric-lime",
       "name": "ليمون كهربائي",
       "level": 1,
-      "price": 300,
+      "price": 325,
       "artMode": "wallpaper",
       "theme": {
         "from": "#424e57",
@@ -647,7 +647,7 @@
       "id": "bg-44-ultraviolet",
       "name": "فوق بنفسجي",
       "level": 1,
-      "price": 230,
+      "price": 200,
       "artMode": "wallpaper",
       "theme": {
         "from": "#363564",
@@ -659,7 +659,7 @@
       "id": "bg-45-daybreak-mist",
       "name": "ضباب الفجر",
       "level": 1,
-      "price": 60,
+      "price": 50,
       "artMode": "wallpaper",
       "theme": {
         "from": "#5a3f44",
@@ -671,7 +671,7 @@
       "id": "bg-46-tropical-punch",
       "name": "بونش استوائي",
       "level": 1,
-      "price": 140,
+      "price": 125,
       "artMode": "wallpaper",
       "theme": {
         "from": "#453c5d",
@@ -683,7 +683,7 @@
       "id": "bg-47-silver-moon",
       "name": "قمر فضي",
       "level": 1,
-      "price": 75,
+      "price": 50,
       "artMode": "wallpaper",
       "theme": {
         "from": "#414758",
@@ -695,7 +695,7 @@
       "id": "bg-48-volcano-ash",
       "name": "رماد البركان",
       "level": 1,
-      "price": 310,
+      "price": 325,
       "artMode": "wallpaper",
       "theme": {
         "from": "#4d363f",
@@ -707,7 +707,7 @@
       "id": "bg-49-spectrum-wave",
       "name": "موجة الطيف",
       "level": 1,
-      "price": 360,
+      "price": 325,
       "artMode": "wallpaper",
       "theme": {
         "from": "#6d2c66",
@@ -719,7 +719,7 @@
       "id": "bg-50-pearl-sea",
       "name": "بحر اللؤلؤ",
       "level": 1,
-      "price": 60,
+      "price": 50,
       "artMode": "wallpaper",
       "theme": {
         "from": "#4d5247",
