@@ -49,6 +49,7 @@ import {
   reopenTicketChannel,
   saveTicketTranscript,
   sanitizeChannelName,
+  transcriptLinkRow,
 } from '../../services/ticket.js';
 
 function isAdmin(ctx) {
@@ -1749,7 +1750,7 @@ async function handleTranscript(ctx) {
   if (ctx.isSlash) await ctx.defer({ ephemeral: true });
 
   try {
-    const { transcript, log } = await saveTicketTranscript({
+    const { transcript, log, url } = await saveTicketTranscript({
       guild: ctx.guild,
       channel: ctx.channel,
       ticket,
@@ -1770,10 +1771,19 @@ async function handleTranscript(ctx) {
       return;
     }
 
-    const payload = {
-      content: 'ما فيه قناة سجل مضبوطة، فهذي النسخة مباشرة.',
-      files: [new AttachmentBuilder(Buffer.from(transcript.html, 'utf8'), { name: transcript.filename })],
-    };
+    const payload = url
+      ? {
+          content: 'سجل التذكرة على الويب:',
+          components: [transcriptLinkRow(url)],
+        }
+      : {
+          content: 'ما فيه قناة سجل مضبوطة، فهذي النسخة مباشرة.',
+          files: [
+            new AttachmentBuilder(Buffer.from(transcript.html, 'utf8'), {
+              name: transcript.filename,
+            }),
+          ],
+        };
 
     if (ctx.isSlash) await ctx.editReply(payload).catch(() => null);
     else await ctx.reply(payload).catch(() => null);

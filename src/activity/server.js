@@ -22,6 +22,7 @@ import {
   storefront,
 } from './store-api.js';
 import { handlePanelApi } from './panel.js';
+import { getTicketTranscriptByToken } from '../services/ticket-store.js';
 
 const logger = createLogger('activity');
 
@@ -456,6 +457,51 @@ function safeJoin(root, relative) {
   return resolved;
 }
 
+const TRANSCRIPT_HEADERS = {
+  'Content-Type': 'text/html; charset=utf-8',
+  'Cache-Control': 'no-store',
+  'Referrer-Policy': 'no-referrer',
+  'X-Content-Type-Options': 'nosniff',
+  'X-Robots-Tag': 'noindex, nofollow',
+  'X-Frame-Options': 'DENY',
+  'Content-Security-Policy':
+    "default-src 'none'; style-src 'unsafe-inline'; img-src data: https://cdn.discordapp.com https://media.discordapp.net; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+};
+
+function handleTranscriptPage(req, res, route) {
+  if (req.method !== 'GET' && req.method !== 'HEAD') {
+    res.writeHead(405, { Allow: 'GET, HEAD' });
+    res.end();
+    return;
+  }
+
+  let token = route.slice('/transcript/'.length);
+
+  try {
+    token = decodeURIComponent(token);
+  } catch {
+    token = '';
+  }
+
+  token = token.replace(/\/+$/, '');
+
+  const row = /^[A-Za-z0-9_-]{20,64}$/.test(token)
+    ? getTicketTranscriptByToken(token)
+    : null;
+
+  if (!row) {
+    const html =
+      '<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8"><title>الكشف غير موجود</title><body style="font-family:system-ui,sans-serif;background:#1e1f22;color:#dbdee1;padding:32px"><p>هذا الكشف غير موجود أو انحذف.</p></body></html>';
+
+    res.writeHead(404, TRANSCRIPT_HEADERS);
+    res.end(req.method === 'HEAD' ? undefined : html);
+    return;
+  }
+
+  res.writeHead(200, TRANSCRIPT_HEADERS);
+  res.end(req.method === 'HEAD' ? undefined : row.html);
+}
+
 async function handleStatic(req, res, route) {
   if (req.method !== 'GET' && req.method !== 'HEAD') return false;
 
@@ -516,6 +562,11 @@ async function handle(req, res, client) {
 
   if (route === '/admin' || route === '/admin/') {
     if (await servePanelPage(req, res)) return;
+  }
+
+  if (route === '/transcript' || route.startsWith('/transcript/')) {
+    handleTranscriptPage(req, res, route);
+    return;
   }
 
   if (route.startsWith('/api/panel/')) {

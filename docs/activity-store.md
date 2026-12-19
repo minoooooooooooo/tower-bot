@@ -197,11 +197,22 @@ welcome channels/mode/styles/GIFs, birthday role/channel/time zone/message/GIF,
 ticket log channel and type CRUD (plus close/reopen of recent tickets), and
 member coins/profile points with a reason. The tickets tab shows the latest 25
 saved tickets with counts of all of them; its transcript button walks every
-saved ticket in small batches and posts an HTML transcript to the log channel
+saved ticket in small batches and posts a log message with a Link button to the
+hosted web transcript (`/transcript/<token>`) instead of an HTML attachment
 (skipping tickets that already have one unless "regenerate" is requested), so
 older/archived tickets do not need to be listed in the UI. It lives in
 `src/activity/panel.js` (API) and `src/activity/public/admin.{html,css,js}`
 (Arabic RTL UI).
+
+Ticket transcript pages are served at `GET /transcript/<random-token>` from
+`ticket_transcripts` (no password; the link is only posted in the private admin
+log channel). They are sent `no-store`, `noindex`, `no-referrer`,
+`X-Frame-Options: DENY` and a strict CSP. The Discord log message uses a Link
+button to `${ACTIVITY_PUBLIC_URL}` if set, otherwise to
+`https://<CLIENT_ID>.discordsays.com` (the stable Activity proxy host, whose
+Developer Portal URL mapping must point at the current tunnel); if the Activity
+server is off or a tunnel is not yet up, the transcript falls back to an HTML
+attachment.
 
 ## API
 
@@ -221,6 +232,7 @@ All routes are served from the same origin (Discord proxies them under
 | `POST /api/character/reserve` | Bearer | Creates or renames the caller's pending reservation |
 | `POST /api/admin/character` | Bearer + Manage Server | Adds, edits or deletes a character |
 | `POST /api/admin/reserve` | Bearer + Manage Server | Sets the reservation price and visibility |
+| `GET /transcript/<token>` | random token | Saved ticket transcript HTML page |
 | `GET /healthz` | none | Liveness probe |
 
 The Bearer token is the member's OAuth access token; `store-api.js` validates it

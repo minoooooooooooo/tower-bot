@@ -46,10 +46,11 @@ name/ID, coins and profile points delta with reason via `addProfilePoints`,
 ledger type `admin`). `storeCatalog()` also returns `priceOverridden`,
 `rentPriceOverridden`, `enabledOverridden` now.
 Validated: `node --check` on all edited files, the temp-DB panel test
-(`C:\Users\mino\AppData\Local\Temp\opencode\panel-test.mjs`, **119 checks
-passed** — static page/headers, login/rate-limit/logout, CSRF/bad-JSON,
+(`C:\Users\mino\AppData\Local\Temp\opencode\panel-test.mjs`, **123 checks
+passed** - static page/headers, login/rate-limit/logout, CSRF/bad-JSON,
 every GET, store/price-model/rotation/economy/welcome/birthdays/tickets/member
-writes, 28-ticket transcript backfill/pagination/skip/regenerate, unconfigured
+writes, 28-ticket transcript backfill/pagination/skip/regenerate, hosted
+transcript link buttons and `/transcript/<token>` pages, unconfigured
 mode), plus `loadtest` LOAD OK (59 commands / 54 slash) and
 the rotation (63), economy (23), rental (13) and hub (8) suites. `ensureDefaultRotations()` is now actually wired: the rotation scheduler seeds the shipped shelves before its pick, and the panel's rotation GET/pick seed them too (it had no callers after the economy merge, so a fresh DB picked an empty manual shelf). The panel does
 not backfill birthdays; it edits the same settings as the
@@ -926,17 +927,28 @@ Behavior that must be preserved:
   on prefix; without `confirm` it first asks the caller to type `confirm` /
   `تأكيد` in the channel. `/ticket close` remains the path that
   keeps a transcript.
-- **Transcripts** are standalone HTML files (`ticket-0001.html`) attached to the
-  log channel, with escaped message content, embeds and attachment links. Without
-  a log channel the file is returned directly to the requester.
+- **Transcripts** are standalone HTML pages saved in `ticket_transcripts` and
+  served by the Activity server at `GET /transcript/<token>` (random 24-byte
+  token, no login: the link button is only posted in the admin/log channel).
+  The log message carries a Link button "عرض سجل التذكرة" instead of a file
+  attachment; `/ticket transcript` and the Transcript button also include that
+  button in their ephemeral reply. The link uses `ACTIVITY_PUBLIC_URL` when set,
+  otherwise the stable `https://<CLIENT_ID>.discordsays.com` Activity proxy host
+  (keep the Developer Portal URL mapping pointed at the current tunnel). If the
+  Activity server is off, or a tunnel is enabled but not up, it falls back to
+  the old `ticket-0001.html` attachment. Regenerating keeps the same token and
+  updates the stored HTML, so old buttons keep working. Pages are sent with
+  `no-store`, `noindex`, `no-referrer`, `X-Frame-Options: DENY` and a strict CSP;
+  message content, embeds and attachment links are escaped.
 - **Placeholders:** channel names and welcome text survive Unicode/Arabic names;
   names support `{number}`, `{user}`, `{username}`, `{type}`, and welcome text
   additionally supports `{mention}` and `{server}`.
 - **Storage:** `ticket_panels` (one row per panel and its posted message),
   `ticket_types` (one row per button, `panel_key`), `ticket_settings` (log
-  channel plus the legacy single-panel columns and migration flags) and
-  `tickets` (one row per channel, status `open`/`closed`/`deleted`, opener,
-  claimer, close reason, transcript message).
+  channel plus the legacy single-panel columns and migration flags), `tickets`
+  (one row per channel, status `open`/`closed`/`deleted`, opener, claimer, close
+  reason, transcript message) and `ticket_transcripts` (latest HTML page per
+  ticket plus its public token).
   All live in the same `data/bot.db`.
 
 ### Exile package

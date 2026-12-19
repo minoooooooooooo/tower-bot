@@ -457,7 +457,14 @@ The bot counts **messages** and **voice time** per member and per channel, then 
 - **Reopen a closed ticket:** `/ticket reopen` (prefix `:-ticket reopen`) is staff-only and the opposite of `/ticket close`. It restores the ticket's name, moves it back to the button's category, restores the opener's Send Messages permission and posts fresh **Claim** and **Close** buttons. An already-open ticket is refused.
 - **Delete a ticket immediately:** `/ticket delete confirm:true` (prefix `:-ticket delete confirm`) removes the channel **without** a transcript and marks the record `deleted`; without `confirm` it only warns. Use `/ticket close` when you want the transcript kept.
 - **Closing:** the support team can close a ticket, from `/ticket close` or the **Close** button — the server owner, **Manage Server**, **Manage Channels**, or a member with that button's **support** or **ping** roles. The opener is hidden as soon as the close starts, before the transcript is collected, so a slow transcript never leaves them watching the ticket. The transcript is written first. If a log channel exists and the button is set to `delete`, the channel is removed; otherwise it is renamed `closed-…`, the opener loses **View Channel**, **Send Messages** and **Read Message History** (so the archived ticket disappears for them), and the channel gets **Reopen**, **Transcript** and **Delete** buttons. If the close fails, the opener's access is restored. A ticket is only deleted after its transcript reached the log, so history is never lost silently.
-- **Transcripts** are self-contained HTML files attached to the log channel; without a log channel, `/ticket transcript` sends the file directly to the opener or staff member.
+- **Transcripts** are saved as standalone HTML pages (`ticket_transcripts`) and a
+  Link button in the log message opens them on the Activity server (or the stable
+  `https://<CLIENT_ID>.discordsays.com` host). Without a log channel,
+  `/ticket transcript` replies with the same button (or the HTML file directly if
+  the Activity server is unavailable). Regenerating keeps the same page token;
+  pages carry `no-store`, `noindex`, `no-referrer`, `X-Frame-Options: DENY` and a
+  strict CSP, and never require the panel password because the link only appears
+  in the private admin channel.
 - The bot needs **Manage Channels**, **Manage Messages**, plus **View Channel**, **Send Messages**, **Embed Links**, **Read Message History** and **Attach Files** in the panel, category and log channels. Tickets are not anonymous: the opener is recorded, so staff can follow up.
 - Configuration lives in `data/bot.db` (`ticket_panels` for the panels and their embed/message ids, `ticket_types` for the buttons, `ticket_settings` for the log channel, and `tickets` for history). A restart does not lose a posted panel. The old single-panel configuration is migrated once into a `main` panel.
 

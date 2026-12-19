@@ -845,6 +845,17 @@ const SCHEMA = `
   CREATE UNIQUE INDEX IF NOT EXISTS idx_tickets_number
     ON tickets (guild_id, type_key, number);
 
+  -- Web-viewable ticket transcripts. One row per ticket keeps the latest HTML;
+  -- the random token is the path behind the log message's link button, so every
+  -- old button keeps opening the same page when a transcript is regenerated.
+  CREATE TABLE IF NOT EXISTS ticket_transcripts (
+    ticket_id  INTEGER PRIMARY KEY,
+    guild_id   TEXT    NOT NULL,
+    token      TEXT    NOT NULL UNIQUE,
+    html       TEXT    NOT NULL,
+    updated_at INTEGER NOT NULL
+  );
+
   -- Where the coin economy reports go. The public log receives every transfer
   -- and every purchase (a burn); the report channel receives the monthly card.
   -- last_report_month is the local 'YYYY-MM' already posted, so a restart can

@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { getDb } from '../lib/db.js';
 
 export const CLOSE_ACTIONS = ['delete', 'archive'];
@@ -831,6 +832,65 @@ export function setTicketTranscript(id, messageId) {
     .run(messageId, id);
 
   return getTicketById(id);
+}
+
+/**
+ * Saves the rendered HTML for a ticket's transcript page. The token is created
+ * once per ticket and kept on regeneration so link buttons already posted in
+ * Discord stay valid; the page content is updated to the latest copy.
+ */
+export function saveTicketTranscriptPage(ticketId, guildId, html, at = Date.now()) {
+  const db = getDb();
+  const existing = db
+    .prepare('SELECT token FROM ticket_transcripts WHERE ticket_id = ?')
+    .get(ticketId);
+
+  if (existing) {
+    db.prepare(
+      `UPDATE ticket_transcripts
+       SET guild_id = ?, html = ?, updated_at = ?
+       WHERE ticket_id = ?`,
+    ).run(guildId, html, at, ticketId);
+
+    return existing.token;
+  }
+
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const token = randomBytes(24).toString('base64url');
+
+    try {
+      db.prepare(
+        `INSERT INTO ticket_transcripts (ticket_id, guild_id, token, html, updated_at)
+         VALUES (?, ?, ?, ?, ?)`,
+      ).run(ticketId, guildId, token, html, at);
+
+      return token;
+    } catch (error) {
+      if (!/UNIQUE/i.test(String(error?.message ?? error))) throw error;
+    }
+  }
+
+  throw new Error('Could not create a transcript token');
+}
+
+export function getTicketTranscriptByToken(token) {
+  const value = String(token ?? '').trim();
+
+  if (!value) return null;
+
+  const row = getDb()
+    .prepare('SELECT * FROM ticket_transcripts WHERE token = ?')
+    .get(value);
+
+  if (!row) return null;
+
+  return {
+    ticketId: row.ticket_id,
+    guildId: row.guild_id,
+    token: row.token,
+    html: row.html,
+    updatedAt: row.updated_at,
+  };
 }
 
 /** Rows shown by `/ticket list`; recent first, capped so the embed stays small. */

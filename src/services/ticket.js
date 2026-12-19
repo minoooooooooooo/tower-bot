@@ -11,6 +11,8 @@ import {
   TextInputBuilder,
   TextInputStyle,
 } from 'discord.js';
+import { activityTunnelUrl } from '../activity/tunnel.js';
+import { config } from '../config.js';
 import { COLORS, embed } from '../lib/embeds.js';
 import { createLogger } from '../lib/logger.js';
 import { errorReply, okReply } from '../lib/replies.js';
@@ -30,6 +32,7 @@ import {
   normalizePanelKey,
   openTicketsFor,
   reopenTicketRecord,
+  saveTicketTranscriptPage,
   setTicketPanelMessage,
   setTicketTranscript,
   upsertTicketPanel,
@@ -634,42 +637,93 @@ ${rows}
   };
 }
 
-async function sendTranscript(guild, ticket, type, transcript, { title, description, color }) {
+/**
+ * Stable base URL for web transcript pages. A configured ACTIVITY_PUBLIC_URL
+ * wins; otherwise the Discord Activity proxy host is used because its target
+ * mapping is updated whenever the quick tunnel changes, so links already posted
+ * in Discord keep working across restarts. While a tunnel is enabled but not
+ * yet established the mapping would be dead, so the caller falls back to a file.
+ */
+export function transcriptPublicBase() {
+  if (!config.activity.enabled) return null;
+
+  const publicUrl = config.activity.publicUrl?.trim();
+
+  if (publicUrl) return publicUrl.replace(/\/+$/, '');
+
+  if (!config.clientId || !config.activity.clientSecret) return null;
+  if (config.tunnel.enabled && !activityTunnelUrl()) return null;
+
+  return `https://${config.clientId}.discordsays.com`;
+}
+
+/** One link button row that opens the hosted transcript page. */
+export function transcriptLinkRow(url) {
+  return new ActionRowBuilder().addComponents(
+    new ButtonBuilder()
+      .setLabel('عرض سجل التذكرة')
+      .setStyle(ButtonStyle.Link)
+      .setURL(url),
+  );
+}
+
+function transcriptPageUrl(ticket, html) {
+  const base = transcriptPublicBase();
+
+  if (!base) return null;
+
+  const token = saveTicketTranscriptPage(ticket.id, ticket.guildId, html);
+
+  return `${base}/transcript/${token}`;
+}
+
+async function sendTranscript(
+  guild,
+  ticket,
+  type,
+  transcript,
+  { title, description, color, url = null },
+) {
   const logChannel = await resolveLogChannel(guild, type);
 
   if (!logChannel) return null;
 
-  const file = new AttachmentBuilder(Buffer.from(transcript.html, 'utf8'), {
-    name: transcript.filename,
-  });
+  const payload = {
+    embeds: [
+      embed({
+        title,
+        description: description ?? `تذكرة #${padTicketNumber(ticket.number)} · ${type?.label ?? ticket.typeKey}`,
+        color: color ?? COLORS.muted,
+        fields: [
+          { name: 'العضو', value: `<@${ticket.openerId}>`, inline: true },
+          { name: 'الرسائل', value: String(transcript.messages), inline: true },
+        ],
+      }),
+    ],
+    allowedMentions: { parse: [] },
+  };
 
-  const message = await logChannel
-    .send({
-      embeds: [
-        embed({
-          title,
-          description: description ?? `تذكرة #${padTicketNumber(ticket.number)} · ${type?.label ?? ticket.typeKey}`,
-          color: color ?? COLORS.muted,
-          fields: [
-            { name: 'العضو', value: `<@${ticket.openerId}>`, inline: true },
-            { name: 'الرسائل', value: String(transcript.messages), inline: true },
-          ],
-        }),
-      ],
-      files: [file],
-      allowedMentions: { parse: [] },
-    })
-    .catch((error) => {
-      logger.warn(`Could not write the ticket transcript: ${error.message}`);
-      return null;
-    });
+  if (url) {
+    payload.components = [transcriptLinkRow(url)];
+  } else {
+    payload.files = [
+      new AttachmentBuilder(Buffer.from(transcript.html, 'utf8'), {
+        name: transcript.filename,
+      }),
+    ];
+  }
+
+  const message = await logChannel.send(payload).catch((error) => {
+    logger.warn(`Could not write the ticket transcript: ${error.message}`);
+    return null;
+  });
 
   if (message) setTicketTranscript(ticket.id, message.id);
 
   return message;
 }
 
-/** Used by `/ticket transcript`: writes the log file and returns both parts. */
+/** Used by `/ticket transcript`: writes the log message and returns both parts. */
 export async function saveTicketTranscript({
   guild,
   channel,
@@ -680,13 +734,15 @@ export async function saveTicketTranscript({
   color = COLORS.primary,
 }) {
   const transcript = await createTranscript(channel, ticket, type);
+  const url = transcriptPageUrl(ticket, transcript.html);
   const log = await sendTranscript(guild, ticket, type, transcript, {
     title,
     description,
     color,
+    url,
   });
 
-  return { transcript, log };
+  return { transcript, log, url };
 }
 
 function closedButtons(channelId) {
@@ -742,11 +798,13 @@ export async function closeTicketChannel({ guild, channel, ticket, type, actor, 
     const buildStarted = Date.now();
     const transcript = await createTranscript(channel, ticket, type);
     const builtMs = Date.now() - buildStarted;
+    const url = transcriptPageUrl(ticket, transcript.html);
     const logStarted = Date.now();
     const log = await sendTranscript(guild, ticket, type, transcript, {
       title: 'انقفلت التذكرة',
       description: `#${padTicketNumber(ticket.number)} · ${type?.label ?? ticket.typeKey}`,
       color: COLORS.danger,
+      url,
     });
 
     logger.info(
@@ -1018,20 +1076,33 @@ async function handleTranscriptButton(interaction, channelId) {
 
     if (!channel) throw new TicketError('قناة التذكرة ما عادت موجودة.');
 
-    const transcript = await createTranscript(channel, ticket, type);
-    const log = await sendTranscript(interaction.guild, ticket, type, transcript, {
+    const { transcript, log, url } = await saveTicketTranscript({
+      guild: interaction.guild,
+      channel,
+      ticket,
+      type,
       title: 'نسخة التذكرة',
       description: `#${padTicketNumber(ticket.number)} · ${type?.label ?? ticket.typeKey}`,
       color: COLORS.primary,
     });
+    const components = url ? [transcriptLinkRow(url)] : undefined;
 
     if (log) {
-      await interaction.editReply(
-        okReply(
+      await interaction.editReply({
+        ...okReply(
           'انحفظت النسخة',
           `انرسلت إلى <#${log.channelId}> ومعها ${transcript.messages} رسالة.`,
         ),
-      );
+        ...(components ? { components } : {}),
+      });
+      return;
+    }
+
+    if (url) {
+      await interaction.editReply({
+        content: 'سجل التذكرة على الويب:',
+        components,
+      });
       return;
     }
 
