@@ -501,7 +501,7 @@ async function handleOverview(client, res) {
     guild: {
       id: guild.id,
       name: guild.name,
-      icon: guild.iconURL?.({ size: 96 }) ?? null,
+      icon: guild.iconURL?.({ size: 128 }) ?? null,
       memberCount: guild.memberCount ?? guild.members?.cache?.size ?? 0,
     },
     build: buildInfo(),
