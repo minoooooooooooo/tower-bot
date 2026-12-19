@@ -60,6 +60,7 @@ import {
 import {
   closeTicketChannel,
   reopenTicketChannel,
+  saveTicketTranscript,
 } from '../services/ticket.js';
 import {
   deleteTicketType,
@@ -70,6 +71,7 @@ import {
   openTicketCount,
   recentTickets,
   ticketCounts,
+  ticketsAfter,
   updateTicketSettings,
   upsertTicketType,
 } from '../services/ticket-store.js';
@@ -1017,14 +1019,91 @@ function handleTicketsGet(client, res) {
   const guild = resolveGuild(client);
   if (!guild) return sendJson(res, 503, { ok: false, reason: 'guild' });
 
+  const counts = ticketCounts(guild.id);
+
   sendJson(res, 200, {
     ok: true,
     settings: getTicketSettings(guild.id),
     types: listTicketTypes(guild.id),
     tickets: recentTickets(guild.id, 25).map((ticket) => ticketView(guild, ticket)),
+    limit: 25,
+    counts,
+    total: (Number(counts.open) || 0) + (Number(counts.closed) || 0) + (Number(counts.deleted) || 0),
     channelsList: textChannels(guild),
     categoriesList: categories(guild),
     rolesList: roles(guild),
+  });
+}
+
+async function handleTicketTranscripts(req, res, client) {
+  const guild = resolveGuild(client);
+  if (!guild) return sendJson(res, 503, { ok: false, reason: 'guild' });
+
+  const body = await readBody(req);
+  const afterId = Math.max(0, Math.trunc(Number(body.afterId) || 0));
+  const limit = Math.max(1, Math.min(8, Math.trunc(Number(body.limit) || 3)));
+  const regenerate = body.regenerate === true;
+  const settings = getTicketSettings(guild.id);
+  const types = listTicketTypes(guild.id);
+  const hasLogChannel =
+    Boolean(settings.logChannelId) || types.some((type) => Boolean(type.logChannelId));
+
+  if (!hasLogChannel) return sendJson(res, 400, { ok: false, reason: 'log_channel' });
+
+  const tickets = ticketsAfter(guild.id, afterId, limit);
+  let created = 0;
+  let skippedExisting = 0;
+  let skippedMissing = 0;
+  let skippedNoLog = 0;
+  let failed = 0;
+  const errors = [];
+
+  for (const ticket of tickets) {
+    if (!regenerate && ticket.transcriptMessageId) {
+      skippedExisting += 1;
+      continue;
+    }
+
+    const channel =
+      (ticket.channelId ? guild.channels.cache.get(ticket.channelId) : null) ??
+      (ticket.channelId
+        ? await guild.channels.fetch(ticket.channelId).catch(() => null)
+        : null);
+
+    if (!channel || typeof channel.messages?.fetch !== 'function') {
+      skippedMissing += 1;
+      continue;
+    }
+
+    const type = getTicketType(guild.id, ticket.typeKey);
+
+    try {
+      const { log } = await saveTicketTranscript({ guild, channel, ticket, type });
+
+      if (log) created += 1;
+      else skippedNoLog += 1;
+    } catch (error) {
+      failed += 1;
+      if (errors.length < 3) {
+        errors.push(`#${ticket.number}: ${String(error?.message ?? error).slice(0, 120)}`);
+      }
+    }
+  }
+
+  const lastId = tickets.at(-1)?.id ?? afterId;
+
+  sendJson(res, 200, {
+    ok: true,
+    processed: tickets.length,
+    created,
+    skippedExisting,
+    skippedMissing,
+    skippedNoLog,
+    failed,
+    errors,
+    nextAfterId: lastId,
+    done: tickets.length < limit,
+    counts: ticketCounts(guild.id),
   });
 }
 
@@ -1388,6 +1467,11 @@ export async function handlePanelApi(req, res, client, route, url) {
 
     if (route === '/api/panel/tickets/settings' && req.method === 'POST') {
       await handleTicketsSettings(req, res, client);
+      return true;
+    }
+
+    if (route === '/api/panel/tickets/transcripts' && req.method === 'POST') {
+      await handleTicketTranscripts(req, res, client);
       return true;
     }
 

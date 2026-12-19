@@ -126,6 +126,7 @@ function errorText(data) {
     role: 'الرتبة غير صالحة.',
     timezone: 'المنطقة الزمنية غير صالحة.',
     message: 'الرسالة طويلة (الحد 1000 حرف).',
+    log_channel: 'اختر قناة اللوق أول.',
     json: 'البيانات المرسلة غير صالحة.',
     size: 'الطلب كبير.',
     not_found: 'ما لقينا الطلب.',
@@ -1019,7 +1020,7 @@ async function renderTickets() {
     return;
   }
 
-  const { settings, types, tickets, channelsList, categoriesList } = data;
+  const { settings, types, tickets, channelsList, categoriesList, counts, limit, total } = data;
 
   const categoryOptions = (selected) =>
     [
@@ -1092,6 +1093,15 @@ async function renderTickets() {
 
     <div class="card">
       <h2>آخر التذاكر</h2>
+      <p class="muted">يظهر هنا آخر ${limit} تذكرة فقط من أصل ${total} محفوظة (مفتوحة ${counts.open ?? 0} · مغلقة ${counts.closed ?? 0} · محذوفة ${counts.deleted ?? 0}). الزر تحت يمر على كل التذاكر المحفوظة، حتى القديمة غير الظاهرة هنا.</p>
+      <div class="row">
+        <button id="ticket-transcripts-all" class="secondary">إنشاء transcript لكل التذاكر المحفوظة</button>
+        <label style="flex-direction:row;align-items:center;gap:6px">
+          <input type="checkbox" id="ticket-transcripts-skip-existing" checked />
+          تخطي اللي عندها transcript موجود
+        </label>
+        <span id="ticket-transcripts-status" class="muted"></span>
+      </div>
       <div class="table-wrap">
         <table>
           <thead>
@@ -1131,6 +1141,59 @@ async function renderTickets() {
       </div>
     </div>
   `;
+
+  document.getElementById('ticket-transcripts-all').addEventListener('click', async (event) => {
+    const button = event.currentTarget;
+    const status = document.getElementById('ticket-transcripts-status');
+    const skipExisting = document.getElementById('ticket-transcripts-skip-existing').checked;
+
+    if (
+      !window.confirm(
+        `سيتم إنشاء كشف HTML وإرساله لقناة اللوق لكل تذكرة محفوظة قناتها موجودة، بما فيها غير الظاهرة هنا.${
+          skipExisting ? ' التذاكر اللي عندها transcript موجود بتنخطى.' : ' سيتم إعادة إنشاء كل الكشوفات حتى الموجودة.'
+        } نكمل؟`,
+      )
+    ) {
+      return;
+    }
+
+    button.disabled = true;
+    let afterId = 0;
+    const totals = { processed: 0, created: 0, skippedExisting: 0, skippedMissing: 0, skippedNoLog: 0, failed: 0 };
+    status.textContent = 'يبدأ الإنشاء...';
+
+    try {
+      for (;;) {
+        const result = await api('/api/panel/tickets/transcripts', {
+          method: 'POST',
+          body: { afterId, limit: 3, regenerate: !skipExisting },
+        });
+
+        if (!result.ok) {
+          toast(errorText(result), 'bad');
+          status.textContent = '';
+          return;
+        }
+
+        totals.processed += result.processed;
+        totals.created += result.created;
+        totals.skippedExisting += result.skippedExisting;
+        totals.skippedMissing += result.skippedMissing;
+        totals.skippedNoLog += result.skippedNoLog;
+        totals.failed += result.failed;
+        afterId = result.nextAfterId;
+        status.textContent = `جاري الإنشاء... فحص ${totals.processed} · أُنشئ ${totals.created}`;
+
+        if (result.done) {
+          status.textContent = `تم إنشاء ${totals.created} كشف · موجود مسبقاً ${totals.skippedExisting} · بدون قناة ${totals.skippedMissing} · بدون لوق ${totals.skippedNoLog} · فشل ${totals.failed}`;
+          toast(totals.created ? `تم إنشاء ${totals.created} كشف.` : 'ما فيه كشوفات جديدة.');
+          break;
+        }
+      }
+    } finally {
+      button.disabled = false;
+    }
+  });
 
   document.getElementById('ticket-log-save').addEventListener('click', async () => {
     const result = await api('/api/panel/tickets/settings', {

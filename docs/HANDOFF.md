@@ -38,17 +38,21 @@ Rotation (weekly settings, forced extras, immediate re-pick),
 Economy (log/report channels, earn fields, transfer switch/limits),
 Welcome (channels, mode, enabled styles, per-style GIFs),
 Birthdays (role, channel, timezone, message, GIF), Tickets (log channel, type
-CRUD, recent tickets with close/reopen using `closeTicketChannel` /
-`reopenTicketChannel`), Members (search by name/ID, coins and profile points
-delta with reason via `addProfilePoints`, ledger type `admin`). `storeCatalog()`
-also returns `priceOverridden`, `rentPriceOverridden`, `enabledOverridden` now.
+CRUD, recent 25 tickets with close/reopen using `closeTicketChannel` /
+`reopenTicketChannel`, counts of all saved tickets, and a batch transcript
+backfill that walks every saved ticket with `ticketsAfter` and skips tickets
+that already have a transcript unless asked to regenerate), Members (search by
+name/ID, coins and profile points delta with reason via `addProfilePoints`,
+ledger type `admin`). `storeCatalog()` also returns `priceOverridden`,
+`rentPriceOverridden`, `enabledOverridden` now.
 Validated: `node --check` on all edited files, the temp-DB panel test
-(`C:\Users\mino\AppData\Local\Temp\opencode\panel-test.mjs`, **108 checks
+(`C:\Users\mino\AppData\Local\Temp\opencode\panel-test.mjs`, **119 checks
 passed** — static page/headers, login/rate-limit/logout, CSRF/bad-JSON,
 every GET, store/price-model/rotation/economy/welcome/birthdays/tickets/member
-writes, unconfigured mode), plus `loadtest` LOAD OK (59 commands / 54 slash) and
+writes, 28-ticket transcript backfill/pagination/skip/regenerate, unconfigured
+mode), plus `loadtest` LOAD OK (59 commands / 54 slash) and
 the rotation (63), economy (23), rental (13) and hub (8) suites. `ensureDefaultRotations()` is now actually wired: the rotation scheduler seeds the shipped shelves before its pick, and the panel's rotation GET/pick seed them too (it had no callers after the economy merge, so a fresh DB picked an empty manual shelf). The panel does
-not backfill ticket transcripts or birthdays; it edits the same settings as the
+not backfill birthdays; it edits the same settings as the
 commands. Deploying needs `PANEL_PASSWORD=...` added to the server's `.env`
 (Wispbyte Files editor refuses dotfiles; use SFTP or download/edit/upload).
 

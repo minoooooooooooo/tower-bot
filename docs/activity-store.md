@@ -195,8 +195,13 @@ price models, weekly rotation settings plus forced extras and an immediate
 re-pick, economy log/report channels, earnings fields and transfer limits,
 welcome channels/mode/styles/GIFs, birthday role/channel/time zone/message/GIF,
 ticket log channel and type CRUD (plus close/reopen of recent tickets), and
-member coins/profile points with a reason. It lives in `src/activity/panel.js`
-(API) and `src/activity/public/admin.{html,css,js}` (Arabic RTL UI).
+member coins/profile points with a reason. The tickets tab shows the latest 25
+saved tickets with counts of all of them; its transcript button walks every
+saved ticket in small batches and posts an HTML transcript to the log channel
+(skipping tickets that already have one unless "regenerate" is requested), so
+older/archived tickets do not need to be listed in the UI. It lives in
+`src/activity/panel.js` (API) and `src/activity/public/admin.{html,css,js}`
+(Arabic RTL UI).
 
 ## API
 

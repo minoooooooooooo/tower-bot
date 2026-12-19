@@ -843,3 +843,22 @@ export function recentTickets(guildId, limit = 10) {
     .all(guildId, Math.max(1, Math.min(25, limit)))
     .map(mapTicket);
 }
+
+/**
+ * Server-side cursor over every ticket of a guild (not just the 25 shown by the
+ * panel). Ordering by id lets the panel generate transcripts for older archived
+ * tickets in small batches without listing them all in the UI.
+ */
+export function ticketsAfter(guildId, afterId = 0, limit = 3) {
+  const cursor = Math.max(0, Math.trunc(Number(afterId) || 0));
+  const size = Math.max(1, Math.min(8, Math.trunc(Number(limit) || 3)));
+
+  return getDb()
+    .prepare(
+      `SELECT * FROM tickets
+       WHERE guild_id = ? AND id > ?
+       ORDER BY id ASC LIMIT ?`,
+    )
+    .all(guildId, cursor, size)
+    .map(mapTicket);
+}
