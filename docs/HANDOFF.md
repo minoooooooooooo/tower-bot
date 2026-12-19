@@ -1,6 +1,6 @@
 # Handoff — Discord bot
 
-Last updated: 2026-12-11. Read this before continuing work. It exists so a fresh
+Last updated: 2026-12-19. Read this before continuing work. It exists so a fresh
 OpenCode session can resume without the original conversation.
 
 ## Status
@@ -22,6 +22,35 @@ on `4f3da20`): hubs, price models, the earnings payouts, the Friday lottery, the
 tab. Everything in it was validated before the merge — 165 files pass
 `node --check`, the load test prints `LOAD OK`, and the rotation (63), economy
 (23), rental (13) and hub (8) suites pass on a fresh temp database.
+
+**Admin control panel (added 2026-12-19).** The existing Activity HTTP server
+(`src/activity/server.js`) now also serves `GET /admin` from
+`src/activity/public/admin.{html,css,js}` — a password-protected staff panel on
+the same tunnel, no extra port. The password lives in `.env` as
+`PANEL_PASSWORD` (`config.activity.panelPassword`); when empty `/admin` answers
+"not configured" and every panel API is 503. Panel API routes are
+`/api/panel/*` (`src/activity/panel.js`) with a SHA-256 + timing-safe
+password compare, 8 failed logins per 5 minutes per IP, a 12-hour sliding
+HttpOnly + SameSite=Strict cookie (`panel_session`, `Secure` behind HTTPS),
+and an `X-Panel-Request: 1` CSRF guard on every authenticated write. Tabs:
+Overview, Store (overrides for price/rent/enabled + price models),
+Rotation (weekly settings, forced extras, immediate re-pick),
+Economy (log/report channels, earn fields, transfer switch/limits),
+Welcome (channels, mode, enabled styles, per-style GIFs),
+Birthdays (role, channel, timezone, message, GIF), Tickets (log channel, type
+CRUD, recent tickets with close/reopen using `closeTicketChannel` /
+`reopenTicketChannel`), Members (search by name/ID, coins and profile points
+delta with reason via `addProfilePoints`, ledger type `admin`). `storeCatalog()`
+also returns `priceOverridden`, `rentPriceOverridden`, `enabledOverridden` now.
+Validated: `node --check` on all edited files, the temp-DB panel test
+(`C:\Users\mino\AppData\Local\Temp\opencode\panel-test.mjs`, **108 checks
+passed** — static page/headers, login/rate-limit/logout, CSRF/bad-JSON,
+every GET, store/price-model/rotation/economy/welcome/birthdays/tickets/member
+writes, unconfigured mode), plus `loadtest` LOAD OK (59 commands / 54 slash) and
+the rotation (63), economy (23), rental (13) and hub (8) suites. `ensureDefaultRotations()` is now actually wired: the rotation scheduler seeds the shipped shelves before its pick, and the panel's rotation GET/pick seed them too (it had no callers after the economy merge, so a fresh DB picked an empty manual shelf). The panel does
+not backfill ticket transcripts or birthdays; it edits the same settings as the
+commands. Deploying needs `PANEL_PASSWORD=...` added to the server's `.env`
+(Wispbyte Files editor refuses dotfiles; use SFTP or download/edit/upload).
 
 **Source is on GitHub:** <https://github.com/minoooooooooooo/tower-bot>
 (public, branch `main`). Pushed 2026-10-31 with Git 2.56.0 + `gh` browser auth; no
@@ -1234,6 +1263,7 @@ The operator wants the bot to eventually show only 8 items, hide the rest, and p
 
 ## Next steps
 
+- [ ] **Enable the admin panel on Wispbyte:** add `PANEL_PASSWORD=<long random value>` to the server's `.env` (SFTP, or Files → Download → edit → Upload; the Files editor refuses dotfiles), press Restart, open `<tunnel URL>/admin`, sign in and save one setting to confirm it persists.
 - [ ] Confirm the bot was re-invited with permissions `275146697792` (includes **Manage Messages** for `/clear`).
 - [ ] Restart `start.bat` and confirm `Loaded 57 command(s)` and `Registered 57 slash command(s)`.
 - [ ] Create a `Birthday` role, drag the bot's role above it, run `/birthday role @Birthday`.

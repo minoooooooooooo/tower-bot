@@ -289,6 +289,16 @@ The bot downloads Cloudflare's tunnel client once (about 35 MB, into `data/`) an
 
 With `ACTIVITY_ENABLED` unset the bot, `/store` and every other command behave exactly as before; the button is simply not shown. Setup, your own domain/proxy alternatives and the API are in [`docs/activity-store.md`](docs/activity-store.md), and `?demo=1` renders the storefront with mock data for layout checks. The wallet and every coin price use the same official mark as the profile card, and the design ladder counts linked E Bot 1 / Al-Kabus points, so a design unlocked on `/background` is also unlocked in the Activity.
 
+#### Admin control panel (optional)
+
+The same Activity server and tunnel also serve a staff panel at `/admin`, protected by a password in `.env`:
+
+```ini
+PANEL_PASSWORD=choose-a-long-random-password
+```
+
+Leave `PANEL_PASSWORD` empty and `/admin` stays off (it answers "not configured"). Logging in sets an HttpOnly, SameSite=Strict session cookie (12-hour sliding expiry) and the password endpoint refuses further attempts for 5 minutes after 8 failures from one IP; every state-changing request also needs the panel's `X-Panel-Request` header. The Arabic tabs cover Overview, Store (prices, rent, visibility and price models), Rotation (weekly shelf settings, forced extras and an immediate re-pick), Economy (log/report channels, earnings fields, transfer switch and limits), Welcome (channels, style mode, enabled styles, per-style GIFs), Birthdays (role, greeting channel, time zone, message and GIF), Tickets (log channel, type CRUD, recent tickets with close/reopen) and Members (coins and profile points with a reason). The panel API lives under `/api/panel/*`; the public Activity admin routes under `/api/admin/*` keep their Discord OAuth check and are unchanged.
+
 ### Backgrounds
 
 A new free design unlocks every five levels and **equips itself automatically** when the member reaches its level. The member can still switch to any unlocked design with `/background set`; the next free unlock replaces a lower automatic pick. The classic artwork is always available.

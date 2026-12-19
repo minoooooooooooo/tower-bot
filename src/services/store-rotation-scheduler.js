@@ -1,7 +1,7 @@
 import { getDb } from '../lib/db.js';
 import { createLogger } from '../lib/logger.js';
 import { getEconomySettings } from './economy.js';
-import { pickShelf } from './store-rotation.js';
+import { ensureDefaultRotations, pickShelf } from './store-rotation.js';
 import { rotationEligibleItems } from './store-shelf.js';
 
 /**
@@ -104,6 +104,8 @@ export function startRotationScheduler(client) {
     try {
       for (const guildId of rotationGuilds(client)) {
         try {
+          ensureDefaultRotations(guildId);
+
           const { shelf, changed } = pickShelf(guildId, {
             eligible: rotationEligibleItems(guildId),
           });

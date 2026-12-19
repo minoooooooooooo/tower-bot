@@ -179,6 +179,25 @@ OAuth. It is for checking layout and theme changes; purchases are disabled and
 say so. You can also open the static files from a local HTTP server — the client
 only needs the API for the non-demo path.
 
+### Admin control panel (`/admin`)
+
+The same server and tunnel also expose a password-protected staff panel at
+`https://store.example.com/admin`. Set a long random value in `.env`:
+
+```ini
+PANEL_PASSWORD=choose-a-long-random-password
+```
+
+Leave it empty and `/admin` loads but says it is not configured; every
+`/api/panel/*` call except the session check answers `503`. The panel edits the
+same settings as the bot commands: store price/rent/visibility overrides and
+price models, weekly rotation settings plus forced extras and an immediate
+re-pick, economy log/report channels, earnings fields and transfer limits,
+welcome channels/mode/styles/GIFs, birthday role/channel/time zone/message/GIF,
+ticket log channel and type CRUD (plus close/reopen of recent tickets), and
+member coins/profile points with a reason. It lives in `src/activity/panel.js`
+(API) and `src/activity/public/admin.{html,css,js}` (Arabic RTL UI).
+
 ## API
 
 All routes are served from the same origin (Discord proxies them under
@@ -273,6 +292,13 @@ else `characters` is `[]` and `reserve` is `null`.
   unchanged. The admin background/character routes re-check **Manage Server**
   from the fetched guild member; the browser's `canManage` flag is only a UI
   hint.
+- `/admin` is not public: the password is compared with SHA-256 + timing-safe
+  equality, 8 failed logins from one IP pause login for 5 minutes, sessions are
+  in-memory (restart signs everyone out), the cookie is `HttpOnly; SameSite=Strict`
+  (plus `Secure` behind HTTPS) with 12-hour sliding expiry, and every
+  authenticated write needs the `X-Panel-Request: 1` header. The page is served
+  with `X-Frame-Options: DENY`, `frame-ancestors 'none'`, `no-store` and a CSP
+  allowing scripts only from this origin.
 
 ## Updating the bundled SDK
 

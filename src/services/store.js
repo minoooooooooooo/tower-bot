@@ -88,11 +88,14 @@ export function storeCatalog(guildId) {
       listPrice: item.price,
       defaultPrice: modelPrice,
       price: row && row.price !== null ? Number(row.price) : modelPrice,
+      priceOverridden: Boolean(row && row.price !== null),
       rentPrice:
         row && row.rent_price !== null && row.rent_price !== undefined
           ? Number(row.rent_price)
           : null,
+      rentPriceOverridden: Boolean(row && row.rent_price !== null && row.rent_price !== undefined),
       enabled: row && row.enabled !== null ? row.enabled !== 0 : true,
+      enabledOverridden: Boolean(row && row.enabled !== null),
       overridden: Boolean(row),
     };
   });

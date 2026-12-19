@@ -76,6 +76,9 @@ export const config = {
     // Optional channel that receives the fresh tunnel address on startup, so
     // the portal mapping can be updated without opening the panel console.
     urlChannelId: process.env.ACTIVITY_URL_CHANNEL_ID?.trim() || '',
+    // Password for the /admin control panel served by the activity server.
+    // Empty keeps the panel off (it answers "not configured").
+    panelPassword: process.env.PANEL_PASSWORD?.trim() || '',
   },
   // A free public HTTPS address for the activity, run as part of the bot. Off
   // unless TUNNEL_ENABLED=1. See docs/activity-store.md.

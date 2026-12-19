@@ -21,6 +21,7 @@ import {
   saveCustomFromActivity,
   storefront,
 } from './store-api.js';
+import { handlePanelApi } from './panel.js';
 
 const logger = createLogger('activity');
 
@@ -370,6 +371,49 @@ async function handleApi(req, res, client, route, url) {
   return false;
 }
 
+/* ── Panel ────────────────────────────────────────────────────────────────── */
+
+/**
+ * The /admin control panel page. It has its own headers: the panel is a staff
+ * tool, not an embedded Activity, so it must never be framed and never caches.
+ */
+async function servePanelPage(req, res) {
+  if (req.method !== 'GET' && req.method !== 'HEAD') return false;
+
+  const file = path.join(PUBLIC_DIR, 'admin.html');
+  let info;
+
+  try {
+    info = await stat(file);
+  } catch {
+    return false;
+  }
+
+  if (!info.isFile()) return false;
+
+  res.writeHead(200, {
+    'Content-Type': MIME['.html'],
+    'Content-Length': info.size,
+    'Cache-Control': 'no-store',
+    'X-Frame-Options': 'DENY',
+    'X-Content-Type-Options': 'nosniff',
+    'Referrer-Policy': 'no-referrer',
+    'Content-Security-Policy':
+      "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://cdn.discordapp.com; connect-src 'self'; font-src 'self'; frame-ancestors 'none'",
+  });
+
+  if (req.method === 'HEAD') {
+    res.end();
+    return true;
+  }
+
+  createReadStream(file)
+    .on('error', () => res.destroy())
+    .pipe(res);
+
+  return true;
+}
+
 /* ── Static files ─────────────────────────────────────────────────────────── */
 
 async function serveFile(req, res, file, { immutable = false } = {}) {
@@ -467,6 +511,15 @@ async function handle(req, res, client) {
 
   if (route === '/healthz') {
     sendJson(res, 200, { ok: true, activity: config.activity.enabled });
+    return;
+  }
+
+  if (route === '/admin' || route === '/admin/') {
+    if (await servePanelPage(req, res)) return;
+  }
+
+  if (route.startsWith('/api/panel/')) {
+    await handlePanelApi(req, res, client, route, url);
     return;
   }
 
