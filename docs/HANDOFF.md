@@ -1263,7 +1263,7 @@ The operator wants the bot to eventually show only 8 items, hide the rest, and p
 
 ## Next steps
 
-- [ ] **Enable the admin panel on Wispbyte:** add `PANEL_PASSWORD=<long random value>` to the server's `.env` (SFTP, or Files → Download → edit → Upload; the Files editor refuses dotfiles), press Restart, open `<tunnel URL>/admin`, sign in and save one setting to confirm it persists.
+- [x] **Enable the admin panel on Wispbyte:** `PANEL_PASSWORD` added to `/home/container/.env` on 2026-12-19, server restarted on build `1ce03e4`; `/admin` login, overview and all eight `GET /api/panel/*` endpoints verified through the tunnel. Note the Wispbyte Files editor does open `.env` (no SFTP needed). First live load exposed `guild.iconURL({ size: 96 })` throwing (discord.js only allows powers of two); fixed to `128` in `1ce03e4`.
 - [ ] Confirm the bot was re-invited with permissions `275146697792` (includes **Manage Messages** for `/clear`).
 - [ ] Restart `start.bat` and confirm `Loaded 57 command(s)` and `Registered 57 slash command(s)`.
 - [ ] Create a `Birthday` role, drag the bot's role above it, run `/birthday role @Birthday`.
