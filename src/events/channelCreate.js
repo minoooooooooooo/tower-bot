@@ -1,9 +1,10 @@
 import { applyCreationRules } from '../services/exile.js';
+import { applyGraveyardCreationRules } from '../services/graveyard.js';
 import { applyMuteRules } from '../services/moderation.js';
 
 /**
- * A channel created after setup must not become a loophole. Both services apply
- * their own rules and swallow failures, so chat is never blocked by a
+ * A channel created after setup must not become a loophole. Every service
+ * applies its own rules and swallows failures, so chat is never blocked by a
  * permission problem.
  */
 export default {
@@ -12,6 +13,7 @@ export default {
     if (!channel?.guild) return;
 
     await applyCreationRules(channel);
+    await applyGraveyardCreationRules(channel);
     await applyMuteRules(channel);
   },
 };

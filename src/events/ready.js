@@ -6,6 +6,7 @@ import { createLogger } from '../lib/logger.js';
 import { startBirthdayScheduler } from '../services/birthday-scheduler.js';
 import { startSummaryScheduler } from '../services/summary-scheduler.js';
 import { startModerationScheduler } from '../services/moderation-scheduler.js';
+import { startGraveyardScheduler } from '../services/graveyard-scheduler.js';
 import { initEconomyLog } from '../services/economy-log.js';
 import { startEconomyScheduler } from '../services/economy-scheduler.js';
 import { startEarningsScheduler } from '../services/earnings-scheduler.js';
@@ -37,6 +38,7 @@ export default {
     startBirthdayScheduler(client);
     startSummaryScheduler(client);
     startModerationScheduler(client);
+    startGraveyardScheduler(client);
 
     // The public coin log posts through this reference; the monthly economy
     // report runs on its own tick and is idempotent per calendar month.

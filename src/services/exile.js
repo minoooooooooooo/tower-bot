@@ -263,6 +263,34 @@ export async function reconcileRole(guild, role, exceptionIds, { reason } = {}) 
 }
 
 /**
+ * Applies one configured role's rules to a freshly created channel. Shared by
+ * the exile and graveyard services so both handle exception categories the same
+ * way. Returns how many overwrites changed.
+ */
+export async function applyRoleCreationRule(channel, role, exceptionIds, reason) {
+  const guild = channel.guild;
+  const exceptions = exceptionIds instanceof Set ? exceptionIds : new Set(exceptionIds ?? []);
+  const state = exceptions.has(channel.id) ? 'allow' : 'deny';
+  let updated = 0;
+
+  if (await editOverwrite(channel, role, state, reason)) updated += 1;
+
+  // A brand-new exception can land inside a category that was hidden earlier;
+  // clearing the category deny keeps it findable in the sidebar.
+  if (state === 'allow' && channel.parentId) {
+    const parent =
+      guild.channels.cache.get(channel.parentId) ??
+      (await guild.channels.fetch(channel.parentId).catch(() => null));
+
+    if (parent && isHideableChannel(parent)) {
+      if (await editOverwrite(parent, role, 'neutral', reason)) updated += 1;
+    }
+  }
+
+  return updated;
+}
+
+/**
  * New channels and categories get the same treatment. One broken role must not
  * stop the rest, and the handler never throws into the gateway.
  */
@@ -282,23 +310,10 @@ export async function applyCreationRules(channel) {
 
       if (!role) continue;
 
-      const exceptions = new Set(listExceptionIds(guild.id, roleId));
-      const state = exceptions.has(channel.id) ? 'allow' : 'deny';
+      const exceptions = listExceptionIds(guild.id, roleId);
       const reason = `إعداد العزل: قناة جديدة لـ ${role.name}`;
 
-      if (await editOverwrite(channel, role, state, reason)) updated += 1;
-
-      // A brand-new exception can land inside a category that was hidden
-      // earlier; clearing the category deny keeps it findable in the sidebar.
-      if (state === 'allow' && channel.parentId) {
-        const parent =
-          guild.channels.cache.get(channel.parentId) ??
-          (await guild.channels.fetch(channel.parentId).catch(() => null));
-
-        if (parent && isHideableChannel(parent)) {
-          if (await editOverwrite(parent, role, 'neutral', reason)) updated += 1;
-        }
-      }
+      updated += await applyRoleCreationRule(channel, role, exceptions, reason);
     } catch (error) {
       failed += 1;
       warnThrottled(

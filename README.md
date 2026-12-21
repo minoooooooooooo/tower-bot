@@ -32,7 +32,7 @@ https://discord.com/oauth2/authorize?client_id=YOUR_CLIENT_ID&scope=bot%20applic
 
 That permission value grants: View Channels, Send Messages, Send Messages in Threads, Embed Links, Read Message History, Add Reactions, Use External Emojis, Manage Roles, Manage Messages.
 
-**Manage Roles** powers the birthday roles **and the exile roles**; **Manage Messages** powers `/clear`; **Manage Channels** powers `/lock` and `/unlock`. Discord's role hierarchy still prevents the bot from touching any role above its own — so it cannot escalate itself.
+**Manage Roles** powers the birthday roles, **the exile roles and the graveyard role**; **Manage Messages** powers `/clear`; **Manage Channels** powers `/lock` and `/unlock`. Discord's role hierarchy still prevents the bot from touching any role above its own — so it cannot escalate itself.
 
 If you already invited the bot with an older link, re-open the invite URL above and authorize again; Discord updates the bot's permissions in place. Alternatively, grant the missing permissions to the bot's role manually.
 
@@ -110,6 +110,9 @@ Both run `src/boot.js`, which checks the Node version before loading the bot and
 | `/exile-role <set\|clear\|list>` | — | Map each exile level (main, 1–10) to a role |
 | `/exile-list` | `:-exiles` | Show every active exile |
 | `/exile-log <#channel\|off>` | — | Choose the channel that receives exile records |
+| `/graveyard-setup <@role> <#channel>` | — | Hide the server from a role except one ticket channel; members unseen for a week get it automatically |
+| `/graveyard-list` | `:-graveyard`, `:-dead`, `:-graves` | Show every member currently in the graveyard |
+| `/graveyard-revive <@member> [reason]` | `:-revive`, `:-resurrect`, `:-unbury` | Remove the graveyard role and bring a member back |
 | `/summary <subcommand>` | `:-summarize`, `:-report` | AI summary of any channel, delivered to your management channel, exportable as HTML |
 | `/watch <subcommand>` | `:-alert`, `:-keywords` | Post an alert in a channel when a watched word appears anywhere in the server |
 | `/glossary <subcommand>` | `:-jargon` | Terms and jargon the summarizer should understand |
@@ -573,6 +576,40 @@ Exile hides every channel from a member by giving them one of your own exile rol
 - **Manage Server** is required for every exile command. The bot needs **Manage Roles** and access to the channels it edits.
 - The roles are only added and removed — **no other member role is touched**.
 
+## Graveyard
+
+The graveyard works like exile, but the bot assigns the role automatically: a member who is **not seen for one week** gets the graveyard role and sees only the one channel you choose (the ticket room). You create the role by hand; the bot applies the channel rules and buries inactive members.
+
+### One-time setup
+
+1. Create a role for the graveyard (for example `Dead`), drag the bot's role **above it**, and give the bot **Manage Roles**.
+2. Put the revive-ticket panel in the channel that should stay visible.
+3. Run the setup once:
+
+```
+/graveyard-setup role:@Dead channel:#tickets
+:-graveyard-setup @Dead #tickets
+```
+
+### Using it
+
+```
+/graveyard-list                  # who is in the graveyard now
+:-graveyard-list
+
+/graveyard-revive user:@member reason:he came back
+:-graveyard-revive @member he came back
+```
+
+### What it does
+
+- **`/graveyard-setup` denies View Channel on every channel and category** except the chosen ticket channel, which gets an explicit allow while its category stays neutral. New channels are hidden from the graveyard role automatically (`channelCreate`); deleting the exception channel clears the channel setting and pauses burials until you run setup again.
+- **Burial is automatic and only adds the role.** A scheduler checks every 30 minutes. A member counts as seen when they send a message, join/leave voice, are currently online (or went offline), joined recently, or were released/revived recently. `activity_members.last_active_at` (including live presence recorded by `presenceUpdate`), open voice session heartbeats and `activity_meta.tracking_since` provide the floor, so nobody is buried before a full week has passed since tracking began.
+- **Only `guildOwner`, bots, administrators and members above the bot's role are skipped.** The server-wide access role `1402366805153939667` is removed when a member is buried (otherwise its View Channel allow would defeat the hide); the record remembers that and revival gives it back.
+- **Removal is manual only.** The scheduler never removes the graveyard role when a member becomes active again. `/graveyard-revive` removes the role, closes the active record, and starts a fresh one-week grace period so the scheduler does not immediately bury them again. Members who leave the server are released automatically; removing the role by hand also closes the active record and starts the same grace week.
+- **`/graveyard-list`** shows everyone currently holding the graveyard role with when they were buried and last seen, in pages of ten. **`/graveyard-revive`** is the only way the bot removes the role; it refuses if Discord still reports the role after the attempt.
+- **Manage Server** is required for every graveyard command. Slash and prefix both work; prefix mentions, names and ids resolve through `lib/resolve.js`.
+
 ## Command aliases
 
 An alias turns a word into a command, so you can moderate without the prefix:
@@ -980,12 +1017,16 @@ src/
       exile-release.js  remove a member's exile role
       exile-list.js     active exiles
       exile-log.js      audit channel for exile actions
+      graveyard-setup.js hide the server except one ticket channel, auto-bury after a week unseen
+      graveyard-list.js show every member currently in the graveyard
+      graveyard-revive.js remove the graveyard role and record the revival
   events/
     ready.js            presence, slash registration, scheduler start
     guildMemberAdd.js   welcome card delivery
-    guildMemberRemove.js automatic release when an exiled member leaves
-    channelCreate.js    apply exile rules to new channels
+    guildMemberRemove.js automatic release when an exiled/graveyard member leaves
+    channelCreate.js    apply exile and graveyard rules to new channels
     channelDelete.js    drop deleted channels from exception lists
+    presenceUpdate.js   record online/offline sightings for the graveyard
     interactionCreate.js
     messageCreate.js    prefix parsing, command aliases, keyword alerts
   handlers/
@@ -1009,6 +1050,9 @@ src/
     watch-store.js      shared keyword list + alert channel
     exile-store.js      exile levels, roles, exceptions and audit rows
     exile.js            permission apply/reconcile, role assignment, audit embeds
+    graveyard-store.js  graveyard settings, active/released records, last-seen lookup
+    graveyard.js        auto-burial, revival, channel rules and access-role handling
+    graveyard-scheduler.js 30-minute automatic burial tick
     alias-store.js      per-server word -> command rows
     alias-runner.js     turns a bare word message into a command run
     watch.js            matching, Arabic normalization, channel delivery

@@ -1,17 +1,18 @@
 # Handoff — Discord bot
 
-Last updated: 2026-12-19. Read this before continuing work. It exists so a fresh
+Last updated: 2026-12-21. Read this before continuing work. It exists so a fresh
 OpenCode session can resume without the original conversation.
 
 ## Status
 
-The bot is **built and running locally** from `start.bat`. Fifty-nine commands are
+The bot is **built and running locally** from `start.bat`. Sixty-two commands are
 implemented: `/ping`, `/help`, `/botinfo`, `/color`, `/colors`, `/birthday`, `/welcome`,
 `/clear`, `/top`, `/rank`, `/topchannels`, `/compare`, `/serverstats`, `/topemojis`, `/summary`, `/watch`,
 `/glossary`, `/autoreport`, `/alias`, the profile lookup and moderation packages, the
 generated profile cards (`/profile`, `/profile-edit`, `/background`), `/rank`, the emoji package
 (`/topemojis`, `/emojibackfill`), the ticket package (`/ticket`), the exile package
 (`/exile-setup`, `/exile-role`, `/exile`, `/exile-release`, `/exile-list`, `/exile-log`), the
+graveyard package (`/graveyard-setup`, `/graveyard-list`, `/graveyard-revive`), the
 economy package (`/محفظة`, `/اقتصاد`, `/store`, `/store-config` — the old
 `economy`/`coins`/`coin-log`/`spending`/`coins-config` files keep their prefix
 commands only) and the auction package (`/auction`).
@@ -540,6 +541,9 @@ Two slash commands replace most of the economy slash commands; the old files kee
 | `/exile-role set\|clear\|list` | — | Map main / 1–10 to the roles you created |
 | `/exile-list` | `exiles` | Every currently exiled member |
 | `/exile-log <#channel\|off>` | — | Audit channel for exile, level change and release |
+| `/graveyard-setup <@role> <#channel>` | — | Hide the server from a role except one ticket channel; auto-bury after a week unseen |
+| `/graveyard-list` | `graveyard`, `dead`, `graves` | Every member currently in the graveyard |
+| `/graveyard-revive <@member> [reason]` | `revive`, `resurrect`, `unbury` | Remove the graveyard role, close the record and restore the access role |
 
 ### Birthday package
 
@@ -1015,6 +1019,72 @@ Behavior that must be preserved:
   `lib/resolve.js`. Slash `/exile-setup` takes a `role` option plus an `except` string
   of channel mentions/ids, because Discord has no repeatable option.
 
+### Graveyard package
+
+`/graveyard-setup <@role> <#channel>`, `/graveyard-list` (aliases `graveyard`, `dead`,
+`graves`), `/graveyard-revive <@member> [reason]` (aliases `revive`, `resurrect`, `unbury`).
+
+The graveyard mirrors exile's one-channel visibility: the configured role denies
+**View Channel** everywhere except the configured ticket channel (whose category is
+neutralised), and new channels are hidden by `channelCreate` through the shared
+`applyRoleCreationRule` helper in `services/exile.js`.
+
+Behavior that must be preserved:
+
+- **Schema:** `graveyard_settings` (one row per guild: `role_id`, `channel_id`,
+  `configured_at`, `updated_at`) and `graveyard_records` (the active burial plus
+  released history, including `removed_access_role`). A partial unique index
+  (`WHERE released_at IS NULL`) allows re-burial after release but never two active rows
+  per member.
+- **Burial is automatic and only adds the role.** `graveyard-scheduler.js` polls every
+  30 minutes (and once on ready). A member is eligible when unseen for
+  `GRAVEYARD_UNSEEN_MS` (7 days). Last seen is the latest of:
+  `activity_members.last_active_at` (messages, voice finish, live presence),
+  `activity_voice_sessions.last_seen_at` (open voice heartbeat),
+  `member.joinedTimestamp`, `activity_meta.tracking_since`, and the member's latest
+  `released_at` (revival/manual-removal grace). Online members (`presence.status` not
+  offline) count as seen at `now`. If none of those dates exist, the member is skipped
+  rather than buried immediately.
+- **Presence recordings:** `events/presenceUpdate.js` calls
+  `activity-store.recordPresence`, which adds a zero-message/zero-voice row to
+  `activity_members` with `last_active_at = MAX(old, seen_at)`. Online, idle, dnd and
+  offline transitions are recorded (throttled 5 min per member, bots ignored). Offline
+  matters so a member who was online until they disconnected is not buried immediately
+  after; the scheduler also tests live presence directly.
+- **Skipped members:** bots, the server owner, anyone with **Administrator**, the bot
+  itself, and members whose highest role is at or above the bot's. `member.roles.add`
+  needs the bot's role above the graveyard role and **Manage Roles**.
+- **Access role:** `EXILE_ACCESS_ROLE_ID` (`1402366805153939667`) is removed before
+  adding the graveyard role, because its View Channel allow defeats the hide. The
+  record stores `removed_access_role`; if adding the graveyard role fails, the access
+  role is restored. If the access role is unmanageable the burial is counted as failed
+  and skipped. `/graveyard-revive` restores it when the record says it was removed
+  (unless the graveyard role itself is that id).
+- **Removal is manual only.** The scheduler never removes the graveyard role for
+  activity. `/graveyard-revive` removes the role(s), only marks release after checking
+  the cache no longer holds the role, restores the access role and writes a released
+  row (or closes the active one). The scheduler closes active rows when the role was
+  manually removed or the member left (reason recorded, release timestamp becomes the
+  fresh-week grace baseline). Adopting an existing graveyard role creates an active row
+  with reason "رتبة المقبرة موجودة مسبقًا".
+- **`channelDelete` clears `channel_id`** when the configured ticket channel is deleted
+  (role stays). Until setup is re-run the scheduler and creation rules pause
+  (`unconfigured`). `guildMemberRemove` releases the active row automatically like
+  exile.
+- **`/graveyard-list`** filters current human members holding the configured role,
+  sorted by `buried_at`, paged 10 per page, and shows buried/last-seen Discord
+  timestamps. Empty state says no one is in the graveyard. Requires **Manage Server**.
+- **`/graveyard-setup`** validates the role (`@everyone`, managed, Administrator, above
+  bot, missing Manage Roles refused) and channel (non-category hideable channel
+  only), saves settings before reconciling (same as exile), and reports updated,
+  skipped and failed channels. Already-matching overwrites are skipped, so re-running
+  is idempotent.
+- **Presence intent:** `GuildPresences` is already enabled in `src/index.js`; without
+  it live online checks and `presenceUpdate` would not work, though message/voice
+  history still counts as sightings.
+- Replies are short Arabic plain text for setup/revive, an Arabic embed for the list;
+  command names, aliases and usage stay English.
+
 ### Command aliases
 
 `/alias` (prefix `:-alias`, also `:-shortcut`), subcommands `add`, `remove`,
@@ -1295,6 +1365,8 @@ The operator wants the bot to eventually show only 8 items, hide the rest, and p
 - [ ] Test on an alt: `/exile user:@alt` (main) and `/exile user:@alt level:3 reason:test`; the alt should see only that level's exceptions, and their other roles must be untouched. Confirm `/exile-list` and `/exile-log` show the action, and that re-running `/exile` at the same level says "Already exiled".
 - [ ] Create a channel and confirm the exiled alt cannot see it; delete an exception channel and confirm `/exile-setup` can be re-run cleanly. Then `/exile-release user:@alt` and confirm the alt sees the server again while the audit row remains.
 - [ ] Confirm a role with **Administrator** and a member with **Administrator** are both refused, and that a non-admin gets "Missing permissions" on every exile command.
+- [ ] **Set up the graveyard:** create a graveyard role (e.g. `Dead`), drag the bot's role above it, put the revive-ticket panel in the one channel that should stay visible, then run `/graveyard-setup role:@Dead channel:#tickets`.
+- [ ] Test the graveyard on an alt: confirm the alt sees only the ticket channel, a newly created channel is hidden automatically from the role, `/graveyard-list` shows buried members, `/graveyard-revive user:@alt reason:test` restores visibility (and the server-wide access role if it was removed). Confirm an inactive account (no messages/voice/presence for more than a week, with `activity_meta.tracking_since` at least a week old) gets the role on the next 30-minute tick, a member currently online is not buried, and a revived member is not re-buried for a full week. Do not run with a live production database until you have backed up `data/bot.db`.
 - [x] Deploy to Wispbyte per `docs/deploy-panel.md` — **done 2026-10-30**, Node 26.12.1, all 5 slash commands registered instantly.
 - [ ] First-deploy checks: restart the server and confirm `data/bot.db` survives (the panel guide's restart test). Node version is confirmed good.
 - [ ] **Check `TIMEZONE`.** The operator's clock is UTC+3 (console shows 15:48 local / 12:48 UTC). If `.env` still says `Asia/Manila` from the template, greetings fire 5 hours early. Fix with `/birthday timezone default:true zone:<IANA>` or by editing `.env`.
@@ -1441,6 +1513,7 @@ The operator wants the bot to eventually show only 8 items, hide the rest, and p
 - Ledger removal test on a temp DB (29 checks): `adminTransactions` returns only `admin_add`/`admin_remove`/`adjust` rows newest-first, missing/non-admin/bad ids are refused, a guild's rows never touch another guild, deleting the two ±50,000 test adjustments drops the movement count by two and the in/out totals by 50,000 each while leaving the member's other history intact, deleting a lone adjustment re-bases the later `balance_after` values by its amount, and an 18-row member history pages 15 + 3 with no overlap, newest-first across pages, the oldest row reachable on the last page, and the member filter/count excluding everyone else.
 - Confirmation flow harness (30 checks) over `src/lib/confirm.js`: the prompt carries the Arabic warning plus `confirm`/`تأكيد`/`إلغاء`, a pending entry is scoped to the guild, channel and member, a stranger or another channel cannot answer it, ordinary chat is left alone, `تأكيد` runs the action once and removes the prompt, a second confirm is ignored, `confirm.` with punctuation still works, `إلغاء` drops it without running and replies in Arabic, and a short timeout expires the entry, rewrites the prompt to `انتهى وقت التأكيد`, and refuses a late confirm.
 - Coins transfer harness on a temp DB (8 checks) runs `coins.execute` with a 500-coin sender and a fake mention: the command posts one confirmation prompt naming the amount and member, the balances stay at 500/0 until the sender types `confirm`, then the transfer moves 50 coins (450/50) and reports the result.
+- Graveyard integration test on a temp DB with fake guild/member/channel/role objects (`C:\Users\mino\AppData\Local\Temp\opencode\graveyard-test.mjs`, **174 checks**): the two tables and partial unique active index, settings save/update/remove-channel/configuredAt preservation, active/released records and re-burial, last-seen map from messages/voice/presence, `recordPresence` zero-message rows and non-rewinding timestamps, role/channel/member validation guards, setup overwrite reconciliation and idempotence, new-channel hiding and parent category neutralisation, `channelCreate`/`channelDelete`/`guildMemberRemove` hooks, `presenceUpdate` online/offline/bot handling, automatic burial (inactive, online, recent message, recent join, missing join floor, bot/owner/admin/higher-role skip, existing role adoption, access role removal/restore, failure rollback, unmanageable access role), manual-removal/leave release, revival (active, stale role, stuck/remove failure, access restore, reason/actor recording, fresh-week grace and re-burial), scheduler cache tick and missing guild tolerance, and the three commands (Manage Server guard, prefix mentions/ids, slash paths, empty/list embed, unknown member, not buried, slash schema). Plus `loadtest` LOAD OK (62 commands / 57 slash), `panel-test` 123 checks green, `node --check` on every new/edited file.
 
 ## Useful context
 

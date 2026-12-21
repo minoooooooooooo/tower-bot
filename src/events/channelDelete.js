@@ -1,4 +1,5 @@
 import { removeChannelFromExceptions } from '../services/exile-store.js';
+import { removeGraveyardChannel } from '../services/graveyard-store.js';
 import { markTicketDeletedByChannel } from '../services/ticket-store.js';
 import { removeIgnoredChannel } from '../services/watch-store.js';
 import { invalidateWatchCache } from '../services/watch.js';
@@ -14,6 +15,7 @@ export default {
     if (!channel?.guild) return;
 
     removeChannelFromExceptions(channel.guild.id, channel.id);
+    removeGraveyardChannel(channel.guild.id, channel.id);
     markTicketDeletedByChannel(channel.guild.id, channel.id);
 
     if (removeIgnoredChannel(channel.guild.id, channel.id) > 0) {

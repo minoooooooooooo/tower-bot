@@ -253,6 +253,38 @@ const SCHEMA = `
   CREATE UNIQUE INDEX IF NOT EXISTS idx_exiles_one_active
     ON exiles (guild_id, user_id) WHERE released_at IS NULL;
 
+  -- The graveyard role and the one channel (with the ticket panel) that stays
+  -- visible to its members. Auto-assignment pauses while either is unset.
+  CREATE TABLE IF NOT EXISTS graveyard_settings (
+    guild_id      TEXT PRIMARY KEY,
+    role_id       TEXT,
+    channel_id    TEXT,
+    configured_at INTEGER,
+    updated_at    INTEGER NOT NULL
+  );
+
+  -- Active burials (released_at IS NULL) and manual revivals for the history.
+  -- Auto-assignment only ever inserts active rows; release happens from the
+  -- revive command, a manual role removal, or the member leaving the server.
+  CREATE TABLE IF NOT EXISTS graveyard_records (
+    id                  INTEGER PRIMARY KEY AUTOINCREMENT,
+    guild_id            TEXT    NOT NULL,
+    user_id             TEXT    NOT NULL,
+    role_id             TEXT    NOT NULL,
+    buried_at           INTEGER NOT NULL,
+    reason              TEXT,
+    removed_access_role INTEGER NOT NULL DEFAULT 0,
+    released_by         TEXT,
+    released_at         INTEGER,
+    release_reason      TEXT
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_graveyard_records_guild
+    ON graveyard_records (guild_id, released_at, buried_at DESC);
+
+  CREATE UNIQUE INDEX IF NOT EXISTS idx_graveyard_records_one_active
+    ON graveyard_records (guild_id, user_id) WHERE released_at IS NULL;
+
   -- Roles allowed to run one command despite missing the Discord permission the
   -- command normally requires. Grants never bypass hierarchy checks inside the
   -- command itself.

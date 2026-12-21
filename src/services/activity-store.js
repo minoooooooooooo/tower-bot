@@ -87,6 +87,27 @@ export function recordMessage({ guildId, userId, channelId, at = Date.now() }) {
 }
 
 /**
+ * Records that a member was seen online. The graveyard counts this as a sighting
+ * alongside messages and voice, so a lurker who stays online is not buried. The
+ * row has zero messages and voice time, which keeps every leaderboard unchanged.
+ */
+export function recordPresence({ guildId, userId, at = Date.now() }) {
+  if (!guildId || !userId) return;
+
+  transaction((db) => {
+    ensureMeta(db, guildId, at);
+
+    db.prepare(
+      `INSERT INTO activity_members
+         (guild_id, user_id, messages, voice_seconds, first_message_at, last_message_at, last_active_at)
+       VALUES (?, ?, 0, 0, NULL, NULL, ?)
+       ON CONFLICT (guild_id, user_id) DO UPDATE SET
+         last_active_at = MAX(COALESCE(last_active_at, 0), excluded.last_active_at)`,
+    ).run(guildId, userId, at);
+  });
+}
+
+/**
  * Opens (or replaces) a voice session. The caller closes the old session first
  * when a member moves between channels, so replacements only happen after a
  * restart left a stale row behind.
