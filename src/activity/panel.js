@@ -321,7 +321,6 @@ function roles(guild) {
   return [...guild.roles.cache.values()]
     .filter((role) => role.id !== guild.id && !role.managed)
     .sort((a, b) => b.position - a.position)
-    .slice(0, 60)
     .map((role) => ({ id: role.id, name: role.name }));
 }
 
