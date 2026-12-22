@@ -28,16 +28,16 @@ async function announceWeek(client, guildId, week, lottery) {
 
   if (week?.winners?.length) {
     const lines = week.winners.map(
-      (winner) => `${MEDALS[winner.place - 1] ?? '🏅'} <@${winner.userId}> · **${winner.prize}** عملة`,
+      (winner) => `${MEDALS[winner.place - 1] ?? '🏅'} <@${winner.userId}> · **${winner.prize}** coins`,
     );
 
-    parts.push(`🏆 **أنشط أعضاء الأسبوع**\n${lines.join('\n')}`);
+    parts.push(`🏆 **Top members this week**\n${lines.join('\n')}`);
   }
 
-  if (week?.missions) parts.push(`🎯 ${week.missions} أعضاء أكملوا مهام الأسبوع واستلموا جوائزهم.`);
+  if (week?.missions) parts.push(`🎯 ${week.missions} members completed this week's missions and claimed their rewards.`);
 
   if (lottery?.winnerId) {
-    parts.push(`🎟️ **اليانصيب:** <@${lottery.winnerId}> ربح **${lottery.prize}** عملة من ${lottery.tickets} تذكرة.`);
+    parts.push(`🎟️ **Lottery:** <@${lottery.winnerId}> won **${lottery.prize}** coins from ${lottery.tickets} tickets.`);
   }
 
   if (parts.length === 0) return;

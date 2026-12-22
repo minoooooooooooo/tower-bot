@@ -1,6 +1,6 @@
 import { config } from '../config.js';
 import { getDb } from '../lib/db.js';
-import { arabicMonthName, isValidTimeZone, zonedDate, zonedMidnightUnix } from '../lib/dates.js';
+import { isValidTimeZone, zonedDate, zonedMidnightUnix } from '../lib/dates.js';
 
 /** Income a member earns by taking part (not staff grants or the opening balance). */
 const INCOME_TYPES = ['earn', 'daily', 'activity', 'weekly_top', 'mission', 'birthday', 'behavior', 'event', 'lottery'];
@@ -22,9 +22,24 @@ export const DEFAULT_PERIOD = '30d';
 export const PERIODS = ['30d', 'month'];
 
 export const PERIOD_LABELS = {
-  '30d': 'آخر 30 يومًا',
-  month: 'الشهر الماضي',
+  '30d': 'Last 30 days',
+  month: 'Last month',
 };
+
+const MONTHS = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+];
 
 const EMPTY_SETTINGS = {
   logChannelId: null,
@@ -141,7 +156,7 @@ export function previousMonth(date = new Date(), timeZone = config.timezone) {
     key: `${prevYear}-${String(prevMonth).padStart(2, '0')}`,
     since: zonedMidnightUnix(prevYear, prevMonth, 1, timeZone) * 1000,
     until: zonedMidnightUnix(year, month, 1, timeZone) * 1000,
-    label: `${arabicMonthName(prevMonth)} ${prevYear}`,
+    label: `${MONTHS[prevMonth - 1]} ${prevYear}`,
   };
 }
 
@@ -186,31 +201,31 @@ function periodNotes({ minted, burned, burnRatio, refunded, grossBurned, auction
   const notes = [];
 
   if (minted > 0 && burnRatio !== null && burnRatio < 0.7) {
-    notes.push('الحرق أقل من 70% من المطبوع — المصارف أضعف من المصادر.');
+    notes.push('Burn is below 70% of minted — sinks are weaker than sources.');
   }
 
   if (top10Share !== null && top10Share > 0.5) {
-    notes.push('أغنى 10% يملكون أكثر من نصف العملة المتداولة.');
+    notes.push('The top 10% hold more than half of the circulating supply.');
   }
 
   if (earners === 0) {
-    notes.push('ما فيه مكافآت مستويات في المدة، فالدخل صفر.');
+    notes.push('No level rewards in this period, so income is zero.');
   } else if (medianWeekly < 1) {
-    notes.push('دخل الأسبوع الوسيط أقل من عملة وحدة.');
+    notes.push('Median weekly income is less than 1 coin.');
   }
 
   if (holders > 0 && median < 1) {
-    notes.push('نصف الأعضاء اللي عندهم رصيد أقرب للصفر.');
+    notes.push('Half of the members with a balance are close to zero.');
   }
 
   if (refunded > 0 && grossBurned > 0) {
-    notes.push('الاسترجاعات شالت جزء من الحرق.');
+    notes.push('Refunds offset part of the burn.');
   }
 
   if (auctionHolds > 0) {
     notes.push(
-      `المزاد سحب **${Number(auctionHolds).toLocaleString('en-US')}** عملة كحجوزات، ` +
-        'وترجع كاملة إذا انزايد على صاحبها.',
+      `Auction holds locked **${Number(auctionHolds).toLocaleString('en-US')}** coins, ` +
+        'refunded in full when outbid.',
     );
   }
 
@@ -219,9 +234,7 @@ function periodNotes({ minted, burned, burnRatio, refunded, grossBurned, auction
 
 /**
  * The same numbers for every surface, one metric per line with the label
- * first. Discord lays inline fields out left-to-right even in Arabic, so a
- * three-column grid of label/number pairs scrambles the reading order; stacked
- * lines never do.
+ * first. Stacked lines keep the values readable on every client.
  */
 export function snapshotFields(snapshot, { notes = true } = {}) {
   const line = (label, value) => `${label} **${value}**`;
@@ -238,37 +251,37 @@ export function snapshotFields(snapshot, { notes = true } = {}) {
 
   const fields = [
     {
-      name: '🪙 العرض',
+      name: '🪙 Supply',
       value: [
-        line('المتداول', count(snapshot.circulating)),
-        line('أعضاء عندهم رصيد', count(snapshot.holders)),
-        line('الوسيط', count(snapshot.median)),
+        line('Circulating', count(snapshot.circulating)),
+        line('Members with a balance', count(snapshot.holders)),
+        line('Median', count(snapshot.median)),
       ].join('\n'),
     },
     {
-      name: '🔁 الحركة',
+      name: '🔁 Flow',
       value: [
-        line('المطبوع', count(snapshot.minted)),
-        line('المحروق', count(snapshot.burned)),
-        line('خصم ممنوح (مو محروق)', count(snapshot.discountGranted)),
-        line('نسبة الحرق', percent(snapshot.burnRatio)),
-        line('التحويلات', count(snapshot.transferVolume)),
-        line('حركات التحويل', count(snapshot.transferCount)),
+        line('Minted', count(snapshot.minted)),
+        line('Burned', count(snapshot.burned)),
+        line('Discount granted (not burned)', count(snapshot.discountGranted)),
+        line('Burn ratio', percent(snapshot.burnRatio)),
+        line('Transfer volume', count(snapshot.transferVolume)),
+        line('Transfers', count(snapshot.transferCount)),
       ].join('\n'),
     },
     {
-      name: '📊 الدخل',
+      name: '📊 Income',
       value: [
-        line('دخل الأسبوع الوسيط', decimal(snapshot.medianWeekly)),
-        line('مشترون', count(snapshot.buyers)),
-        line('أغنى 10%', percent(snapshot.top10Share)),
+        line('Median weekly income', decimal(snapshot.medianWeekly)),
+        line('Buyers', count(snapshot.buyers)),
+        line('Top 10% share', percent(snapshot.top10Share)),
       ].join('\n'),
     },
   ];
 
   if (notes && snapshot.notes?.length) {
     fields.push({
-      name: '📝 قراءة',
+      name: '📝 Notes',
       value: snapshot.notes.slice(0, 3).map((note) => `• ${note}`).join('\n'),
     });
   }
