@@ -255,12 +255,14 @@ const SCHEMA = `
 
   -- The graveyard role and the one channel (with the ticket panel) that stays
   -- visible to its members. Auto-assignment pauses while either is unset.
+  -- panel_message_id is the auto-posted revive button message in that channel.
   CREATE TABLE IF NOT EXISTS graveyard_settings (
-    guild_id      TEXT PRIMARY KEY,
-    role_id       TEXT,
-    channel_id    TEXT,
-    configured_at INTEGER,
-    updated_at    INTEGER NOT NULL
+    guild_id         TEXT PRIMARY KEY,
+    role_id          TEXT,
+    channel_id       TEXT,
+    panel_message_id TEXT,
+    configured_at    INTEGER,
+    updated_at       INTEGER NOT NULL
   );
 
   -- Active burials (released_at IS NULL) and manual revivals for the history.
@@ -482,6 +484,16 @@ const SCHEMA = `
 
   CREATE INDEX IF NOT EXISTS coin_transactions_guild
     ON coin_transactions (guild_id, created_at);
+
+  -- Outstanding debts from charges a member could not fully cover (such as a
+  -- graveyard revive). The next coins they receive repay this balance first.
+  CREATE TABLE IF NOT EXISTS coin_debts (
+    guild_id   TEXT    NOT NULL,
+    user_id    TEXT    NOT NULL,
+    amount     INTEGER NOT NULL DEFAULT 0,
+    updated_at INTEGER NOT NULL,
+    PRIMARY KEY (guild_id, user_id)
+  );
 
   -- Store overrides. The items themselves live in src/services/store-catalog.js;
   -- a row here only changes one guild's price or hides an item.
@@ -904,6 +916,7 @@ const SCHEMA = `
 // Columns added after the first release. `CREATE TABLE IF NOT EXISTS` does not
 // touch existing tables, so they are applied with ALTER TABLE on startup.
 const COLUMN_MIGRATIONS = [
+  ['graveyard_settings', 'panel_message_id', 'TEXT'],
   ['guild_settings', 'birthday_channel_id', 'TEXT'],
   ['guild_settings', 'birthday_message', 'TEXT'],
   ['guild_settings', 'birthday_gif_url', 'TEXT'],

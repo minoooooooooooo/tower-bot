@@ -10,6 +10,10 @@ import {
   graveyardRoleProblem,
   setupGraveyardRole,
 } from '../../services/graveyard.js';
+import {
+  GRAVEYARD_REVIVE_COST,
+  ensureGraveyardPanel,
+} from '../../services/graveyard-panel.js';
 import { saveGraveyardSettings } from '../../services/graveyard-store.js';
 import { ephemeral, fail, respond } from './_shared.js';
 
@@ -111,6 +115,14 @@ export default {
     saveGraveyardSettings(ctx.guildId, { roleId: role.id, channelId: channel.id });
 
     const result = await setupGraveyardRole(ctx.guild, role, channel);
+    let panel = { skipped: 'not-attempted' };
+
+    try {
+      panel = await ensureGraveyardPanel(ctx.guild);
+    } catch (error) {
+      panel = { error: error.message };
+    }
+
     const lines = [
       `**${role}** · الروم الظاهرة: ${channel}`,
       `طبّقت على **${result.updated}** قناة · **${result.skipped}** كانت مضبوطة.`,
@@ -132,13 +144,19 @@ export default {
       lines.push('شغّل الإعداد مرة ثانية عشان تكمّل الباقي.');
     }
 
+    if (panel?.error) {
+      lines.push(`⚠️ ما قدرت أنزّل رسالة الإحياء مع الزر: ${panel.error}`);
+    } else if (panel?.created || panel?.updated) {
+      lines.push('رسالة الإحياء مع الزر جاهزة تلقائيًا في الروم الظاهرة.');
+    }
+
     lines.push(
       'الأعضاء اللي ما ينشوفون لمدة أسبوع ياخذون الرتبة تلقائيًا، والقنوات الجديدة تنخفي تلقائيًا.',
-      'حط لوحة التذكرة في الروم الظاهرة عشان يطلبون الإحياء.',
+      `الضغط على الزر يحيي العضو ويخصم ${GRAVEYARD_REVIVE_COST} كوينز (والباقي دين).`,
     );
 
     await ctx.editReply(
-      result.failed.length > 0
+      result.failed.length > 0 || panel?.error
         ? warnReply('تم تطبيق الإعداد جزئيًا', lines.join('\n'))
         : okReply('تم حفظ إعداد المقبرة', lines.join('\n')),
     );

@@ -3,6 +3,7 @@ import { getDb } from '../lib/db.js';
 import { createLogger } from '../lib/logger.js';
 import { activityDay } from './activity-store.js';
 import { recordCoinTransaction } from './coin-ledger.js';
+import { repayCoinDebtInTransaction } from './coin-debt.js';
 import { economyTimeZone, previousMonth } from './economy.js';
 import { isBirthdayToday, zonedDate, zonedMidnightUnix } from '../lib/dates.js';
 import { rotationPeriod } from './store-rotation.js';
@@ -219,8 +220,21 @@ export function grantCoins(guildId, userId, amount, type, { detail = null, actor
       recordCoinTransaction({ guildId, userId, amount: value, balanceAfter: balance, type, actorId, detail });
     }
 
+    // Any credit (including the activity path paid inside `extra`) settles an
+    // outstanding debt before the member can spend the new coins.
+    const debt = repayCoinDebtInTransaction(database, guildId, userId, { now });
+
+    if (debt.repaid > 0) {
+      balance =
+        Number(
+          database
+            .prepare('SELECT coins FROM profiles WHERE guild_id = ? AND user_id = ?')
+            .get(guildId, userId)?.coins,
+        ) || 0;
+    }
+
     database.exec('COMMIT');
-    return { ok: true, amount: value, balance };
+    return { ok: true, amount: value, balance, debtRepaid: debt.repaid };
   } catch (error) {
     database.exec('ROLLBACK');
     throw error;

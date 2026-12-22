@@ -5,6 +5,7 @@ import { embed } from '../lib/embeds.js';
 import { createLogger } from '../lib/logger.js';
 import { characterById, characterItemKey, ownedCharacterIds } from './character-store.js';
 import { recordCoinTransaction } from './coin-ledger.js';
+import { repayCoinDebtInTransaction } from './coin-debt.js';
 import { setProfileTitle, settleProfile } from './profile-store.js';
 import { backgroundArtUrl } from './profile-backgrounds.js';
 import { syncRentalRole } from './rentals.js';
@@ -542,6 +543,11 @@ export function placeBid({
         createdAt: now,
       });
 
+      repayCoinDebtInTransaction(db(), String(guildId), top.userId, {
+        now,
+        detail: { source: 'auction_release', auctionId: lot.id },
+      });
+
       db()
         .prepare("UPDATE auction_bids SET status = 'outbid', updated_at = ? WHERE id = ?")
         .run(now, top.id);
@@ -627,6 +633,11 @@ function refundBid(bid, { reason, now = Date.now() } = {}) {
       actorId: bid.userId,
       detail: { auctionId: bid.lotId, bidId: bid.id, reason },
       createdAt: now,
+    });
+
+    repayCoinDebtInTransaction(db(), bid.guildId, bid.userId, {
+      now,
+      detail: { source: 'auction_release', auctionId: bid.lotId },
     });
 
     db().exec('COMMIT');

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { getDb } from '../lib/db.js';
 import { createLogger } from '../lib/logger.js';
 import { recordCoinTransaction } from './coin-ledger.js';
+import { repayCoinDebtInTransaction } from './coin-debt.js';
 import { logTransfer, logTransferAlert } from './economy-log.js';
 
 const logger = createLogger('profile');
@@ -246,6 +247,10 @@ export function addProfilePoints(
         actorId,
         detail: coinDetail ?? { source: 'profile points' },
       });
+
+      if (actual > 0) {
+        repayCoinDebtInTransaction(db, guildId, userId, { now });
+      }
     }
 
     db.exec('COMMIT');
@@ -453,6 +458,7 @@ export function transferCoins(guildId, fromUserId, toUserId, amount, options = {
   );
   let fromBalance = 0;
   let toBalance = 0;
+  let recipientDebtRepaid = 0;
 
   db.exec('BEGIN');
 
@@ -508,9 +514,18 @@ export function transferCoins(guildId, fromUserId, toUserId, amount, options = {
       detail: { transferId, fromUserId },
     });
 
+    const settled = repayCoinDebtInTransaction(db, guildId, toUserId, {
+      now,
+      detail: { source: 'transfer_in', transferId },
+    });
+    recipientDebtRepaid = settled.repaid;
+
     db.exec('COMMIT');
     fromBalance = balance - cost;
-    toBalance = target + value;
+    toBalance =
+      recipientDebtRepaid > 0
+        ? Number(read.get(guildId, toUserId)?.coins) || 0
+        : target + value;
   } catch (error) {
     db.exec('ROLLBACK');
     throw error;
@@ -542,7 +557,13 @@ export function transferCoins(guildId, fromUserId, toUserId, amount, options = {
     });
   }
 
-  return { ok: true, fromBalance, toBalance, fee };
+  return {
+    ok: true,
+    fromBalance,
+    toBalance,
+    fee,
+    ...(recipientDebtRepaid > 0 ? { recipientDebtRepaid } : {}),
+  };
 }
 
 /** Sets or clears the title. `null` makes the card show "No Title". */
@@ -993,6 +1014,8 @@ export function settleProfile(guildId, userId, linked = null) {
 
   if (!settled.changed) return stored;
 
+  let debtRepaid = 0;
+
   try {
     const db = getDb();
     const now = Date.now();
@@ -1014,6 +1037,10 @@ export function settleProfile(guildId, userId, linked = null) {
             xp: settled.profile.xpSeen,
           },
         });
+
+        if (settled.coinDelta > 0) {
+          debtRepaid = repayCoinDebtInTransaction(db, guildId, userId, { now }).repaid;
+        }
       }
 
       db.exec('COMMIT');
@@ -1025,7 +1052,9 @@ export function settleProfile(guildId, userId, linked = null) {
     logger.warn(`Could not settle coins for ${userId}: ${error.message}`);
   }
 
-  return { ...settled.profile };
+  return debtRepaid > 0
+    ? { ...settled.profile, coins: Math.max(0, settled.profile.coins - debtRepaid) }
+    : { ...settled.profile };
 }
 
 /**

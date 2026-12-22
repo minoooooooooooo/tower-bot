@@ -7,6 +7,7 @@ function mapSettings(row) {
     guildId: row.guild_id,
     roleId: row.role_id ?? null,
     channelId: row.channel_id ?? null,
+    panelMessageId: row.panel_message_id ?? null,
     configuredAt: row.configured_at ?? null,
     updatedAt: row.updated_at,
   };
@@ -39,21 +40,36 @@ export function getGraveyardSettings(guildId) {
 
 export function saveGraveyardSettings(guildId, { roleId, channelId }) {
   const now = Date.now();
+  const existing = getGraveyardSettings(guildId);
+  // A different exception channel needs its own panel message; the old one is
+  // left untouched in the previous channel.
+  const panelMessageId =
+    existing && existing.channelId === (channelId ?? null) ? existing.panelMessageId : null;
 
   getDb()
     .prepare(
       `INSERT INTO graveyard_settings
-         (guild_id, role_id, channel_id, configured_at, updated_at)
-       VALUES (?, ?, ?, ?, ?)
+         (guild_id, role_id, channel_id, panel_message_id, configured_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?)
        ON CONFLICT (guild_id) DO UPDATE SET
          role_id = excluded.role_id,
          channel_id = excluded.channel_id,
+         panel_message_id = excluded.panel_message_id,
          configured_at = COALESCE(graveyard_settings.configured_at, excluded.configured_at),
          updated_at = excluded.updated_at`,
     )
-    .run(guildId, roleId ?? null, channelId ?? null, now, now);
+    .run(guildId, roleId ?? null, channelId ?? null, panelMessageId, now, now);
 
   return getGraveyardSettings(guildId);
+}
+
+/** Remembers the auto-posted revive button message so later setups edit it. */
+export function saveGraveyardPanelMessage(guildId, messageId) {
+  return getDb()
+    .prepare(
+      'UPDATE graveyard_settings SET panel_message_id = ?, updated_at = ? WHERE guild_id = ?',
+    )
+    .run(messageId ?? null, Date.now(), guildId).changes;
 }
 
 /** A deleted exception channel needs a fresh setup before burials resume. */

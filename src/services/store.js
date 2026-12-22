@@ -4,6 +4,7 @@ import { getDb } from '../lib/db.js';
 import { createLogger } from '../lib/logger.js';
 import { parseColor } from '../commands/general/color.js';
 import { recordCoinTransaction } from './coin-ledger.js';
+import { repayCoinDebtInTransaction } from './coin-debt.js';
 import { logPurchase } from './economy-log.js';
 import {
   grantRental,
@@ -485,6 +486,11 @@ function refundPurchase(guildId, userId, purchaseId, price) {
         type: 'refund',
         actorId: userId,
         detail: { purchaseId, itemKey: purchase?.item_key ?? null },
+      });
+
+      repayCoinDebtInTransaction(db(), guildId, userId, {
+        now,
+        detail: { source: 'refund', purchaseId },
       });
     }
 

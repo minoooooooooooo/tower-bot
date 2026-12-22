@@ -366,6 +366,10 @@ export function economySnapshot(guildId, { since, until } = {}) {
       case 'transfer_fee':
         grossBurned += -total;
         break;
+      case 'graveyard_revive':
+      case 'debt_repay':
+        grossBurned += -total;
+        break;
       case 'refund':
         refunded += total;
         break;

@@ -29,6 +29,8 @@ export const COIN_TYPE_LABELS = {
   behavior: 'سلوك حسن',
   event: 'جائزة فعالية',
   lottery: 'جائزة اليانصيب',
+  graveyard_revive: 'إحياء من المقبرة',
+  debt_repay: 'سداد دين',
 };
 
 /** Every income type besides level rewards (see services/earnings.js). */

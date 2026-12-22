@@ -1,6 +1,7 @@
 import { getDb } from '../lib/db.js';
 import { createLogger } from '../lib/logger.js';
 import { recordCoinTransaction } from './coin-ledger.js';
+import { repayCoinDebtInTransaction } from './coin-debt.js';
 import { settleProfile } from './profile-store.js';
 import { guildPrice } from './price-models.js';
 
@@ -313,6 +314,11 @@ export function cancelReservation({ guildId, userId = null, id }) {
         type: 'refund',
         actorId: userId,
         detail: { reservationId, itemKey: RESERVE_KEY, itemName: 'Character reservation' },
+      });
+
+      repayCoinDebtInTransaction(database, guildId, row.user_id, {
+        now,
+        detail: { source: 'refund', reservationId },
       });
     }
 

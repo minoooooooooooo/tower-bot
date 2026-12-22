@@ -1034,10 +1034,20 @@ neutralised), and new channels are hidden by `channelCreate` through the shared
 Behavior that must be preserved:
 
 - **Schema:** `graveyard_settings` (one row per guild: `role_id`, `channel_id`,
-  `configured_at`, `updated_at`) and `graveyard_records` (the active burial plus
-  released history, including `removed_access_role`). A partial unique index
+  `panel_message_id`, `configured_at`, `updated_at`) and `graveyard_records` (the active
+  burial plus released history, including `removed_access_role`). A partial unique index
   (`WHERE released_at IS NULL`) allows re-burial after release but never two active rows
   per member.
+- **Revive button panel:** `/graveyard-setup` and every scheduler tick ensure the
+  configured channel contains an auto-posted Arabic embed with a primary button
+  (`graveyard:revive`). The panel message id is stored so it is edited in place, and
+  recreated if deleted or the setup channel changes. Clicking it removes the member's
+  graveyard role (restoring the access role as usual) and charges **5 coins** via
+  `services/coin-debt.js`: if the balance is short, the paid part is deducted and the
+  remainder is saved in `coin_debts`; every later coin credit (earnings, activity,
+  transfers, refunds, auctions, admin/panel coin additions, level rewards) repays the
+  debt first with a `debt_repay` ledger row. Ledger labels: `graveyard_revive`,
+  `debt_repay`.
 - **Burial is automatic and only adds the role.** `graveyard-scheduler.js` polls every
   30 minutes (and once on ready). A member is eligible when unseen for
   `GRAVEYARD_UNSEEN_MS` (7 days). Last seen is the latest of:
@@ -1367,7 +1377,7 @@ The operator wants the bot to eventually show only 8 items, hide the rest, and p
 - [ ] Test on an alt: `/exile user:@alt` (main) and `/exile user:@alt level:3 reason:test`; the alt should see only that level's exceptions, and their other roles must be untouched. Confirm `/exile-list` and `/exile-log` show the action, and that re-running `/exile` at the same level says "Already exiled".
 - [ ] Create a channel and confirm the exiled alt cannot see it; delete an exception channel and confirm `/exile-setup` can be re-run cleanly. Then `/exile-release user:@alt` and confirm the alt sees the server again while the audit row remains.
 - [ ] Confirm a role with **Administrator** and a member with **Administrator** are both refused, and that a non-admin gets "Missing permissions" on every exile command.
-- [ ] **Set up the graveyard:** create a graveyard role (e.g. `Dead`), drag the bot's role above it, put the revive-ticket panel in the one channel that should stay visible, then run `/graveyard-setup role:@Dead channel:#tickets`.
+- [ ] **Set up the graveyard:** create a graveyard role (e.g. `Dead`), drag the bot's role above it, then run `/graveyard-setup role:@Dead channel:#tickets`; the bot posts the revive button panel in that channel automatically (5 coins, debt if short).
 - [ ] Test the graveyard on an alt: confirm the alt sees only the ticket channel, a newly created channel is hidden automatically from the role, `/graveyard-list` shows buried members, `/graveyard-revive user:@alt reason:test` restores visibility (and the server-wide access role if it was removed). Confirm an inactive account (no messages/voice/presence for more than a week, with `activity_meta.tracking_since` at least a week old) gets the role on the next 30-minute tick, a member currently online is not buried, and a revived member is not re-buried for a full week. Do not run with a live production database until you have backed up `data/bot.db`.
 - [x] Deploy to Wispbyte per `docs/deploy-panel.md` — **done 2026-10-30**, Node 26.12.1, all 5 slash commands registered instantly.
 - [ ] First-deploy checks: restart the server and confirm `data/bot.db` survives (the panel guide's restart test). Node version is confirmed good.

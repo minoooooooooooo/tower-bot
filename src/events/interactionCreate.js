@@ -3,6 +3,7 @@ import { CommandContext } from '../lib/context.js';
 import { createLogger } from '../lib/logger.js';
 import { runCommand } from '../lib/run-command.js';
 import { EXPORT_BUTTON_PREFIX, handleExportInteraction } from '../services/report-runner.js';
+import { GRAVEYARD_PREFIX, handleGraveyardButton } from '../services/graveyard-panel.js';
 import { RENTAL_PREFIX, handleRentalButton } from '../services/rental-buttons.js';
 import {
   TICKET_PREFIX,
@@ -47,6 +48,12 @@ export default {
           await handleRentalButton(interaction);
         } catch (error) {
           logger.error(`Rental button failed for "${interaction.customId}"`, error);
+        }
+      } else if (String(interaction.customId).startsWith(GRAVEYARD_PREFIX)) {
+        try {
+          await handleGraveyardButton(interaction);
+        } catch (error) {
+          logger.error(`Graveyard button failed for "${interaction.customId}"`, error);
         }
       } else if (String(interaction.customId).startsWith(TICKET_PREFIX)) {
         try {
