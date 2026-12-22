@@ -287,6 +287,72 @@ const SCHEMA = `
   CREATE UNIQUE INDEX IF NOT EXISTS idx_graveyard_records_one_active
     ON graveyard_records (guild_id, user_id) WHERE released_at IS NULL;
 
+  -- The quiz package. Settings hold the hiding role, the one channel the
+  -- member can see, the optional report channel and the two editable embeds
+  -- (stored as JSON). Questions carry their own duration; choices carry their
+  -- score kind (full, half or wrong) and are ordered.
+  CREATE TABLE IF NOT EXISTS quiz_settings (
+    guild_id          TEXT PRIMARY KEY,
+    role_id           TEXT,
+    channel_id        TEXT,
+    report_channel_id TEXT,
+    start_embed       TEXT,
+    end_embed         TEXT,
+    end_delay_seconds INTEGER NOT NULL DEFAULT 5,
+    updated_at        INTEGER NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS quiz_questions (
+    id               INTEGER PRIMARY KEY AUTOINCREMENT,
+    guild_id         TEXT    NOT NULL,
+    position         INTEGER NOT NULL DEFAULT 0,
+    prompt           TEXT    NOT NULL,
+    duration_seconds INTEGER NOT NULL DEFAULT 30,
+    created_at       INTEGER NOT NULL,
+    updated_at       INTEGER NOT NULL
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_quiz_questions_guild
+    ON quiz_questions (guild_id, position, id);
+
+  CREATE TABLE IF NOT EXISTS quiz_choices (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    question_id INTEGER NOT NULL,
+    position    INTEGER NOT NULL DEFAULT 0,
+    text        TEXT    NOT NULL,
+    score_kind  TEXT    NOT NULL DEFAULT 'wrong'
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_quiz_choices_question
+    ON quiz_choices (question_id, position, id);
+
+  -- One row per quiz attempt. A snapshot of the questions is stored when the
+  -- quiz starts so editing the bank mid-quiz cannot change a running quiz.
+  -- original_role_ids is what must be put back after the closing embed.
+  CREATE TABLE IF NOT EXISTS quiz_sessions (
+    id                TEXT PRIMARY KEY,
+    guild_id          TEXT    NOT NULL,
+    user_id           TEXT    NOT NULL,
+    role_id           TEXT    NOT NULL,
+    channel_id        TEXT    NOT NULL,
+    report_channel_id TEXT,
+    status            TEXT    NOT NULL DEFAULT 'preparing',
+    original_role_ids TEXT    NOT NULL DEFAULT '[]',
+    had_quiz_role     INTEGER NOT NULL DEFAULT 0,
+    questions_json    TEXT    NOT NULL,
+    answers_json      TEXT    NOT NULL DEFAULT '[]',
+    current_index     INTEGER NOT NULL DEFAULT 0,
+    start_message_id  TEXT,
+    started_by        TEXT,
+    started_at        INTEGER,
+    ended_at          INTEGER,
+    created_at        INTEGER NOT NULL,
+    updated_at        INTEGER NOT NULL
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_quiz_sessions_guild
+    ON quiz_sessions (guild_id, status);
+
   -- Roles allowed to run one command despite missing the Discord permission the
   -- command normally requires. Grants never bypass hierarchy checks inside the
   -- command itself.

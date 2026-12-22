@@ -37,6 +37,28 @@ import {
   transferEnabled,
   transferLimits,
 } from '../services/profile-store.js';
+import {
+  DEFAULT_QUIZ_END_EMBED,
+  DEFAULT_QUIZ_START_EMBED,
+  QUIZ_MAX_CHOICES,
+  QUIZ_MAX_CHOICE_TEXT,
+  QUIZ_MAX_DURATION,
+  QUIZ_MAX_END_DELAY,
+  QUIZ_MAX_PROMPT,
+  QUIZ_MAX_QUESTIONS,
+  QUIZ_MIN_DURATION,
+  QUIZ_MIN_END_DELAY,
+  QUIZ_SCORE_KINDS,
+  createQuizQuestion,
+  deleteQuizQuestion,
+  getQuizQuestion,
+  getQuizSettings,
+  listQuizQuestions,
+  moveQuizQuestion,
+  saveQuizSettings,
+  updateQuizQuestion,
+} from '../services/quiz-store.js';
+import { quizChannelProblem, quizRoleProblem, setupQuizRole } from '../services/quiz.js';
 import { rotationEligibleItems } from '../services/store-shelf.js';
 import {
   applyDiscount,
@@ -1013,6 +1035,389 @@ async function handleBirthdaySave(req, res, client) {
   handleBirthdayGet(client, res);
 }
 
+/* ── Quiz ─────────────────────────────────────────────────────────────────── */
+
+function quizPayload(guild) {
+  return {
+    ok: true,
+    settings: getQuizSettings(guild.id),
+    questions: listQuizQuestions(guild.id),
+    rolesList: roles(guild),
+    channelsList: textChannels(guild),
+    scoreKinds: QUIZ_SCORE_KINDS,
+    limits: {
+      maxChoices: QUIZ_MAX_CHOICES,
+      maxChoiceText: QUIZ_MAX_CHOICE_TEXT,
+      maxQuestions: QUIZ_MAX_QUESTIONS,
+      maxPrompt: QUIZ_MAX_PROMPT,
+      minDuration: QUIZ_MIN_DURATION,
+      maxDuration: QUIZ_MAX_DURATION,
+      minEndDelay: QUIZ_MIN_END_DELAY,
+      maxEndDelay: QUIZ_MAX_END_DELAY,
+    },
+    defaults: {
+      startEmbed: DEFAULT_QUIZ_START_EMBED,
+      endEmbed: DEFAULT_QUIZ_END_EMBED,
+    },
+  };
+}
+
+function handleQuizGet(client, res) {
+  const guild = resolveGuild(client);
+  if (!guild) return sendJson(res, 503, { ok: false, reason: 'guild' });
+
+  sendJson(res, 200, quizPayload(guild));
+}
+
+function cleanQuizEmbedInput(raw, { withButton = false } = {}) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return { ok: false, reason: 'embed', message: 'بيانات الإمبيد غير صالحة.' };
+  }
+
+  const title = String(raw.title ?? '').trim();
+  if (title.length > 256) {
+    return { ok: false, reason: 'embed_title', message: 'عنوان الإمبيد لازم 256 حرف أو أقل.' };
+  }
+
+  const description = String(raw.description ?? '').trim();
+  if (description.length > 4000) {
+    return {
+      ok: false,
+      reason: 'embed_description',
+      message: 'وصف الإمبيد لازم 4000 حرف أو أقل.',
+    };
+  }
+
+  const footer = String(raw.footer ?? '').trim();
+  if (footer.length > 2048) {
+    return {
+      ok: false,
+      reason: 'embed_footer',
+      message: 'فوتر الإمبيد لازم 2048 حرف أو أقل.',
+    };
+  }
+
+  const color = cleanColor(raw.color);
+  if (color === undefined) {
+    return { ok: false, reason: 'color', message: 'اللون لازم يكون HEX مثل #5865f2.' };
+  }
+
+  const image = cleanGifInput(raw.image);
+  if (!image.ok) return { ok: false, reason: 'embed_image', message: image.message };
+
+  const thumbnail = cleanGifInput(raw.thumbnail);
+  if (!thumbnail.ok) return { ok: false, reason: 'embed_thumbnail', message: thumbnail.message };
+
+  const defaults = withButton ? DEFAULT_QUIZ_START_EMBED : DEFAULT_QUIZ_END_EMBED;
+  const value = {
+    title,
+    description,
+    color: color ?? defaults.color,
+    image: image.value,
+    thumbnail: thumbnail.value,
+    footer: footer || null,
+  };
+
+  if (withButton) {
+    const buttonLabel = String(raw.buttonLabel ?? '').trim();
+    if (buttonLabel.length > 80) {
+      return {
+        ok: false,
+        reason: 'embed_button',
+        message: 'نص زر البدء لازم 80 حرف أو أقل.',
+      };
+    }
+    value.buttonLabel = buttonLabel || DEFAULT_QUIZ_START_EMBED.buttonLabel;
+  }
+
+  return { ok: true, value };
+}
+
+async function handleQuizSettings(req, res, client) {
+  const guild = resolveGuild(client);
+  if (!guild) return sendJson(res, 503, { ok: false, reason: 'guild' });
+
+  const body = await readBody(req);
+  const current = getQuizSettings(guild.id);
+  const patch = {};
+  let role = null;
+  let channel = null;
+
+  if ('roleId' in body || 'channelId' in body) {
+    const nextRoleId =
+      'roleId' in body ? (body.roleId ? String(body.roleId).trim() : null) : current.roleId;
+    const nextChannelId =
+      'channelId' in body ? cleanChannelId(guild, body.channelId) : current.channelId;
+
+    if (nextChannelId === undefined) {
+      return sendJson(res, 400, { ok: false, reason: 'channel' });
+    }
+
+    if (nextRoleId) {
+      role = guild.roles.cache.get(nextRoleId) ?? null;
+      if (!role) {
+        return sendJson(res, 400, {
+          ok: false,
+          reason: 'role',
+          message: 'الرتبة غير موجودة.',
+        });
+      }
+      const issue = quizRoleProblem(guild, role);
+      if (issue) return sendJson(res, 400, { ok: false, reason: 'role', message: issue });
+    }
+
+    if (nextChannelId) {
+      channel = guild.channels.cache.get(nextChannelId) ?? null;
+      if (!channel) {
+        return sendJson(res, 400, {
+          ok: false,
+          reason: 'channel',
+          message: 'القناة غير موجودة.',
+        });
+      }
+      const issue = quizChannelProblem(channel);
+      if (issue) return sendJson(res, 400, { ok: false, reason: 'channel', message: issue });
+    }
+
+    if (Boolean(nextRoleId) !== Boolean(nextChannelId)) {
+      return sendJson(res, 400, {
+        ok: false,
+        reason: 'settings',
+        message: 'اختر رتبة الكويز وروم الكويز مع بعض (أو اتركهم فاضيين).',
+      });
+    }
+
+    patch.roleId = nextRoleId;
+    patch.channelId = nextChannelId;
+  }
+
+  if ('reportChannelId' in body) {
+    const id = cleanChannelId(guild, body.reportChannelId);
+    if (id === undefined) return sendJson(res, 400, { ok: false, reason: 'channel' });
+    patch.reportChannelId = id;
+  }
+
+  if ('endDelaySeconds' in body) {
+    const value = Math.trunc(Number(body.endDelaySeconds));
+    if (
+      !Number.isFinite(value) ||
+      value < QUIZ_MIN_END_DELAY ||
+      value > QUIZ_MAX_END_DELAY
+    ) {
+      return sendJson(res, 400, {
+        ok: false,
+        reason: 'value',
+        message: `مدة الانتظار قبل إرجاع الرتب لازم من ${QUIZ_MIN_END_DELAY} إلى ${QUIZ_MAX_END_DELAY} ثانية.`,
+      });
+    }
+    patch.endDelaySeconds = value;
+  }
+
+  if ('startEmbed' in body) {
+    const cleaned = cleanQuizEmbedInput(body.startEmbed, { withButton: true });
+    if (!cleaned.ok) return sendJson(res, 400, cleaned);
+    patch.startEmbed = cleaned.value;
+  }
+
+  if ('endEmbed' in body) {
+    const cleaned = cleanQuizEmbedInput(body.endEmbed);
+    if (!cleaned.ok) return sendJson(res, 400, cleaned);
+    patch.endEmbed = cleaned.value;
+  }
+
+  const settings = saveQuizSettings(guild.id, patch);
+  let reconcile = null;
+
+  if (patch.roleId && patch.channelId && role && channel) {
+    try {
+      const result = await setupQuizRole(guild, role, channel);
+      reconcile = {
+        updated: result.updated,
+        skipped: result.skipped,
+        failed: result.failed?.map((entry) => ({
+          channelId: entry.channelId,
+          name: entry.name,
+          message: entry.message,
+        })),
+      };
+    } catch (error) {
+      reconcile = { error: error.message, updated: 0, skipped: 0, failed: [] };
+    }
+  }
+
+  sendJson(res, 200, {
+    ...quizPayload(guild),
+    settings,
+    reconcile,
+  });
+}
+
+function cleanQuizQuestionInput(body) {
+  const prompt = String(body.prompt ?? '').trim();
+
+  if (!prompt) {
+    return { ok: false, reason: 'prompt', message: 'اكتب نص السؤال.' };
+  }
+
+  if (prompt.length > QUIZ_MAX_PROMPT) {
+    return {
+      ok: false,
+      reason: 'prompt',
+      message: `نص السؤال لازم ${QUIZ_MAX_PROMPT} حرف أو أقل.`,
+    };
+  }
+
+  const duration = Math.trunc(Number(body.durationSeconds));
+
+  if (
+    !Number.isFinite(duration) ||
+    duration < QUIZ_MIN_DURATION ||
+    duration > QUIZ_MAX_DURATION
+  ) {
+    return {
+      ok: false,
+      reason: 'duration',
+      message: `مدة السؤال لازم من ${QUIZ_MIN_DURATION} إلى ${QUIZ_MAX_DURATION} ثانية.`,
+    };
+  }
+
+  const rawChoices = Array.isArray(body.choices) ? body.choices : [];
+
+  if (rawChoices.length < 2) {
+    return { ok: false, reason: 'choices', message: 'أضف خيارين على الأقل.' };
+  }
+
+  if (rawChoices.length > QUIZ_MAX_CHOICES) {
+    return {
+      ok: false,
+      reason: 'choices',
+      message: `أقصى عدد خيارات ${QUIZ_MAX_CHOICES} (حد قوائم ديسكورد).`,
+    };
+  }
+
+  const choices = [];
+
+  for (let index = 0; index < rawChoices.length; index += 1) {
+    const raw = rawChoices[index] ?? {};
+    const text = String(raw.text ?? '').trim();
+
+    if (!text) {
+      return { ok: false, reason: 'choice_text', message: `الخيار ${index + 1} فاضي.` };
+    }
+
+    if (text.length > QUIZ_MAX_CHOICE_TEXT) {
+      return {
+        ok: false,
+        reason: 'choice_text',
+        message: `نص الخيار ${index + 1} لازم ${QUIZ_MAX_CHOICE_TEXT} حرف أو أقل.`,
+      };
+    }
+
+    const scoreKind = String(raw.scoreKind ?? 'wrong');
+
+    if (!QUIZ_SCORE_KINDS.includes(scoreKind)) {
+      return {
+        ok: false,
+        reason: 'score_kind',
+        message: `درجة الخيار ${index + 1} غير صالحة.`,
+      };
+    }
+
+    choices.push({ text, scoreKind });
+  }
+
+  if (!choices.some((choice) => choice.scoreKind === 'full')) {
+    return {
+      ok: false,
+      reason: 'choices',
+      message: 'لازم يكون فيه خيار واحد على الأقل بدرجة كاملة.',
+    };
+  }
+
+  return { ok: true, value: { prompt, durationSeconds: duration, choices } };
+}
+
+function readQuestionId(value) {
+  const id = Math.trunc(Number(value));
+  return Number.isInteger(id) && id > 0 ? id : null;
+}
+
+async function handleQuizQuestion(req, res, client) {
+  const guild = resolveGuild(client);
+  if (!guild) return sendJson(res, 503, { ok: false, reason: 'guild' });
+
+  const body = await readBody(req);
+  const hasId = body.id !== undefined && body.id !== null && body.id !== '';
+  const id = hasId ? readQuestionId(body.id) : null;
+
+  if (hasId && !id) {
+    return sendJson(res, 400, { ok: false, reason: 'value', message: 'رقم السؤال غير صالح.' });
+  }
+
+  if (id && !getQuizQuestion(guild.id, id)) {
+    return sendJson(res, 404, {
+      ok: false,
+      reason: 'not_found',
+      message: 'السؤال غير موجود.',
+    });
+  }
+
+  if (!id && listQuizQuestions(guild.id).length >= QUIZ_MAX_QUESTIONS) {
+    return sendJson(res, 400, {
+      ok: false,
+      reason: 'value',
+      message: `أقصى عدد أسئلة ${QUIZ_MAX_QUESTIONS}.`,
+    });
+  }
+
+  const cleaned = cleanQuizQuestionInput(body);
+
+  if (!cleaned.ok) return sendJson(res, 400, cleaned);
+
+  if (id) updateQuizQuestion(guild.id, id, cleaned.value);
+  else createQuizQuestion(guild.id, cleaned.value);
+
+  sendJson(res, 200, { ok: true, questions: listQuizQuestions(guild.id) });
+}
+
+async function handleQuizQuestionDelete(req, res, client) {
+  const guild = resolveGuild(client);
+  if (!guild) return sendJson(res, 503, { ok: false, reason: 'guild' });
+
+  const body = await readBody(req);
+  const id = readQuestionId(body.id);
+
+  if (!id) {
+    return sendJson(res, 400, { ok: false, reason: 'value', message: 'رقم السؤال غير صالح.' });
+  }
+
+  if (!deleteQuizQuestion(guild.id, id)) {
+    return sendJson(res, 404, {
+      ok: false,
+      reason: 'not_found',
+      message: 'السؤال غير موجود.',
+    });
+  }
+
+  sendJson(res, 200, { ok: true, questions: listQuizQuestions(guild.id) });
+}
+
+async function handleQuizQuestionMove(req, res, client) {
+  const guild = resolveGuild(client);
+  if (!guild) return sendJson(res, 503, { ok: false, reason: 'guild' });
+
+  const body = await readBody(req);
+  const id = readQuestionId(body.id);
+  const direction = body.direction === 'up' ? 'up' : body.direction === 'down' ? 'down' : null;
+
+  if (!id || !direction) {
+    return sendJson(res, 400, { ok: false, reason: 'value', message: 'طلب ترتيب غير صالح.' });
+  }
+
+  moveQuizQuestion(guild.id, id, direction);
+  sendJson(res, 200, { ok: true, questions: listQuizQuestions(guild.id) });
+}
+
 /* ── Tickets ──────────────────────────────────────────────────────────────── */
 
 function handleTicketsGet(client, res) {
@@ -1457,6 +1862,31 @@ export async function handlePanelApi(req, res, client, route, url) {
 
     if (route === '/api/panel/birthdays' && req.method === 'POST') {
       await handleBirthdaySave(req, res, client);
+      return true;
+    }
+
+    if (route === '/api/panel/quiz' && req.method === 'GET') {
+      handleQuizGet(client, res);
+      return true;
+    }
+
+    if (route === '/api/panel/quiz/settings' && req.method === 'POST') {
+      await handleQuizSettings(req, res, client);
+      return true;
+    }
+
+    if (route === '/api/panel/quiz/question' && req.method === 'POST') {
+      await handleQuizQuestion(req, res, client);
+      return true;
+    }
+
+    if (route === '/api/panel/quiz/question/delete' && req.method === 'POST') {
+      await handleQuizQuestionDelete(req, res, client);
+      return true;
+    }
+
+    if (route === '/api/panel/quiz/question/move' && req.method === 'POST') {
+      await handleQuizQuestionMove(req, res, client);
       return true;
     }
 

@@ -1,11 +1,11 @@
 # Handoff — Discord bot
 
-Last updated: 2026-12-21. Read this before continuing work. It exists so a fresh
+Last updated: 2026-12-23. Read this before continuing work. It exists so a fresh
 OpenCode session can resume without the original conversation.
 
 ## Status
 
-The bot is **built and running locally** from `start.bat`. Sixty-one commands are
+The bot is **built and running locally** from `start.bat`. Sixty-two commands are
 implemented: `/ping`, `/help`, `/botinfo`, `/color`, `/colors`, `/birthday`, `/welcome`,
 `/clear`, `/top`, `/rank`, `/topchannels`, `/compare`, `/serverstats`, `/topemojis`, `/summary`, `/watch`,
 `/glossary`, `/autoreport`, `/alias`, the profile lookup and moderation packages, the
@@ -13,6 +13,7 @@ generated profile cards (`/profile`, `/profile-edit`, `/background`), `/rank`, t
 (`/topemojis`, `/emojibackfill`), the ticket package (`/ticket`), the exile package
 (`/exile-setup`, `/exile-role`, `/exile`, `/exile-release`, `/exile-list`, `/exile-log`), the
 graveyard package (`/graveyard-setup`, `/graveyard-list`, `/graveyard-revive`), the
+quiz package (`/quiz`), the
 economy package (`/محفظة`, `/economy`, `/store`, `/store-config` — the old
 `coins`/`coin-log`/`spending`/`coins-config` files keep their prefix commands
 only; `/economy` is the staff hub with English command/option names and Arabic
@@ -546,6 +547,7 @@ Two slash commands replace most of the economy slash commands; the old files kee
 | `/graveyard-setup <@role> <#channel>` | — | Hide the server from a role except one ticket channel; auto-bury after a week unseen |
 | `/graveyard-list` | `graveyard`, `dead`, `graves` | Every member currently in the graveyard |
 | `/graveyard-revive <@member> [reason]` | `revive`, `resurrect`, `unbury` | Remove the graveyard role, close the record and restore the access role |
+| `/quiz <@member>` | — | Hide a member in the quiz channel, run the timed quiz and send the report out of 10 |
 
 ### Birthday package
 
@@ -1097,6 +1099,62 @@ Behavior that must be preserved:
 - Replies are short Arabic plain text for setup/revive, an Arabic embed for the list;
   command names, aliases and usage stay English.
 
+### Quiz package
+
+`/quiz <@member>` (prefix `:-quiz @member`, **Manage Server** or `/perm grant`).
+Configured entirely from the **الكويز** tab in the control panel
+(`GET /api/panel/quiz`, `POST /api/panel/quiz/settings`, `POST /api/panel/quiz/question`,
+`.../delete`, `.../move`).
+
+Behavior that must be preserved:
+
+- **Schema:** `quiz_settings` (role, quiz channel, optional report channel, editable
+  start/end embeds JSON, `end_delay_seconds`), `quiz_questions` (per-question
+  `duration_seconds`, ordered by `position`), `quiz_choices` (ordered; `score_kind`
+  `full` / `half` / `wrong`), and `quiz_sessions` (durable attempt with original role
+  ids, question snapshot, answers, status and start/report ids). Missing settings rows
+  return defaults with a 5-second delay and Arabic embeds.
+- **Panel:** the quiz tab edits the role, the one visible quiz channel, an optional
+  report channel, the delay before role restore, and the start/end embed fields
+  (title, description, color, image, thumbnail, footer, plus the start button label).
+  Questions have 2–25 choices (Discord select limit), free text per choice, per-choice
+  score kind ("درجة كاملة" / "نصف درجة" / "خطأ"), per-question duration, ordering
+  buttons and delete. At least one full-score choice is required. Saving role/channel
+  validates both together, then reconciles the role's overwrites (same
+  `reconcileRole` helper as graveyard/exile).
+- **Start:** `/quiz @member` validates role/channel/member/questions and refuses a
+  member with an open attempt. It snapshots questions, stores original roles (minus
+  `@everyone`, including the quiz role if already held), removes every removable role
+  and adds the quiz role. Then it sends the configured start embed with a primary
+  `quiz:start:<sessionId>` button into the quiz channel. Failures after the session row
+  is created restore roles and mark the attempt aborted.
+- **Running:** only the target member can press Start or answer. Start atomically
+  flips the session from `pending` to `active` (`markQuizSessionStarted`), removes the
+  button, and posts question 1 as an embed plus a `quiz:answer:<sessionId>:<index>`
+  string select menu. The first answer or the per-question timer advances to the next
+  question; the old menu is removed without revealing correctness. Every question and
+  answer is stored in the session snapshot so editing the bank mid-quiz cannot affect
+  a running attempt.
+- **Closing and report:** after the last question the configured closing embed is
+  posted, then the configured delay (0–60s) runs before `restoreMemberRoles`: it removes
+  any role added during the quiz (quiz role, manageable extras) and restores every
+  original role. The report then goes to the configured report channel (fallback: quiz
+  channel) as the summary embed (score out of **10**, counts) plus separate embeds for
+  correct / half-score / wrong-or-unanswered questions with the chosen and correct
+  answers. One embed per message keeps every payload under Discord's 6,000-character
+  total embed limit. Score normalisation is `scoreQuizQuestions`: each question has
+  equal weight, full earns its whole share, half earns half; `Math.round(score*100)/100`
+  always scales to 10 regardless of question count. Mentions in the report are quiet
+  (`allowedMentions: { parse: [] }`).
+- **Restart recovery:** `ready.js` calls `recoverUnfinishedQuizzes(client)` before
+  schedulers. Every non-finished/non-aborted session has its roles restored and is
+  marked `aborted`; a warning is posted to its report/quiz channel. This covers crashes
+  while preparing, pending, active or finishing.
+- **New channels:** `channelCreate` applies the quiz role rule through
+  `applyQuizCreationRules` (hides every new hideable channel/category except the
+  configured quiz channel, neutralising the quiz channel's category like graveyard).
+- Replies are short Arabic plain text; command names/usage stay English.
+
 ### Command aliases
 
 `/alias` (prefix `:-alias`, also `:-shortcut`), subcommands `add`, `remove`,
@@ -1525,6 +1583,7 @@ The operator wants the bot to eventually show only 8 items, hide the rest, and p
 - Ledger removal test on a temp DB (29 checks): `adminTransactions` returns only `admin_add`/`admin_remove`/`adjust` rows newest-first, missing/non-admin/bad ids are refused, a guild's rows never touch another guild, deleting the two ±50,000 test adjustments drops the movement count by two and the in/out totals by 50,000 each while leaving the member's other history intact, deleting a lone adjustment re-bases the later `balance_after` values by its amount, and an 18-row member history pages 15 + 3 with no overlap, newest-first across pages, the oldest row reachable on the last page, and the member filter/count excluding everyone else.
 - Confirmation flow harness (30 checks) over `src/lib/confirm.js`: the prompt carries the Arabic warning plus `confirm`/`تأكيد`/`إلغاء`, a pending entry is scoped to the guild, channel and member, a stranger or another channel cannot answer it, ordinary chat is left alone, `تأكيد` runs the action once and removes the prompt, a second confirm is ignored, `confirm.` with punctuation still works, `إلغاء` drops it without running and replies in Arabic, and a short timeout expires the entry, rewrites the prompt to `انتهى وقت التأكيد`, and refuses a late confirm.
 - Coins transfer harness on a temp DB (8 checks) runs `coins.execute` with a 500-coin sender and a fake mention: the command posts one confirmation prompt naming the amount and member, the balances stay at 500/0 until the sender types `confirm`, then the transfer moves 50 coins (450/50) and reports the result.
+- Quiz integration test on a temp DB with fake guild/member/channel/role objects (`C:\Users\mino\AppData\Local\Temp\opencode\quiz-test.mjs`, **118 checks**): quiz tables/index, default settings, settings/embed/button roundtrip, question creation ordering (positions increment correctly), choice kinds, update/move/delete, score normalisation to 10 for 1/3/7 questions, half-score units and unanswered counts, command failure paths (unconfigured, no questions, admin/bot targets, managed/admin role, non-text channel), full `quiz @member` flow (role strip + managed keep, channel hide/allow overwrites, configurable start embed/button, outsider/second-start refusals, timeout path, stale answer refusal, answer path, closing embed placeholders, delayed restore timing, exact role restoration, report score `2.5 / 10` with answers/correct answers/counts and quiet mentions, no active session left), new-channel hiding through `channelCreate`, startup recovery of a pending session (restore + aborted + warning), and aborted start-button refusal. Plus `quiz-panel-test.mjs` **74 checks** (auth/session, GET defaults/lists, settings validation incl. one-of-pair, bad role/channel, delay bounds, embed image/color/button validation, valid save + overwrite reconcile, question prompt/duration/choices/score-kind/count validation, create/update/move/delete/not-found, cleared role+channel, admin UI tab/render/endpoints labels). `loadtest` LOAD OK (62 commands / 58 slash), `node --check` on every new/edited file, and the existing graveyard (174), graveyard-panel (49) suites remain green.
 - Graveyard integration test on a temp DB with fake guild/member/channel/role objects (`C:\Users\mino\AppData\Local\Temp\opencode\graveyard-test.mjs`, **174 checks**): the two tables and partial unique active index, settings save/update/remove-channel/configuredAt preservation, active/released records and re-burial, last-seen map from messages/voice/presence, `recordPresence` zero-message rows and non-rewinding timestamps, role/channel/member validation guards, setup overwrite reconciliation and idempotence, new-channel hiding and parent category neutralisation, `channelCreate`/`channelDelete`/`guildMemberRemove` hooks, `presenceUpdate` online/offline/bot handling, automatic burial (inactive, online, recent message, recent join, missing join floor, bot/owner/admin/higher-role skip, existing role adoption, access role removal/restore, failure rollback, unmanageable access role), manual-removal/leave release, revival (active, stale role, stuck/remove failure, access restore, reason/actor recording, fresh-week grace and re-burial), scheduler cache tick and missing guild tolerance, and the three commands (Manage Server guard, prefix mentions/ids, slash paths, empty/list embed, unknown member, not buried, slash schema). Plus `loadtest` LOAD OK (62 commands / 57 slash), `panel-test` 123 checks green, `node --check` on every new/edited file.
 
 ## Useful context

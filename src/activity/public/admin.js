@@ -192,6 +192,7 @@ const TABS = [
   ['economy', 'الاقتصاد'],
   ['welcome', 'الترحيب'],
   ['birthdays', 'الأعياد'],
+  ['quiz', 'الكويز'],
   ['tickets', 'التذاكر'],
   ['members', 'الأعضاء'],
 ];
@@ -277,6 +278,9 @@ async function renderTab() {
       break;
     case 'birthdays':
       await renderBirthdays();
+      break;
+    case 'quiz':
+      await renderQuiz();
       break;
     case 'tickets':
       await renderTickets();
@@ -1000,6 +1004,360 @@ async function renderBirthdays() {
     if (!result.ok) return toast(errorText(result), 'bad');
     toast('انحفظت إعدادات الأعياد.');
     renderBirthdays();
+  });
+}
+
+/* ── Quiz ─────────────────────────────────────────────────────────────────── */
+
+const QUIZ_SCORE_LABELS = {
+  full: 'درجة كاملة',
+  half: 'نصف درجة',
+  wrong: 'خطأ (بدون درجة)',
+};
+
+function quizColorHex(value) {
+  const number = Number(value);
+
+  if (!Number.isInteger(number) || number < 0 || number > 0xffffff) return '#5865f2';
+
+  return `#${number.toString(16).padStart(6, '0')}`;
+}
+
+function quizChoiceRowHtml(choice, maxLength) {
+  const kind = QUIZ_SCORE_LABELS[choice.scoreKind] ? choice.scoreKind : 'wrong';
+
+  return `
+    <div class="row q-choice" style="align-items:flex-end">
+      <label style="flex:1">الخيار
+        <input type="text" class="q-choice-text" maxlength="${maxLength}" value="${esc(choice.text ?? '')}" />
+      </label>
+      <label>الدرجة
+        <select class="q-choice-kind">
+          ${Object.entries(QUIZ_SCORE_LABELS)
+            .map(
+              ([value, label]) =>
+                `<option value="${value}" ${value === kind ? 'selected' : ''}>${esc(label)}</option>`,
+            )
+            .join('')}
+        </select>
+      </label>
+      <button type="button" class="small secondary q-choice-remove">حذف الخيار</button>
+    </div>
+  `;
+}
+
+function quizQuestionCardHtml(question, index, limits, isNew = false) {
+  const choices = question?.choices?.length
+    ? question.choices
+    : [
+        { text: '', scoreKind: 'full' },
+        { text: '', scoreKind: 'wrong' },
+      ];
+
+  return `
+    <div class="type-card quiz-question" ${isNew ? 'data-new-question="1"' : `data-question="${question.id}"`}>
+      <div class="row" style="align-items:center">
+        <h3 style="flex:1;margin:0">${isNew ? 'إضافة سؤال جديد' : `السؤال ${index + 1}`}</h3>
+        ${
+          isNew
+            ? ''
+            : `<button type="button" class="small secondary q-move-up">▲ أعلى</button>
+               <button type="button" class="small secondary q-move-down">▼ أسفل</button>
+               <button type="button" class="small danger q-delete">حذف السؤال</button>`
+        }
+      </div>
+      <div class="row">
+        <label style="flex:1">نص السؤال
+          <textarea class="q-prompt" maxlength="${limits.maxPrompt}">${esc(question?.prompt ?? '')}</textarea>
+        </label>
+        <label>المدة (ثانية)
+          <input type="number" class="q-duration" min="${limits.minDuration}" max="${limits.maxDuration}" value="${question?.durationSeconds ?? 30}" />
+        </label>
+      </div>
+      <div class="q-choices">
+        ${choices.map((choice) => quizChoiceRowHtml(choice, limits.maxChoiceText)).join('')}
+      </div>
+      <div class="row" style="margin-top:6px">
+        <button type="button" class="small secondary q-add-choice">إضافة خيار</button>
+        <button type="button" class="small q-save">${isNew ? 'إضافة السؤال' : 'حفظ السؤال'}</button>
+      </div>
+    </div>
+  `;
+}
+
+function quizEmbedFieldsHtml(prefix, data, { withButton = false } = {}) {
+  return `
+    <div class="row">
+      <label style="flex:1">العنوان
+        <input type="text" class="${prefix}-title" maxlength="256" value="${esc(data.title ?? '')}" />
+      </label>
+      <label>اللون
+        <input type="color" class="${prefix}-color" value="${esc(quizColorHex(data.color))}" />
+      </label>
+    </div>
+    <div class="row">
+      <label style="flex:1">الوصف
+        <textarea class="${prefix}-description" maxlength="4000">${esc(data.description ?? '')}</textarea>
+      </label>
+    </div>
+    <div class="row">
+      <label style="flex:1">رابط الصورة
+        <input type="text" class="${prefix}-image" maxlength="1000" value="${esc(data.image ?? '')}" placeholder="https://..." />
+      </label>
+      <label style="flex:1">رابط الصورة المصغرة
+        <input type="text" class="${prefix}-thumbnail" maxlength="1000" value="${esc(data.thumbnail ?? '')}" placeholder="https://..." />
+      </label>
+    </div>
+    <div class="row">
+      <label style="flex:1">الفوتر
+        <input type="text" class="${prefix}-footer" maxlength="2048" value="${esc(data.footer ?? '')}" />
+      </label>
+      ${
+        withButton
+          ? `<label>نص زر البدء
+               <input type="text" class="${prefix}-button-label" maxlength="80" value="${esc(data.buttonLabel ?? '')}" />
+             </label>`
+          : ''
+      }
+    </div>
+  `;
+}
+
+function readQuizEmbedFields(prefix, { withButton = false } = {}) {
+  const value = (suffix) => {
+    const element = document.querySelector(`.${prefix}-${suffix}`);
+    return element ? element.value : '';
+  };
+
+  return {
+    title: value('title').trim(),
+    description: value('description').trim(),
+    color: value('color').trim(),
+    image: value('image').trim() || null,
+    thumbnail: value('thumbnail').trim() || null,
+    footer: value('footer').trim() || null,
+    ...(withButton ? { buttonLabel: value('button-label').trim() } : {}),
+  };
+}
+
+function quizRoleOptions(rolesList, selected) {
+  return [
+    '<option value="">بدون</option>',
+    ...rolesList.map(
+      (role) =>
+        `<option value="${esc(role.id)}" ${role.id === selected ? 'selected' : ''}>${esc(role.name)}</option>`,
+    ),
+  ].join('');
+}
+
+async function renderQuiz() {
+  const data = await api('/api/panel/quiz');
+  const target = view();
+
+  if (!data.ok) {
+    target.innerHTML = `<p class="error">${esc(errorText(data))}</p>`;
+    return;
+  }
+
+  const { settings, questions, rolesList, channelsList, limits } = data;
+
+  target.innerHTML = `
+    <div class="card">
+      <h2>إعدادات الكويز</h2>
+      <p class="muted">أمر \`quiz @عضو\` يشيل كل رتب العضو، يعطيه رتبة الكويز اللي تخفي عنه كل الرومات إلا روم الكويز، ويرسل له إمبيد البدء مع الزر. تأكد أن رتبة البوت فوق رتبة الكويز.</p>
+      <div class="row">
+        <label>رتبة الكويز
+          <select id="quiz-role">${quizRoleOptions(rolesList, settings.roleId)}</select>
+        </label>
+        <label>روم الكويز (الوحيدة اللي تبقى ظاهرة)
+          <select id="quiz-channel">${channelOptions(channelsList, settings.channelId)}</select>
+        </label>
+        <label>روم التقارير (اختياري)
+          <select id="quiz-report-channel">${channelOptions(channelsList, settings.reportChannelId)}</select>
+        </label>
+        <label>ثواني قبل إرجاع الرتب
+          <input type="number" id="quiz-end-delay" min="${limits.minEndDelay}" max="${limits.maxEndDelay}" value="${settings.endDelaySeconds}" />
+        </label>
+      </div>
+      <div class="grid">
+        <div class="stat">
+          <div class="label">المتغيرات المتاحة في النصوص</div>
+          <div class="muted">{member} · {server} · {score} · {total} · {seconds}</div>
+        </div>
+        <div class="stat">
+          <div class="label">الدرجة النهائية</div>
+          <div class="muted">دائمًا من 10 مهما كان عدد الأسئلة — الخيار الكامل يأخذ حصة السؤال ونصف الدرجة يأخذ نصفها.</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>إمبيد البدء</h2>
+      ${quizEmbedFieldsHtml('start', settings.startEmbed, { withButton: true })}
+    </div>
+
+    <div class="card">
+      <h2>الإمبيد الختامي</h2>
+      ${quizEmbedFieldsHtml('end', settings.endEmbed)}
+    </div>
+
+    <div class="row">
+      <button id="quiz-settings-save">حفظ إعدادات الكويز</button>
+    </div>
+
+    <div class="card">
+      <h2>الأسئلة (${questions.length})</h2>
+      <p class="muted">كل سؤال له مدة بالثواني، وخياراته من 2 إلى ${limits.maxChoices}. يُرسل البوت الأسئلة واحدًا واحدًا؛ إذا أجاب العضو أو انتهى الوقت ينتقل للسؤال التالي بدون كشف صحة الإجابة.</p>
+      <div id="quiz-questions">
+        ${
+          questions.length
+            ? questions
+                .map((question, index) =>
+                  quizQuestionCardHtml(question, index, limits),
+                )
+                .join('')
+            : '<p class="muted">ما فيه أسئلة بعد. أضف أول سؤال تحت.</p>'
+        }
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>إضافة سؤال</h2>
+      <div id="quiz-new-question">
+        ${quizQuestionCardHtml(null, questions.length, limits, true)}
+      </div>
+    </div>
+  `;
+
+  const bindQuestionCard = (card) => {
+    const choicesBox = card.querySelector('.q-choices');
+
+    card.addEventListener('click', (event) => {
+      const removeButton = event.target.closest('.q-choice-remove');
+
+      if (removeButton) {
+        const rows = card.querySelectorAll('.q-choice');
+        if (rows.length <= 2) {
+          toast('لازم خيارين على الأقل.', 'bad');
+          return;
+        }
+        removeButton.closest('.q-choice')?.remove();
+        return;
+      }
+
+      if (event.target.closest('.q-add-choice')) {
+        const rows = card.querySelectorAll('.q-choice');
+        if (rows.length >= limits.maxChoices) {
+          toast(`أقصى عدد خيارات ${limits.maxChoices}.`, 'bad');
+          return;
+        }
+        choicesBox.insertAdjacentHTML(
+          'beforeend',
+          quizChoiceRowHtml(
+            { text: '', scoreKind: rows.length === 0 ? 'full' : 'wrong' },
+            limits.maxChoiceText,
+          ),
+        );
+      }
+    });
+
+    card.querySelector('.q-save').addEventListener('click', async () => {
+      const choices = [...card.querySelectorAll('.q-choice')].map((row) => ({
+        text: row.querySelector('.q-choice-text').value.trim(),
+        scoreKind: row.querySelector('.q-choice-kind').value,
+      }));
+      const body = {
+        prompt: card.querySelector('.q-prompt').value.trim(),
+        durationSeconds: Number(card.querySelector('.q-duration').value),
+        choices,
+      };
+
+      if (card.dataset.question) body.id = Number(card.dataset.question);
+
+      const result = await api('/api/panel/quiz/question', { method: 'POST', body });
+
+      if (!result.ok) {
+        toast(errorText(result), 'bad');
+        return;
+      }
+
+      toast(card.dataset.question ? 'انحفظ السؤال.' : 'انضاف السؤال.');
+      renderQuiz();
+    });
+
+    if (card.dataset.question) {
+      const id = Number(card.dataset.question);
+
+      card.querySelector('.q-delete')?.addEventListener('click', async () => {
+        if (!window.confirm('نحذف هذا السؤال؟')) return;
+
+        const result = await api('/api/panel/quiz/question/delete', {
+          method: 'POST',
+          body: { id },
+        });
+
+        if (!result.ok) {
+          toast(errorText(result), 'bad');
+          return;
+        }
+
+        toast('انحذف السؤال.');
+        renderQuiz();
+      });
+
+      const move = async (direction) => {
+        const result = await api('/api/panel/quiz/question/move', {
+          method: 'POST',
+          body: { id, direction },
+        });
+
+        if (!result.ok) {
+          toast(errorText(result), 'bad');
+          return;
+        }
+
+        renderQuiz();
+      };
+
+      card.querySelector('.q-move-up')?.addEventListener('click', () => move('up'));
+      card.querySelector('.q-move-down')?.addEventListener('click', () => move('down'));
+    }
+  };
+
+  target.querySelectorAll('[data-question], [data-new-question]').forEach(bindQuestionCard);
+
+  document.getElementById('quiz-settings-save').addEventListener('click', async () => {
+    const result = await api('/api/panel/quiz/settings', {
+      method: 'POST',
+      body: {
+        roleId: document.getElementById('quiz-role').value || null,
+        channelId: document.getElementById('quiz-channel').value || null,
+        reportChannelId: document.getElementById('quiz-report-channel').value || null,
+        endDelaySeconds: Number(document.getElementById('quiz-end-delay').value),
+        startEmbed: readQuizEmbedFields('start', { withButton: true }),
+        endEmbed: readQuizEmbedFields('end'),
+      },
+    });
+
+    if (!result.ok) {
+      toast(errorText(result), 'bad');
+      return;
+    }
+
+    const failed = result.reconcile?.failed?.length ?? 0;
+
+    if (result.reconcile?.error || failed > 0) {
+      toast(
+        result.reconcile?.error
+          ? `انحفظت الإعدادات بس فشل تطبيق الإخفاء: ${result.reconcile.error}`
+          : `انحفظت الإعدادات بس ${failed} قناة ما انضبطت.`,
+        'bad',
+      );
+    } else {
+      toast('انحفظت إعدادات الكويز.');
+    }
+
+    renderQuiz();
   });
 }
 

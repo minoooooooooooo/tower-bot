@@ -4,6 +4,7 @@ import { createLogger } from '../lib/logger.js';
 import { runCommand } from '../lib/run-command.js';
 import { EXPORT_BUTTON_PREFIX, handleExportInteraction } from '../services/report-runner.js';
 import { GRAVEYARD_PREFIX, handleGraveyardButton } from '../services/graveyard-panel.js';
+import { QUIZ_PREFIX, handleQuizComponent } from '../services/quiz.js';
 import { RENTAL_PREFIX, handleRentalButton } from '../services/rental-buttons.js';
 import {
   TICKET_PREFIX,
@@ -55,11 +56,29 @@ export default {
         } catch (error) {
           logger.error(`Graveyard button failed for "${interaction.customId}"`, error);
         }
+      } else if (String(interaction.customId).startsWith(QUIZ_PREFIX)) {
+        try {
+          await handleQuizComponent(interaction, client);
+        } catch (error) {
+          logger.error(`Quiz button failed for "${interaction.customId}"`, error);
+        }
       } else if (String(interaction.customId).startsWith(TICKET_PREFIX)) {
         try {
           await handleTicketButton(interaction);
         } catch (error) {
           logger.error(`Ticket button failed for "${interaction.customId}"`, error);
+        }
+      }
+
+      return;
+    }
+
+    if (typeof interaction.isStringSelectMenu === 'function' && interaction.isStringSelectMenu()) {
+      if (String(interaction.customId).startsWith(QUIZ_PREFIX)) {
+        try {
+          await handleQuizComponent(interaction, client);
+        } catch (error) {
+          logger.error(`Quiz select failed for "${interaction.customId}"`, error);
         }
       }
 

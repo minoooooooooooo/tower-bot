@@ -1,6 +1,7 @@
 import { applyCreationRules } from '../services/exile.js';
 import { applyGraveyardCreationRules } from '../services/graveyard.js';
 import { applyMuteRules } from '../services/moderation.js';
+import { applyQuizCreationRules } from '../services/quiz.js';
 
 /**
  * A channel created after setup must not become a loophole. Every service
@@ -14,6 +15,7 @@ export default {
 
     await applyCreationRules(channel);
     await applyGraveyardCreationRules(channel);
+    await applyQuizCreationRules(channel);
     await applyMuteRules(channel);
   },
 };

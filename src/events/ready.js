@@ -13,6 +13,7 @@ import { startEarningsScheduler } from '../services/earnings-scheduler.js';
 import { startRentalScheduler } from '../services/rental-scheduler.js';
 import { startRotationScheduler } from '../services/store-rotation-scheduler.js';
 import { startAuctionScheduler } from '../services/auction-scheduler.js';
+import { initQuiz, recoverUnfinishedQuizzes } from '../services/quiz.js';
 import { linkedPoints } from '../services/ebot-vex.js';
 import { ensureCoinBackfill } from '../services/profile-store.js';
 import {
@@ -34,6 +35,20 @@ export default {
       status: 'online',
       activities: [{ name: `${config.prefix}help | /help`, type: ActivityType.Watching }],
     });
+
+    // A restart during a quiz must give the member their roles back before
+    // anything else can touch the server.
+    initQuiz(client);
+
+    try {
+      const recovered = await recoverUnfinishedQuizzes(client);
+
+      if (recovered > 0) {
+        logger.warn(`Closed ${recovered} unfinished quiz session(s) after restart`);
+      }
+    } catch (error) {
+      logger.warn(`Could not recover unfinished quiz sessions: ${error.message}`);
+    }
 
     startBirthdayScheduler(client);
     startSummaryScheduler(client);
