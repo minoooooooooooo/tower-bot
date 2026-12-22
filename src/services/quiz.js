@@ -193,6 +193,21 @@ function buildStartComponents(sessionId, buttonLabel) {
   return [new ActionRowBuilder().addComponents(button)];
 }
 
+/**
+ * Fisher-Yates shuffle used so a quiz question's choices are never presented
+ * in the same order they were configured. Returns a new array.
+ */
+export function shuffleQuizChoices(choices = [], random = Math.random) {
+  const copy = Array.isArray(choices) ? [...choices] : [];
+
+  for (let index = copy.length - 1; index > 0; index -= 1) {
+    const swap = Math.floor(random() * (index + 1));
+    [copy[index], copy[swap]] = [copy[swap], copy[index]];
+  }
+
+  return copy;
+}
+
 function buildQuestionComponents(sessionId, index, choices) {
   const menu = new StringSelectMenuBuilder()
     .setCustomId(`${QUIZ_ANSWER_PREFIX}${sessionId}:${index}`)
@@ -551,11 +566,15 @@ export async function startQuizForMember(guild, member, { actorId = null } = {})
     id: question.id,
     prompt: question.prompt,
     durationSeconds: question.durationSeconds,
-    choices: question.choices.map((choice) => ({
-      id: choice.id,
-      text: choice.text,
-      scoreKind: choice.scoreKind,
-    })),
+    // Shuffle once when the attempt is created and persist that order with the
+    // attempt, so the answers and report stay tied to what the member saw.
+    choices: shuffleQuizChoices(
+      question.choices.map((choice) => ({
+        id: choice.id,
+        text: choice.text,
+        scoreKind: choice.scoreKind,
+      })),
+    ),
   }));
   const sessionId = randomBytes(6).toString('hex');
   const reportChannelId = settings.reportChannelId || channel.id;
