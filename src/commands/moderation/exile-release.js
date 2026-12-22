@@ -10,6 +10,7 @@ import {
   manageableRoleProblem,
   removeExileRoles,
   resolveAccessRole,
+  restoreExileRoles,
   sendExileLog,
 } from '../../services/exile.js';
 import {
@@ -172,11 +173,28 @@ export default {
       return;
     }
 
-    const access = await restoreAccessRole(
-      ctx.guild,
-      member,
-      ctx.user.tag ?? ctx.user.username,
-    );
+    const actor = ctx.user.tag ?? ctx.user.username;
+    const hasSnapshot = Array.isArray(active.originalRoleIds);
+    let access = { restored: false, failed: null };
+    let restore = null;
+
+    if (hasSnapshot) {
+      try {
+        restore = await restoreExileRoles(
+          member,
+          active.originalRoleIds,
+          `فك العزل بواسطة ${actor}`,
+        );
+      } catch (error) {
+        restore = {
+          restoredCount: 0,
+          restoredRoleIds: [],
+          failures: [{ roleId: null, message: error.message }],
+        };
+      }
+    } else {
+      access = await restoreAccessRole(ctx.guild, member, actor);
+    }
 
     releaseActiveExile({
       guildId: ctx.guildId,
@@ -203,9 +221,23 @@ export default {
       `السبب: ${reason || 'بدون سبب'}`,
     ];
 
-    if (access.restored) lines.push(`رجّعت <@&${EXILE_ACCESS_ROLE_ID}>.`);
-    if (access.failed) {
-      lines.push('', `⚠️ ما قدرت أرجّع <@&${EXILE_ACCESS_ROLE_ID}>: ${access.failed}`);
+    if (restore) {
+      if (restore.restoredCount > 0) {
+        lines.push(`رجّعت **${restore.restoredCount}** من رتبه الأصلية.`);
+      } else if (restore.failures.length === 0) {
+        lines.push('ما كان فيه رتب أصلية ترجع.');
+      }
+      if (restore.failures.length > 0) {
+        lines.push(
+          '',
+          `⚠️ ما قدرت أرجّع **${restore.failures.length}** رتبة أصلية؛ راجع ترتيب رتبتي.`,
+        );
+      }
+    } else {
+      if (access.restored) lines.push(`رجّعت <@&${EXILE_ACCESS_ROLE_ID}>.`);
+      if (access.failed) {
+        lines.push('', `⚠️ ما قدرت أرجّع <@&${EXILE_ACCESS_ROLE_ID}>: ${access.failed}`);
+      }
     }
 
     if (result.failed.length > 0) {

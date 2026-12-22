@@ -248,6 +248,18 @@ export function removeChannelFromExceptions(guildId, channelId) {
 
 // --- active exiles ----------------------------------------------------------
 
+function parseRoleIds(value) {
+  if (value === null || value === undefined) return null;
+
+  try {
+    const parsed = JSON.parse(value);
+    if (!Array.isArray(parsed)) return null;
+    return parsed.filter((id) => typeof id === 'string' && id);
+  } catch {
+    return null;
+  }
+}
+
 function mapExile(row) {
   if (!row) return null;
 
@@ -263,6 +275,7 @@ function mapExile(row) {
     releasedBy: row.released_by,
     releasedAt: row.released_at,
     releaseReason: row.release_reason,
+    originalRoleIds: parseRoleIds(row.original_role_ids),
   };
 }
 
@@ -295,13 +308,24 @@ export function countActiveExiles(guildId) {
   );
 }
 
-export function createExile({ guildId, userId, level, roleId, reason, createdBy }) {
+export function createExile({
+  guildId,
+  userId,
+  level,
+  roleId,
+  reason,
+  createdBy,
+  originalRoleIds,
+}) {
+  const storedRoles =
+    Array.isArray(originalRoleIds) ? JSON.stringify(originalRoleIds) : null;
   const info = getDb()
     .prepare(
-      `INSERT INTO exiles (guild_id, user_id, level, role_id, reason, created_by, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO exiles
+         (guild_id, user_id, level, role_id, reason, created_by, created_at, original_role_ids)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
     )
-    .run(guildId, userId, level, roleId, reason ?? null, createdBy, Date.now());
+    .run(guildId, userId, level, roleId, reason ?? null, createdBy, Date.now(), storedRoles);
 
   return mapExile(
     getDb().prepare('SELECT * FROM exiles WHERE id = ?').get(Number(info.lastInsertRowid)),
@@ -309,13 +333,39 @@ export function createExile({ guildId, userId, level, roleId, reason, createdBy 
 }
 
 /** Changing a level keeps one active row instead of stacking exiles. */
-export function updateActiveExile({ guildId, userId, level, roleId, reason, createdBy }) {
-  getDb()
-    .prepare(
-      `UPDATE exiles SET level = ?, role_id = ?, reason = ?, created_by = ?
-       WHERE guild_id = ? AND user_id = ? AND released_at IS NULL`,
-    )
-    .run(level, roleId, reason ?? null, createdBy, guildId, userId);
+export function updateActiveExile({
+  guildId,
+  userId,
+  level,
+  roleId,
+  reason,
+  createdBy,
+  originalRoleIds,
+}) {
+  if (Array.isArray(originalRoleIds)) {
+    getDb()
+      .prepare(
+        `UPDATE exiles
+         SET level = ?, role_id = ?, reason = ?, created_by = ?, original_role_ids = ?
+         WHERE guild_id = ? AND user_id = ? AND released_at IS NULL`,
+      )
+      .run(
+        level,
+        roleId,
+        reason ?? null,
+        createdBy,
+        JSON.stringify(originalRoleIds),
+        guildId,
+        userId,
+      );
+  } else {
+    getDb()
+      .prepare(
+        `UPDATE exiles SET level = ?, role_id = ?, reason = ?, created_by = ?
+         WHERE guild_id = ? AND user_id = ? AND released_at IS NULL`,
+      )
+      .run(level, roleId, reason ?? null, createdBy, guildId, userId);
+  }
 
   return getActiveExile(guildId, userId);
 }

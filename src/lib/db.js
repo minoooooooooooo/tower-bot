@@ -244,7 +244,8 @@ const SCHEMA = `
     created_at     INTEGER NOT NULL,
     released_by    TEXT,
     released_at    INTEGER,
-    release_reason TEXT
+    release_reason TEXT,
+    original_role_ids TEXT
   );
 
   CREATE INDEX IF NOT EXISTS idx_exiles_guild
@@ -278,7 +279,8 @@ const SCHEMA = `
     removed_access_role INTEGER NOT NULL DEFAULT 0,
     released_by         TEXT,
     released_at         INTEGER,
-    release_reason      TEXT
+    release_reason      TEXT,
+    original_role_ids   TEXT
   );
 
   CREATE INDEX IF NOT EXISTS idx_graveyard_records_guild
@@ -983,6 +985,8 @@ const SCHEMA = `
 // touch existing tables, so they are applied with ALTER TABLE on startup.
 const COLUMN_MIGRATIONS = [
   ['graveyard_settings', 'panel_message_id', 'TEXT'],
+  ['graveyard_records', 'original_role_ids', 'TEXT'],
+  ['exiles', 'original_role_ids', 'TEXT'],
   ['guild_settings', 'birthday_channel_id', 'TEXT'],
   ['guild_settings', 'birthday_message', 'TEXT'],
   ['guild_settings', 'birthday_gif_url', 'TEXT'],

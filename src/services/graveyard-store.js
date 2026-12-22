@@ -13,6 +13,18 @@ function mapSettings(row) {
   };
 }
 
+function parseRoleIds(value) {
+  if (value === null || value === undefined) return null;
+
+  try {
+    const parsed = JSON.parse(value);
+    if (!Array.isArray(parsed)) return null;
+    return parsed.filter((id) => typeof id === 'string' && id);
+  } catch {
+    return null;
+  }
+}
+
 function mapRecord(row) {
   if (!row) return null;
 
@@ -24,6 +36,7 @@ function mapRecord(row) {
     buriedAt: row.buried_at,
     reason: row.reason ?? null,
     removedAccessRole: Boolean(row.removed_access_role),
+    originalRoleIds: parseRoleIds(row.original_role_ids),
     releasedBy: row.released_by ?? null,
     releasedAt: row.released_at ?? null,
     releaseReason: row.release_reason ?? null,
@@ -121,18 +134,30 @@ export function createGraveyardRecord({
   buriedAt = Date.now(),
   reason = null,
   removedAccessRole = false,
+  originalRoleIds = null,
 }) {
   const existing = getActiveGraveyard(guildId, userId);
 
   if (existing) return existing;
 
+  const storedRoles =
+    Array.isArray(originalRoleIds) ? JSON.stringify(originalRoleIds) : null;
+
   getDb()
     .prepare(
       `INSERT INTO graveyard_records
-         (guild_id, user_id, role_id, buried_at, reason, removed_access_role)
-       VALUES (?, ?, ?, ?, ?, ?)`,
+         (guild_id, user_id, role_id, buried_at, reason, removed_access_role, original_role_ids)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
     )
-    .run(guildId, userId, roleId, buriedAt, reason ?? null, removedAccessRole ? 1 : 0);
+    .run(
+      guildId,
+      userId,
+      roleId,
+      buriedAt,
+      reason ?? null,
+      removedAccessRole ? 1 : 0,
+      storedRoles,
+    );
 
   return getActiveGraveyard(guildId, userId);
 }

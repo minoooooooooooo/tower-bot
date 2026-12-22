@@ -221,12 +221,11 @@ export default {
       return;
     }
 
-    // The all-access role allows View Channel everywhere, so leaving it on
-    // would defeat the exile. It is only skipped when it is itself one of the
-    // configured exile roles, in which case assignExileRole owns it.
+    // The all-access role allows View Channel everywhere, so it must be
+    // removable too. It is only skipped as the fixed access role when it is
+    // itself one of the configured exile roles.
     const accessIsExileRole = allExileRoleIds(ctx.guildId).includes(EXILE_ACCESS_ROLE_ID);
     const accessRole = accessIsExileRole ? null : await resolveAccessRole(ctx.guild);
-    let accessRemovedNow = false;
 
     if (accessRole) {
       const accessIssue = manageableRoleProblem(ctx.guild, accessRole);
@@ -239,28 +238,14 @@ export default {
         );
         return;
       }
-
-      if (member.roles.cache.has(accessRole.id)) {
-        try {
-          await member.roles.remove(
-            accessRole.id,
-            `عزل ${levelLabel(level)} بواسطة ${ctx.user.tag ?? ctx.user.username}`,
-          );
-          accessRemovedNow = true;
-        } catch (error) {
-          await fail(
-            ctx,
-            'ما قدرت أشيل رتبة الوصول الكامل',
-            `ديسكورد رفض يشيل ${accessRole}: ${error.message}. العضو ما انعزل.`,
-          );
-          return;
-        }
-      }
     }
 
     const active = getActiveExile(ctx.guildId, member.id);
     const sameLevel = active?.level === level;
     const auditReason = reason || active?.reason || null;
+    // A level change must keep the roles captured when the exile first began.
+    // Legacy active records have no snapshot yet, so the first swap captures one.
+    const hadSnapshot = Boolean(active && Array.isArray(active.originalRoleIds));
 
     let assigned;
 
@@ -271,18 +256,10 @@ export default {
         `عزل ${levelLabel(level)} بواسطة ${ctx.user.tag ?? ctx.user.username}`,
       );
     } catch (error) {
-      // Do not leave a member without their all-access role when the exile
-      // itself failed. Nothing was recorded, so this must be undone.
-      if (accessRemovedNow && accessRole && !member.roles.cache.has(accessRole.id)) {
-        await member.roles
-          .add(accessRole.id, 'إرجاع بعد عزل فاشل')
-          .catch(() => null);
-      }
-
       await fail(
         ctx,
         'ما قدرت أعطي الرتبة',
-        `ديسكورد رفض التغيير: ${error.message}. تأكد أن رتبتي فوق ${role} وعندي **إدارة الرتب**.`,
+        `ما قدرت أبدّل رتب ${member} بالكامل: ${error.message}. رجّعت رتبه الأصلية وما تغيّر شي.`,
       );
       return;
     }
@@ -295,6 +272,7 @@ export default {
         roleId: role.id,
         reason: auditReason,
         createdBy: ctx.user.id,
+        originalRoleIds: hadSnapshot ? undefined : assigned.originalRoleIds,
       });
     } else {
       createExile({
@@ -304,6 +282,7 @@ export default {
         roleId: role.id,
         reason: auditReason,
         createdBy: ctx.user.id,
+        originalRoleIds: assigned.originalRoleIds,
       });
     }
 
@@ -342,6 +321,7 @@ export default {
       active
         ? `المستوى السابق: **${levelLabel(active.level)}**.`
         : 'كل القنوات مخفية عنه إلا استثناءات هذا المستوى.',
+      'شلت باقي رتبه وبترجع كلها له عند فك العزل.',
       `السبب: ${auditReason || '—'}`,
     ];
 

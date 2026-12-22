@@ -212,6 +212,12 @@ export async function handleGraveyardButton(interaction) {
   if (result.accessFailed) {
     lines.push(`⚠️ ما قدرت أرجّع رتبة الوصول الكامل: ${result.accessFailed}`);
   }
+  if (result.rolesRestored > 0) {
+    lines.push(`ورجعت لك **${result.rolesRestored}** من رتبك الأصلية.`);
+  }
+  if (result.restoreFailures?.length > 0) {
+    lines.push(`⚠️ ما قدرت أرجّع **${result.restoreFailures.length}** من رتبك الأصلية.`);
+  }
 
   await interaction
     .editReply({ content: lines.join('\n'), allowedMentions: { parse: [] } })

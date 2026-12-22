@@ -973,22 +973,29 @@ one role, removing any other exile role first.
 
 Behavior that must be preserved:
 
-- **One role at a time.** `assignExileRole` removes every other role from
-  `allExileRoleIds` (mapped levels plus set-up roles) before adding the chosen one.
-  Levels are severity only — there is no timer and no automatic expiry.
-- **The fixed all-access role is removed explicitly.** `EXILE_ACCESS_ROLE_ID`
-  (`1402366805153939667`) grants View Channel everywhere, so channel overwrites
-  cannot contain a member who still holds it. `/exile` removes it before assigning
-  the exile role and restores it if the assignment fails; `/exile-release` adds it
-  back (active release and stale-role cleanup). An access role the bot cannot manage
-  (above its own role, managed by an integration) blocks `/exile` with a refusal
-  instead of producing an ineffective exile. If that id is itself configured as an
-  exile role, the guard skips the special handling and `assignExileRole` owns it.
+- **One role at a time and full role swap.** `assignExileRole` uses
+  `services/role-swap.js` to snapshot every held role except `@everyone` and all
+  exile roles (`allExileRoleIds` plus the chosen role), remove every manageable
+  role (not managed by an integration, below the bot), and add only the chosen
+  role. Changing a level updates the same active row and keeps the existing
+  `original_role_ids` snapshot; legacy active rows gain a snapshot on their next
+  level change. If a removal/add fails, `applyHidingRole` rolls the member back to
+  the exact roles they had before the call and no record is written. Levels are
+  severity only — there is no timer and no automatic expiry.
+- **Snapshot storage and release.** `exiles.original_role_ids` is JSON (NULL on
+  legacy rows). `/exile-release` removes every exile role, then for snapshot rows
+  `restoreRoleSet` removes roles gained during exile and re-adds every missing
+  original role (deleted roles are skipped, failures reported). Legacy rows (NULL
+  snapshot) keep the access-role fallback. The fixed all-access role
+  `EXILE_ACCESS_ROLE_ID` (`1402366805153939667`) is part of the normal strip and
+  snapshot, so it comes back automatically when the member had it; if it is
+  unmanageable (above the bot or integration-managed) `/exile` still refuses
+  before touching any role.
 - **Schema:** `exile_settings` (log channel), `exile_setups` (a role was configured),
   `exile_roles` (one role per level, unique per guild), `exile_channels` (per-role
-  exceptions), `exiles` (active rows plus released rows). A partial unique index
-  (`WHERE released_at IS NULL`) allows re-exiling after release but never two active
-  rows for one member.
+  exceptions), `exiles` (active rows plus released rows and `original_role_ids`). A
+  partial unique index (`WHERE released_at IS NULL`) allows re-exiling after release
+  but never two active rows for one member.
 - **`exile_setups` is separate from `exile_channels` on purpose.** A setup with zero
   exceptions stores no channel rows, and "no rows" must not be read as "never set up".
   `/exile` refuses a mapped role that was never configured, because it would hide
@@ -1037,21 +1044,25 @@ Behavior that must be preserved:
 
 - **Schema:** `graveyard_settings` (one row per guild: `role_id`, `channel_id`,
   `panel_message_id`, `configured_at`, `updated_at`) and `graveyard_records` (the active
-  burial plus released history, including `removed_access_role`). A partial unique index
-  (`WHERE released_at IS NULL`) allows re-burial after release but never two active rows
-  per member.
+  burial plus released history, including `removed_access_role` and
+  `original_role_ids` JSON). A partial unique index (`WHERE released_at IS NULL`)
+  allows re-burial after release but never two active rows per member.
 - **Revive button panel:** `/graveyard-setup` and every scheduler tick ensure the
   configured channel contains an auto-posted Arabic embed with a primary button
   (`graveyard:revive`). The panel message id is stored so it is edited in place, and
-  recreated if deleted or the setup channel changes. Clicking it removes the member's
-  graveyard role (restoring the access role as usual) and charges **5 coins** via
-  `services/coin-debt.js`: if the balance is short, the paid part is deducted and the
-  remainder is saved in `coin_debts`; every later coin credit (earnings, activity,
-  transfers, refunds, auctions, admin/panel coin additions, level rewards) repays the
-  debt first with a `debt_repay` ledger row. Ledger labels: `graveyard_revive`,
-  `debt_repay`.
-- **Burial is automatic and only adds the role.** `graveyard-scheduler.js` polls every
-  30 minutes (and once on ready). A member is eligible when unseen for
+  recreated if deleted or the setup channel changes. Clicking it runs
+  `reviveGraveyardMember` (restoring exact original roles / legacy access role) and
+  charges **5 coins** via `services/coin-debt.js`: if the balance is short, the paid
+  part is deducted and the remainder is saved in `coin_debts`; every later coin credit
+  (earnings, activity, transfers, refunds, auctions, admin/panel coin additions, level
+  rewards) repays the debt first with a `debt_repay` ledger row. Ledger labels:
+  `graveyard_revive`, `debt_repay`.
+- **Burial is automatic and swaps to the graveyard role only.** `graveyard-scheduler.js`
+  polls every 30 minutes (and once on ready). Eligible members and adopted existing
+  holders are snapshotted (all held roles except `@everyone` and the graveyard role),
+  stripped of every manageable role through `services/role-swap.js`, and given only the
+  graveyard role. If the swap or record write fails, the member is rolled back to their
+  exact previous roles and `failed` increments. A member is eligible when unseen for
   `GRAVEYARD_UNSEEN_MS` (7 days). Last seen is the latest of:
   `activity_members.last_active_at` (messages, voice finish, live presence),
   `activity_voice_sessions.last_seen_at` (open voice heartbeat),
@@ -1068,19 +1079,22 @@ Behavior that must be preserved:
 - **Skipped members:** bots, the server owner, anyone with **Administrator**, the bot
   itself, and members whose highest role is at or above the bot's. `member.roles.add`
   needs the bot's role above the graveyard role and **Manage Roles**.
-- **Access role:** `EXILE_ACCESS_ROLE_ID` (`1402366805153939667`) is removed before
-  adding the graveyard role, because its View Channel allow defeats the hide. The
-  record stores `removed_access_role`; if adding the graveyard role fails, the access
-  role is restored. If the access role is unmanageable the burial is counted as failed
-  and skipped. `/graveyard-revive` restores it when the record says it was removed
-  (unless the graveyard role itself is that id).
-- **Removal is manual only.** The scheduler never removes the graveyard role for
-  activity. `/graveyard-revive` removes the role(s), only marks release after checking
-  the cache no longer holds the role, restores the access role and writes a released
-  row (or closes the active one). The scheduler closes active rows when the role was
-  manually removed or the member left (reason recorded, release timestamp becomes the
-  fresh-week grace baseline). Adopting an existing graveyard role creates an active row
-  with reason "رتبة المقبرة موجودة مسبقًا".
+- **Access role:** `EXILE_ACCESS_ROLE_ID` (`1402366805153939667`) is removed by the
+  same full role swap whenever the member held it (its View Channel allow would defeat
+  the hide); `removed_access_role` stays for legacy rows and reporting
+  compatibility. If the access role is unmanageable the burial is counted as failed
+  and skipped.
+- **Removal and revival are snapshot-driven.** The scheduler never removes the
+  graveyard role for activity. `/graveyard-revive`, the revive button, and scheduler
+  release on a manually removed role all restore `original_role_ids` exactly: remove
+  any graveyard role, drop roles gained while buried, and re-add missing original roles
+  (reporting failures). Legacy records with NULL `original_role_ids` keep the old
+  access-role-only revival fallback. `/graveyard-revive` only marks release after
+  checking the cache no longer holds the role and writes a released row (or closes the
+  active one). The scheduler closes active rows when the role was manually removed or
+  the member left (reason recorded, release timestamp becomes the fresh-week grace
+  baseline). Adopting an existing graveyard role snapshots/strips other roles and
+  creates an active row with reason "رتبة المقبرة موجودة مسبقًا".
 - **`channelDelete` clears `channel_id`** when the configured ticket channel is deleted
   (role stays). Until setup is re-run the scheduler and creation rules pause
   (`unconfigured`). `guildMemberRemove` releases the active row automatically like

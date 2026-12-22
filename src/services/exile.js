@@ -9,6 +9,11 @@ import {
   listExceptionIds,
   listSetUpRoles,
 } from './exile-store.js';
+import {
+  applyHidingRole,
+  captureOriginalRoleIds,
+  restoreRoleSet,
+} from './role-swap.js';
 
 const logger = createLogger('exile');
 
@@ -327,36 +332,48 @@ export async function applyCreationRules(channel) {
 }
 
 /**
- * Adds the chosen level role and removes every other exile role, so a member
- * never accumulates levels. Returns the removed role ids.
+ * Swaps the member down to the chosen exile role: every manageable role is
+ * removed, the chosen level role is added, and the original roles (minus every
+ * exile role) are returned so the caller can persist them for release.
  */
 export async function assignExileRole(member, roleId, reason) {
-  const ids = new Set(allExileRoleIds(member.guild.id));
-  ids.add(roleId);
+  const exclusionIds = new Set(allExileRoleIds(member.guild.id));
+  exclusionIds.add(roleId);
+  const originalRoleIds = captureOriginalRoleIds(member, {
+    excludeIds: [...exclusionIds],
+  });
+  const swap = await applyHidingRole(member, roleId, { reason: auditReason(reason) });
 
-  const removed = [];
-  const failed = [];
-
-  for (const id of ids) {
-    if (id === roleId) continue;
-    if (!member.roles.cache.has(id)) continue;
-
-    try {
-      await member.roles.remove(id, auditReason(reason));
-      removed.push(id);
-    } catch (error) {
-      failed.push({ roleId: id, message: error.message });
-    }
+  if (!swap.ok) {
+    const messages = [...swap.failures, ...swap.rollbackFailures]
+      .map((entry) => entry?.message)
+      .filter(Boolean);
+    const error = new Error(messages.join('؛ ') || 'ما قدرت أطبّق رتبة العزل.');
+    error.failures = swap.failures;
+    error.rollbackFailures = swap.rollbackFailures;
+    throw error;
   }
 
-  let added = false;
+  return {
+    added: swap.added,
+    removed: swap.removed,
+    failed: [],
+    originalRoleIds,
+  };
+}
 
-  if (!member.roles.cache.has(roleId)) {
-    await member.roles.add(roleId, auditReason(reason));
-    added = true;
-  }
+/** Restores the exact role snapshot captured when the exile started. */
+export async function restoreExileRoles(member, originalRoleIds, reason) {
+  const result = await restoreRoleSet(member, originalRoleIds, {
+    reason: auditReason(reason),
+  });
 
-  return { added, removed, failed };
+  return {
+    restoredCount: result.addedRoleIds.length,
+    restoredRoleIds: result.addedRoleIds,
+    removedExtraIds: result.removedExtraIds,
+    failures: result.failures,
+  };
 }
 
 /** Removes every exile role the member still holds. */

@@ -147,6 +147,15 @@ export default {
       lines.push(`⚠️ ما قدرت أرجّع رتبة الوصول الكامل: ${result.accessFailed}`);
     }
 
+    if (result.rolesRestored > 0) {
+      lines.push(`رجّعت **${result.rolesRestored}** من رتبه الأصلية.`);
+    }
+    if (result.restoreFailures?.length > 0) {
+      lines.push(
+        `⚠️ ما قدرت أرجّع **${result.restoreFailures.length}** رتبة أصلية؛ راجع ترتيب رتبتي.`,
+      );
+    }
+
     await done(ctx, 'تم الإحياء', lines.join('\n'));
   },
 };

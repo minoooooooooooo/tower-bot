@@ -11,6 +11,12 @@ import {
   roleProblem,
 } from './exile.js';
 import {
+  applyHidingRole,
+  captureOriginalRoleIds,
+  memberRoleIds,
+  restoreRoleSet,
+} from './role-swap.js';
+import {
   createGraveyardRecord,
   getActiveGraveyard,
   getGraveyardSettings,
@@ -202,6 +208,26 @@ export async function runGraveyardForGuild(guild, now = Date.now()) {
     }
 
     if (!member.roles?.cache?.has(record.roleId)) {
+      if (Array.isArray(record.originalRoleIds)) {
+        try {
+          const restored = await restoreRoleSet(member, record.originalRoleIds, {
+            reason: `إحياء المقبرة: الرتبة انشالت يدويًا${record.roleId ? ` (${record.roleId})` : ''}`,
+          });
+
+          if (restored.failures.length > 0) {
+            warnThrottled(
+              `manual-restore:${guild.id}:${member.id}`,
+              `Could not restore every graveyard role for ${member.id}: ${restored.failures[0].message}`,
+            );
+          }
+        } catch (error) {
+          warnThrottled(
+            `manual-restore:${guild.id}:${member.id}`,
+            `Could not restore graveyard roles for ${member.id}: ${error.message}`,
+          );
+        }
+      }
+
       releaseActiveGraveyard({
         guildId: guild.id,
         userId: record.userId,
@@ -218,18 +244,48 @@ export async function runGraveyardForGuild(guild, now = Date.now()) {
     if (member.user?.bot) continue;
     if (!member.roles?.cache?.has(role.id)) continue;
     if (activeByUser.has(member.id)) continue;
+    if (burialBlockReason(guild, member)) continue;
+
+    const beforeRoleIds = memberRoleIds(member);
+    const originalRoleIds = captureOriginalRoleIds(member, { excludeIds: [role.id] });
+    let swapped = false;
 
     try {
+      const swap = await applyHidingRole(member, role.id, {
+        reason: 'مقبرة: رتبة المقبرة موجودة مسبقًا',
+      });
+
+      if (!swap.ok) {
+        const message = [...swap.failures, ...swap.rollbackFailures]
+          .map((entry) => entry?.message)
+          .filter(Boolean)
+          .join('؛ ');
+        throw new Error(message || 'ما قدرت أبدّل الرتب.');
+      }
+
+      swapped = true;
+      const removedAccessNow =
+        role.id !== EXILE_ACCESS_ROLE_ID &&
+        originalRoleIds.includes(EXILE_ACCESS_ROLE_ID) &&
+        !member.roles?.cache?.has(EXILE_ACCESS_ROLE_ID);
       const record = createGraveyardRecord({
         guildId: guild.id,
         userId: member.id,
         roleId: role.id,
         buriedAt: now,
         reason: 'رتبة المقبرة موجودة مسبقًا',
+        removedAccessRole: removedAccessNow,
+        originalRoleIds,
       });
       activeByUser.set(member.id, record);
       adopted += 1;
     } catch (error) {
+      if (swapped) {
+        await restoreRoleSet(member, beforeRoleIds, {
+          reason: 'إرجاع بعد فشل اعتماد المقبرة',
+        }).catch(() => null);
+      }
+      failed += 1;
       warnThrottled(
         `adopt:${guild.id}:${member.id}`,
         `Could not record existing graveyard role for ${member.id}: ${error.message}`,
@@ -261,29 +317,40 @@ export async function runGraveyardForGuild(guild, now = Date.now()) {
 
     if (now - effectiveSeen < GRAVEYARD_UNSEEN_MS) continue;
 
-    let accessRemovedNow = false;
+    if (accessRole && member.roles?.cache?.has(accessRole.id)) {
+      const accessIssue = manageableRoleProblem(guild, accessRole);
+
+      if (accessIssue) {
+        failed += 1;
+        warnThrottled(
+          `access:${guild.id}`,
+          `Cannot remove the all-access role ${accessRole.name} before a graveyard burial: ${accessIssue}`,
+        );
+        continue;
+      }
+    }
+
+    const beforeRoleIds = memberRoleIds(member);
+    const originalRoleIds = captureOriginalRoleIds(member, { excludeIds: [role.id] });
+    const swapReason = `مقبرة: ${GRAVEYARD_REASON} — إخفاء المقبرة عن ${member.user?.tag ?? member.id}`;
+    let swap = null;
 
     try {
-      if (accessRole && member.roles?.cache?.has(accessRole.id)) {
-        const accessIssue = manageableRoleProblem(guild, accessRole);
+      swap = await applyHidingRole(member, role.id, { reason: swapReason });
 
-        if (accessIssue) {
-          failed += 1;
-          warnThrottled(
-            `access:${guild.id}`,
-            `Cannot remove the all-access role ${accessRole.name} before a graveyard burial: ${accessIssue}`,
-          );
-          continue;
-        }
-
-        await member.roles.remove(
-          accessRole.id,
-          `إخفاء المقبرة عن ${member.user?.tag ?? member.id}`,
-        );
-        accessRemovedNow = true;
+      if (!swap.ok) {
+        const message = [...swap.failures, ...swap.rollbackFailures]
+          .map((entry) => entry?.message)
+          .filter(Boolean)
+          .join('؛ ');
+        throw new Error(message || 'ما قدرت أبدّل الرتب.');
       }
 
-      await member.roles.add(role.id, `مقبرة: ${GRAVEYARD_REASON}`);
+      const accessRemovedNow = Boolean(
+        accessRole &&
+          originalRoleIds.includes(accessRole.id) &&
+          !member.roles?.cache?.has(accessRole.id),
+      );
       const record = createGraveyardRecord({
         guildId: guild.id,
         userId: member.id,
@@ -291,12 +358,15 @@ export async function runGraveyardForGuild(guild, now = Date.now()) {
         buriedAt: now,
         reason: GRAVEYARD_REASON,
         removedAccessRole: accessRemovedNow,
+        originalRoleIds,
       });
       activeByUser.set(member.id, record);
       buried += 1;
     } catch (error) {
-      if (accessRemovedNow && accessRole && !member.roles?.cache?.has(accessRole.id)) {
-        await member.roles.add(accessRole.id, 'إرجاع بعد فشل المقبرة').catch(() => null);
+      if (swap?.ok) {
+        await restoreRoleSet(member, beforeRoleIds, {
+          reason: 'إرجاع بعد فشل المقبرة',
+        }).catch(() => null);
       }
 
       failed += 1;
@@ -366,8 +436,23 @@ export async function reviveGraveyardMember(
 
   let accessRestored = false;
   let accessFailed = null;
+  let restoredCount = 0;
+  let restoredRoleIds = [];
+  let restoreFailures = [];
+  const hasSnapshot = Array.isArray(active?.originalRoleIds);
 
-  if (active?.removedAccessRole && settings?.roleId !== EXILE_ACCESS_ROLE_ID) {
+  if (hasSnapshot) {
+    try {
+      const restore = await restoreRoleSet(member, active.originalRoleIds, {
+        reason: `إحياء المقبرة${actorId ? ` بواسطة ${actorId}` : ''}`,
+      });
+      restoredCount = restore.addedRoleIds.length;
+      restoredRoleIds = restore.addedRoleIds;
+      restoreFailures = restore.failures;
+    } catch (error) {
+      restoreFailures = [{ roleId: null, message: error.message }];
+    }
+  } else if (active?.removedAccessRole && settings?.roleId !== EXILE_ACCESS_ROLE_ID) {
     const accessRole = await resolveAccessRole(guild);
 
     if (accessRole && !member.roles?.cache?.has(accessRole.id)) {
@@ -399,7 +484,17 @@ export async function reviveGraveyardMember(
     releasedAt: now,
   });
 
-  return { revived: true, active, removed, record, accessRestored, accessFailed };
+  return {
+    revived: true,
+    active,
+    removed,
+    record,
+    accessRestored,
+    accessFailed,
+    rolesRestored: restoredCount,
+    restoredRoleIds,
+    restoreFailures,
+  };
 }
 
 /**
