@@ -10,12 +10,17 @@ import { snapshotFields } from './economy.js';
 /**
  * The monthly economy card: one PNG per report, never per member.
  *
- * Everything is drawn in English, left to right, with the same palette and
- * dimensions as before.
+ * Arabic is shaped by Skia, so the only thing this file adds is the RLM anchor
+ * and right alignment used by the profile card. Pure-Arabic labels and
+ * pure-Latin numbers are drawn separately on purpose: a mixed string would
+ * depend on bidi ordering, which looks different in every renderer.
  */
 
 const WIDTH = 1000;
 const HEIGHT = 640;
+
+const RLM = '\u200F';
+const ARABIC = /[\u0600-\u06ff\u0750-\u077f\u08a0-\u08ff]/;
 
 const COLORS = {
   bg: '#0b0f16',
@@ -31,7 +36,7 @@ const COLORS = {
 };
 
 const FONT_DIR = path.join(rootDir, 'assets', 'profile', 'fonts');
-const FONTS = ['Inter-Medium.otf', 'Inter-SemiBold.otf', 'Inter-ExtraBold.otf'];
+const FONTS = ['Inter-Medium.otf', 'Inter-SemiBold.otf', 'Inter-ExtraBold.otf', 'NotoSansArabic.ttf'];
 
 for (const file of FONTS) {
   try {
@@ -57,6 +62,16 @@ function roundedRect(ctx, x, y, width, height, radius) {
   ctx.closePath();
 }
 
+function arabicLabel(ctx, value, right, baseline, { size = 20, color = COLORS.muted } = {}) {
+  ctx.save();
+  ctx.font = `600 ${size}px "Noto Sans Arabic"`;
+  ctx.fillStyle = color;
+  ctx.textAlign = 'right';
+  ctx.direction = 'rtl';
+  ctx.fillText(`${RLM}${value}`, right, baseline);
+  ctx.restore();
+}
+
 function latinText(ctx, value, x, baseline, { size = 18, color = COLORS.muted, align = 'left', weight = 600 } = {}) {
   ctx.save();
   ctx.font = `${weight} ${size}px Inter`;
@@ -68,11 +83,11 @@ function latinText(ctx, value, x, baseline, { size = 18, color = COLORS.muted, a
 }
 
 /** Large numbers shrink until they fit their tile instead of overlapping. */
-function latinValue(ctx, value, x, baseline, { size = 34, color = COLORS.ink, maxWidth = 240, align = 'left' } = {}) {
+function latinValue(ctx, value, right, baseline, { size = 34, color = COLORS.ink, maxWidth = 240 } = {}) {
   let px = size;
 
   ctx.save();
-  ctx.textAlign = align;
+  ctx.textAlign = 'right';
   ctx.direction = 'ltr';
   ctx.fillStyle = color;
 
@@ -84,7 +99,7 @@ function latinValue(ctx, value, x, baseline, { size = 34, color = COLORS.ink, ma
     px -= 2;
   }
 
-  ctx.fillText(value, x, baseline);
+  ctx.fillText(value, right, baseline);
   ctx.restore();
 }
 
@@ -119,8 +134,8 @@ function burnColor(ratio) {
 }
 
 /**
- * Renders one card. `label` is the period label (for example "November 2026");
- * the footer date is the local day the window ended.
+ * Renders one card. `label` is the Arabic period label ("نوفمبر 2026"); the
+ * footer date is the local day the window ended.
  */
 export function renderEconomyCard(snapshot, { label = '', timeZone = null } = {}) {
   const canvas = createCanvas(WIDTH, HEIGHT);
@@ -140,46 +155,48 @@ export function renderEconomyCard(snapshot, { label = '', timeZone = null } = {}
   ctx.fillRect(0, 0, WIDTH, 4);
 
   // Header
-  latinText(ctx, 'THE TOWER · 11/10', 48, 52, { size: 16, weight: 600 });
-  latinText(ctx, 'Economy Report', 48, 96, { size: 38, color: COLORS.ink, weight: 800 });
-  if (label) latinText(ctx, label, 48, 126, { size: 20 });
+  latinText(ctx, 'THE TOWER · 11/10', 48, 74, { size: 18, weight: 600 });
+  arabicLabel(ctx, 'نشرة البرج الاقتصادية', 952, 78, { size: 38, color: COLORS.ink });
+  arabicLabel(ctx, label, 952, 118, { size: 22 });
 
   ctx.strokeStyle = COLORS.edge;
   ctx.lineWidth = 1;
   ctx.beginPath();
-  ctx.moveTo(48, 142);
-  ctx.lineTo(952, 142);
+  ctx.moveTo(48, 138);
+  ctx.lineTo(952, 138);
   ctx.stroke();
 
-  const columns = [48, 356, 664];
-  const pad = 20;
+  const right = 952;
+  const mid = 664;
+  const third = 356;
+  const left = 48;
   const row1 = 156;
   const row2 = 300;
 
-  // Row 1 — the three headline numbers, left to right.
-  tile(ctx, { x: columns[0], y: row1 });
-  latinText(ctx, 'Circulating Supply', columns[0] + pad, row1 + 38, { size: 18 });
-  latinValue(ctx, formatNumber(snapshot.circulating), columns[0] + pad, row1 + 98, { size: 40, maxWidth: 248 });
+  // Row 1 — the three headline numbers, read right to left.
+  tile(ctx, { x: mid, y: row1 });
+  arabicLabel(ctx, 'العملة المتداولة', 932, row1 + 40);
+  latinValue(ctx, formatNumber(snapshot.circulating), 932, row1 + 96, { size: 40, maxWidth: 250 });
 
-  tile(ctx, { x: columns[1], y: row1 });
-  latinText(ctx, 'Minted', columns[1] + pad, row1 + 38, { size: 18 });
-  latinValue(ctx, formatNumber(snapshot.minted), columns[1] + pad, row1 + 98, { size: 36, maxWidth: 248 });
+  tile(ctx, { x: third, y: row1 });
+  arabicLabel(ctx, 'المطبوع', 624, row1 + 40);
+  latinValue(ctx, formatNumber(snapshot.minted), 624, row1 + 96, { size: 36, maxWidth: 250 });
 
-  tile(ctx, { x: columns[2], y: row1 });
-  latinText(ctx, 'Burned', columns[2] + pad, row1 + 38, { size: 18 });
-  latinValue(ctx, formatNumber(snapshot.burned), columns[2] + pad, row1 + 98, { size: 36, maxWidth: 248 });
+  tile(ctx, { x: left, y: row1 });
+  arabicLabel(ctx, 'المحروق', 316, row1 + 40);
+  latinValue(ctx, formatNumber(snapshot.burned), 316, row1 + 96, { size: 36, maxWidth: 250 });
 
   // Row 2 — ratios and income.
-  tile(ctx, { x: columns[0], y: row2 });
-  latinText(ctx, 'Burn Ratio', columns[0] + pad, row2 + 38, { size: 18 });
-  latinValue(ctx, percent(snapshot.burnRatio), columns[0] + pad, row2 + 92, {
+  tile(ctx, { x: mid, y: row2 });
+  arabicLabel(ctx, 'نسبة الحرق', 932, row2 + 40);
+  latinValue(ctx, percent(snapshot.burnRatio), 932, row2 + 92, {
     size: 34,
     color: burnColor(snapshot.burnRatio),
-    maxWidth: 248,
+    maxWidth: 250,
   });
 
   const barWidth = 248;
-  const barX = columns[0] + pad;
+  const barX = 932 - barWidth;
   const barY = row2 + 104;
   const ratio = Math.max(0, Math.min(1, Number(snapshot.burnRatio) || 0));
 
@@ -195,13 +212,13 @@ export function renderEconomyCard(snapshot, { label = '', timeZone = null } = {}
   }
   ctx.restore();
 
-  tile(ctx, { x: columns[1], y: row2 });
-  latinText(ctx, 'Top 10% Share', columns[1] + pad, row2 + 38, { size: 18 });
-  latinValue(ctx, percent(snapshot.top10Share), columns[1] + pad, row2 + 96, { size: 34, maxWidth: 248 });
+  tile(ctx, { x: third, y: row2 });
+  arabicLabel(ctx, 'أغنى 10%', 624, row2 + 40);
+  latinValue(ctx, percent(snapshot.top10Share), 624, row2 + 96, { size: 34, maxWidth: 250 });
 
-  tile(ctx, { x: columns[2], y: row2 });
-  latinText(ctx, 'Median Weekly Income', columns[2] + pad, row2 + 38, { size: 18 });
-  latinValue(ctx, decimal(snapshot.medianWeekly), columns[2] + pad, row2 + 96, { size: 34, maxWidth: 248 });
+  tile(ctx, { x: left, y: row2 });
+  arabicLabel(ctx, 'دخل الأسبوع الوسيط', 316, row2 + 40);
+  latinValue(ctx, decimal(snapshot.medianWeekly), 316, row2 + 96, { size: 34, maxWidth: 250 });
 
   // Bottom strip — the supporting cast.
   const stripY = 452;
@@ -217,24 +234,22 @@ export function renderEconomyCard(snapshot, { label = '', timeZone = null } = {}
   ctx.restore();
 
   const cells = [
-    { label: 'Median', value: formatNumber(snapshot.median) },
-    { label: 'Members with Balance', value: formatNumber(snapshot.holders) },
-    { label: 'Buyers', value: formatNumber(snapshot.buyers) },
-    { label: 'Transfer Volume', value: formatNumber(snapshot.transferVolume) },
+    { right: 932, label: 'الوسيط', value: formatNumber(snapshot.median) },
+    { right: 718, label: 'أعضاء برصيد', value: formatNumber(snapshot.holders) },
+    { right: 504, label: 'مشترون', value: formatNumber(snapshot.buyers) },
+    { right: 290, label: 'تحويلات', value: formatNumber(snapshot.transferVolume) },
   ];
 
-  cells.forEach((cell, index) => {
-    const x = 68 + index * 226;
-
-    latinText(ctx, cell.label, x, stripY + 44, { size: 16 });
-    latinValue(ctx, cell.value, x, stripY + 94, { size: 30, maxWidth: 190 });
-  });
+  for (const cell of cells) {
+    arabicLabel(ctx, cell.label, cell.right, stripY + 44, { size: 19 });
+    latinValue(ctx, cell.value, cell.right, stripY + 94, { size: 30, maxWidth: 200 });
+  }
 
   // Footer
   const ended = zonedDate(new Date(Number(snapshot.until) || Date.now()), timeZone ?? config.timezone);
   const stamp = `${ended.year}-${String(ended.month).padStart(2, '0')}-${String(ended.day).padStart(2, '0')}`;
 
-  latinText(ctx, 'Monthly economy report · Public ledger', 952, 620, { size: 16, align: 'right' });
+  arabicLabel(ctx, 'نشرة اقتصادية شهرية · سجل علني', 952, 620, { size: 16 });
   latinText(ctx, stamp, 48, 620, { size: 16 });
 
   return canvas.toBuffer('image/png');
@@ -253,11 +268,11 @@ export function economyReportPayload(snapshot, { label = '', timeZone = null } =
   return {
     embeds: [
       embed({
-        title: label ? `Economy Report · ${label}` : 'Tower Economy Report',
+        title: label ? `نشرة ${label}` : 'نشرة البرج الاقتصادية',
         fields: snapshotFields(snapshot),
         color: EMBED_COLORS.primary,
         image: `attachment://${ECONOMY_CARD_NAME}`,
-        footer: '11/10 · Monthly economy report',
+        footer: '11/10 · التقرير الاقتصادي الشهري',
       }),
     ],
     files: [new AttachmentBuilder(buffer, { name: ECONOMY_CARD_NAME })],

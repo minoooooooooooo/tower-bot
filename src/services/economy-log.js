@@ -70,14 +70,15 @@ export function logTransfer({ guildId, fromId, toId, amount, fromBalance, toBala
   return deliver(guildId, {
     embeds: [
       embed({
-        title: 'Coin Transfer',
-        description: `<@${fromId}> sent **${formatNumber(amount)}** coins to <@${toId}>.`,
+        title: 'تحويل عملات',
+        description:
+          `<@${fromId}> حوّل **${formatNumber(amount)}** عملة إلى <@${toId}>.`,
         color: COLORS.primary,
         fields: [
-          { name: 'Sender Balance', value: `**${formatNumber(fromBalance)}**`, inline: true },
-          { name: 'Receiver Balance', value: `**${formatNumber(toBalance)}**`, inline: true },
+          { name: 'رصيد المرسل', value: `**${formatNumber(fromBalance)}**`, inline: true },
+          { name: 'رصيد المستلم', value: `**${formatNumber(toBalance)}**`, inline: true },
         ],
-        footer: 'Economy log · Transfers do not mint coins',
+        footer: 'سجل الاقتصاد · التحويلات لا تطبع عملات',
       }),
     ],
     allowedMentions: { parse: [] },
@@ -89,35 +90,34 @@ export function logTransferAlert({ guildId, fromId, toId, amount, fromBalance, t
   return deliver(guildId, {
     embeds: [
       embed({
-        title: 'Alert: Large Transfer',
-        description: `<@${fromId}> sent **${formatNumber(amount)}** coins to <@${toId}>.`,
+        title: 'تنبيه: تحويل كبير',
+        description: `<@${fromId}> حوّل **${formatNumber(amount)}** عملة إلى <@${toId}>.`,
         color: COLORS.danger,
         fields: [
-          { name: 'Sender Balance', value: `**${formatNumber(fromBalance)}**`, inline: true },
-          { name: 'Receiver Balance', value: `**${formatNumber(toBalance)}**`, inline: true },
+          { name: 'رصيد المرسل', value: `**${formatNumber(fromBalance)}**`, inline: true },
+          { name: 'رصيد المستلم', value: `**${formatNumber(toBalance)}**`, inline: true },
         ],
-        footer: 'Economy log · Needs human review',
+        footer: 'سجل الاقتصاد · يحتاج مراجعة بشرية',
       }),
     ],
     allowedMentions: { parse: [] },
   });
 }
 
-/** A store purchase: the coins leave circulation here. */
-export function logPurchase({ guildId, userId, itemName, itemKey, price, quantity = 1, balance }) {
-  const name = String(itemName ?? '').trim() || String(itemKey ?? 'item');
+/** A store purchase: the coins leave circulation here. */export function logPurchase({ guildId, userId, itemName, itemKey, price, quantity = 1, balance }) {
+  const name = String(itemName ?? '').trim() || String(itemKey ?? 'منتج');
   const count = Math.max(1, Math.trunc(Number(quantity) || 1));
 
   return deliver(guildId, {
     embeds: [
       embed({
-        title: 'Store Purchase',
+        title: 'شراء من المتجر',
         description:
-          `<@${userId}> bought **${name}**${count > 1 ? ` ×${count}` : ''} ` +
-          `for **${formatNumber(price)}** coins.`,
+          `<@${userId}> اشترى **${name}**${count > 1 ? ` ×${count}` : ''} ` +
+          `مقابل **${formatNumber(price)}** عملة.`,
         color: COLORS.warning,
-        fields: [{ name: 'Balance After', value: `**${formatNumber(balance)}**`, inline: true }],
-        footer: 'Economy log · Coins burned',
+        fields: [{ name: 'الرصيد بعدها', value: `**${formatNumber(balance)}**`, inline: true }],
+        footer: 'سجل الاقتصاد · المبلغ محروق',
       }),
     ],
     allowedMentions: { parse: [] },

@@ -16,11 +16,11 @@ import { listRotations } from '../../services/store-rotation.js';
 import { storeCatalog } from '../../services/store.js';
 import coinLog from '../general/coin-log.js';
 import coinsConfig from '../moderation/coins-config.js';
-import economy from '../moderation/economy.js';
+import economy from '../moderation/_economy.js';
 import storeConfig from '../moderation/store-config.js';
 
 /**
- * /اقتصاد — every staff economy tool in one command: the report, price
+ * /economy — every staff economy tool in one command: the report, price
  * models, transfer limits, earning settings, event prizes and the store
  * (prices, rents, Friday shelves). The store and report actions run the
  * original handlers through command-hub.js, so their behaviour is unchanged.
@@ -29,31 +29,31 @@ import storeConfig from '../moderation/store-config.js';
 const STORE = (sub, options = {}) => ({ command: storeConfig, sub, options });
 
 const ACTIONS = {
-  show: { label: 'عرض الاقتصاد', words: ['عرض', 'show'], command: economy, sub: 'show', options: { period: 'فترة' } },
-  post: { label: 'نشر التقرير', words: ['نشر', 'post'], command: economy, sub: 'post', options: { period: 'فترة' } },
-  log: { label: 'قناة السجل', words: ['سجل', 'log'], command: economy, sub: 'log', options: { channel: 'قناة' } },
-  report: { label: 'قناة التقرير', words: ['تقرير', 'report'], command: economy, sub: 'report', options: { channel: 'قناة' } },
-  prices: { label: 'نماذج الأسعار', words: ['أسعار', 'اسعار', 'نماذج', 'prices'], command: economy, sub: 'prices', options: { model: 'نموذج' } },
-  'price-model': { label: 'تعديل نموذج', words: ['نموذج', 'price-model'], command: economy, sub: 'price-model', options: { model: 'نموذج', percent: 'نسبة' } },
-  ledger: { label: 'سجل السيرفر', words: ['حركات', 'ledger'], command: coinLog, sub: undefined, options: { global: { value: true }, page: 'صفحة' } },
-  transfers: { label: 'إعدادات التحويل', words: ['تحويل', 'transfers'], command: coinsConfig, sub: undefined, options: { state: 'حالة', limit: 'حد', value: 'قيمة' } },
+  show: { label: 'عرض الاقتصاد', words: ['عرض', 'show', 'status'], command: economy, sub: 'show', options: { period: 'period' } },
+  post: { label: 'نشر التقرير', words: ['نشر', 'post', 'publish'], command: economy, sub: 'post', options: { period: 'period' } },
+  log: { label: 'قناة السجل', words: ['سجل', 'log', 'channel'], command: economy, sub: 'log', options: { channel: 'channel' } },
+  report: { label: 'قناة التقرير', words: ['تقرير', 'report', 'report-channel'], command: economy, sub: 'report', options: { channel: 'channel' } },
+  prices: { label: 'نماذج الأسعار', words: ['أسعار', 'اسعار', 'نماذج', 'prices', 'price', 'model'], command: economy, sub: 'prices', options: { model: 'model' } },
+  'price-model': { label: 'تعديل نموذج', words: ['نموذج', 'price-model', 'model-edit'], command: economy, sub: 'price-model', options: { model: 'model', percent: 'percent' } },
+  ledger: { label: 'سجل السيرفر', words: ['حركات', 'ledger'], command: coinLog, sub: undefined, options: { global: { value: true }, page: 'page' } },
+  transfers: { label: 'إعدادات التحويل', words: ['تحويل', 'transfers'], command: coinsConfig, sub: undefined, options: { state: 'state', limit: 'limit', value: 'value' } },
   earn: { label: 'إعدادات الكسب', words: ['كسب', 'earn'] },
   'earn-set': { label: 'تعديل الكسب', words: ['تعديل-كسب', 'earn-set'] },
   event: { label: 'جائزة فعالية', words: ['فعالية', 'جائزة', 'event'] },
   guides: { label: 'صور الشرح', words: ['شرح', 'guides'] },
   'store-list': { label: 'قائمة المتجر', words: ['متجر', 'list'], ...STORE('list') },
-  'store-price': { label: 'سعر منتج', words: ['سعر', 'price'], ...STORE('price', { item: 'منتج', price: 'سعر' }) },
-  'store-rent': { label: 'إيجار منتج', words: ['إيجار', 'ايجار', 'rent'], ...STORE('rent', { item: 'منتج', price: 'سعر' }) },
-  'rental-role': { label: 'رتبة الإيجار', words: ['رتبة', 'rental-role'], ...STORE('rental-role', { role: 'رتبة' }) },
-  enable: { label: 'تفعيل منتج', words: ['تفعيل', 'enable'], ...STORE('enable', { item: 'منتج' }) },
-  disable: { label: 'إيقاف منتج', words: ['إيقاف', 'ايقاف', 'disable'], ...STORE('disable', { item: 'منتج' }) },
-  reset: { label: 'إرجاع السعر الأصلي', words: ['إرجاع', 'ارجاع', 'reset'], ...STORE('reset', { item: 'منتج' }) },
-  'reset-user': { label: 'سحب منتج من عضو', words: ['سحب', 'reset-user'], ...STORE('reset-user', { user: 'عضو', item: 'منتج' }) },
+  'store-price': { label: 'سعر منتج', words: ['سعر', 'price'], ...STORE('price', { item: 'item', price: 'price' }) },
+  'store-rent': { label: 'إيجار منتج', words: ['إيجار', 'ايجار', 'rent'], ...STORE('rent', { item: 'item', price: 'price' }) },
+  'rental-role': { label: 'رتبة الإيجار', words: ['رتبة', 'rental-role'], ...STORE('rental-role', { role: 'role' }) },
+  enable: { label: 'تفعيل منتج', words: ['تفعيل', 'enable'], ...STORE('enable', { item: 'item' }) },
+  disable: { label: 'إيقاف منتج', words: ['إيقاف', 'ايقاف', 'disable'], ...STORE('disable', { item: 'item' }) },
+  reset: { label: 'إرجاع السعر الأصلي', words: ['إرجاع', 'ارجاع', 'reset'], ...STORE('reset', { item: 'item' }) },
+  'reset-user': { label: 'سحب منتج من عضو', words: ['سحب', 'reset-user'], ...STORE('reset-user', { user: 'member', item: 'item' }) },
   'rotation-list': { label: 'رفوف الجمعة', words: ['رفوف', 'rotation-list'], ...STORE('rotation-list') },
-  'rotation-add': { label: 'إضافة رف', words: ['رف-جديد', 'rotation-add'], ...STORE('rotation-add', { key: 'رف', discount: 'نسبة', name: 'اسم' }) },
-  'rotation-item': { label: 'منتج إلى رف', words: ['رف-منتج', 'rotation-item'], ...STORE('rotation-item', { key: 'رف', item: 'منتج' }) },
-  'rotation-unitem': { label: 'منتج من رف', words: ['رف-إزالة', 'rotation-unitem'], ...STORE('rotation-unitem', { key: 'رف', item: 'منتج' }) },
-  'rotation-delete': { label: 'حذف رف', words: ['حذف-رف', 'rotation-delete'], ...STORE('rotation-delete', { key: 'رف' }) },
+  'rotation-add': { label: 'إضافة رف', words: ['رف-جديد', 'rotation-add'], ...STORE('rotation-add', { key: 'shelf', discount: 'percent', name: 'name' }) },
+  'rotation-item': { label: 'منتج إلى رف', words: ['رف-منتج', 'rotation-item'], ...STORE('rotation-item', { key: 'shelf', item: 'item' }) },
+  'rotation-unitem': { label: 'منتج من رف', words: ['رف-إزالة', 'rotation-unitem'], ...STORE('rotation-unitem', { key: 'shelf', item: 'item' }) },
+  'rotation-delete': { label: 'حذف رف', words: ['حذف-رف', 'rotation-delete'], ...STORE('rotation-delete', { key: 'shelf' }) },
 };
 
 // Discord allows 25 choices; the 26th action (drawing a shelf now) is prefix
@@ -82,7 +82,7 @@ async function handleEarn(ctx) {
     embeds: [
       embed({
         title: '⚙️ إعدادات الكسب',
-        description: `${lines.join('\n')}\n\nللتعديل: \`/اقتصاد إجراء:تعديل الكسب بند:… قيمة:…\``,
+        description: `${lines.join('\n')}\n\nللتعديل: \`/economy action:earn-set field:… value:…\``,
         timestamp: false,
       }),
     ],
@@ -90,11 +90,11 @@ async function handleEarn(ctx) {
 }
 
 async function handleEarnSet(ctx, rest) {
-  const field = ctx.isSlash ? ctx.getString('بند') : rest[0];
-  const raw = ctx.isSlash ? ctx.getInteger('قيمة') : rest[1];
+  const field = ctx.isSlash ? ctx.getString('field') : rest[0];
+  const raw = ctx.isSlash ? ctx.getInteger('value') : rest[1];
 
   if (!field || raw === undefined || raw === null || raw === '') {
-    await ctx.fail(errorReply('ناقص', 'اختر `بند` واكتب `قيمة`. للتشغيل/الإيقاف: بند الحالة، قيمة 1 أو 0.'));
+    await ctx.fail(errorReply('ناقص', 'اختر `field` واكتب `value`. للتشغيل/الإيقاف: field الحالة، value 1 أو 0.'));
     return;
   }
 
@@ -117,13 +117,13 @@ async function handleEarnSet(ctx, rest) {
 }
 
 async function handleEvent(ctx, rest) {
-  const user = ctx.isSlash ? ctx.getUser('عضو') : ctx.message?.mentions?.users?.first();
-  const tierRaw = ctx.isSlash ? ctx.getInteger('جائزة') : Number(rest.find((token) => /^[0-2]$/.test(token)));
-  const reason = ctx.isSlash ? ctx.getString('سبب') : rest.filter((token) => !/^<@|^[0-2]$/.test(token)).join(' ');
+  const user = ctx.isSlash ? ctx.getUser('member') : ctx.message?.mentions?.users?.first();
+  const tierRaw = ctx.isSlash ? ctx.getInteger('reward') : Number(rest.find((token) => /^[0-2]$/.test(token)));
+  const reason = ctx.isSlash ? ctx.getString('reason') : rest.filter((token) => !/^<@|^[0-2]$/.test(token)).join(' ');
 
   if (!user || !Number.isInteger(tierRaw)) {
     await ctx.fail(
-      errorReply('ناقص', 'اختر `عضو` و`جائزة` (مشاركة / فوز / فوز كبير). مثال: `/اقتصاد إجراء:جائزة فعالية عضو:@فلان جائزة:فوز`'),
+      errorReply('ناقص', 'اختر `member` و`reward` (مشاركة / فوز / فوز كبير). مثال: `/economy action:event member:@فلان reward:فوز`'),
     );
     return;
   }
@@ -165,36 +165,36 @@ async function handleGuides(ctx) {
 
 export default {
   data: new SlashCommandBuilder()
-    .setName('اقتصاد')
+    .setName('economy')
     .setDescription('كل إعدادات العملة: التقرير، الأسعار، الكسب، التحويل، الفعاليات والمتجر')
     .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
     .setContexts(InteractionContextType.Guild)
     .addStringOption((option) =>
       option
-        .setName('إجراء')
+        .setName('action')
         .setDescription('وش تبي تسوي؟')
         .addChoices(...Object.entries(ACTIONS).map(([value, action]) => ({ name: action.label, value })))
         .setRequired(true),
     )
     .addStringOption((option) =>
-      option.setName('منتج').setDescription('منتج المتجر').setAutocomplete(true).setRequired(false),
+      option.setName('item').setDescription('منتج المتجر').setAutocomplete(true).setRequired(false),
     )
-    .addUserOption((option) => option.setName('عضو').setDescription('العضو').setRequired(false))
+    .addUserOption((option) => option.setName('member').setDescription('العضو').setRequired(false))
     .addIntegerOption((option) =>
-      option.setName('سعر').setDescription('السعر بالعملات (0 = مجاني في الإيجار يعني بدون إيجار)').setMinValue(0).setRequired(false),
-    )
-    .addIntegerOption((option) =>
-      option.setName('نموذج').setDescription('رقم نموذج الأسعار').setMinValue(1).setMaxValue(4).setRequired(false),
+      option.setName('price').setDescription('السعر بالعملات (0 = مجاني في الإيجار يعني بدون إيجار)').setMinValue(0).setRequired(false),
     )
     .addIntegerOption((option) =>
-      option.setName('نسبة').setDescription('نسبة مئوية (نموذج الأسعار أو خصم الرف)').setMinValue(1).setMaxValue(500).setRequired(false),
+      option.setName('model').setDescription('رقم نموذج الأسعار').setMinValue(1).setMaxValue(4).setRequired(false),
     )
     .addIntegerOption((option) =>
-      option.setName('قيمة').setDescription('القيمة الجديدة (إعدادات التحويل أو الكسب)').setMinValue(0).setRequired(false),
+      option.setName('percent').setDescription('نسبة مئوية (نموذج الأسعار أو خصم الرف)').setMinValue(1).setMaxValue(500).setRequired(false),
+    )
+    .addIntegerOption((option) =>
+      option.setName('value').setDescription('القيمة الجديدة (إعدادات التحويل أو الكسب)').setMinValue(0).setRequired(false),
     )
     .addStringOption((option) =>
       option
-        .setName('بند')
+        .setName('field')
         .setDescription('بند الكسب اللي تعدّله')
         .addChoices(
           { name: 'الحالة (1 تشغيل / 0 إيقاف)', value: 'enabled' },
@@ -204,34 +204,34 @@ export default {
     )
     .addIntegerOption((option) =>
       option
-        .setName('جائزة')
+        .setName('reward')
         .setDescription('جائزة الفعالية')
         .addChoices(...EVENT_TIER_LABELS.map((name, value) => ({ name, value })))
         .setRequired(false),
     )
-    .addChannelOption((option) => option.setName('قناة').setDescription('القناة').setRequired(false))
-    .addRoleOption((option) => option.setName('رتبة').setDescription('رتبة الإيجار').setRequired(false))
+    .addChannelOption((option) => option.setName('channel').setDescription('القناة').setRequired(false))
+    .addRoleOption((option) => option.setName('role').setDescription('رتبة الإيجار').setRequired(false))
     .addStringOption((option) =>
-      option.setName('رف').setDescription('رف الجمعة').setAutocomplete(true).setRequired(false),
+      option.setName('shelf').setDescription('رف الجمعة').setAutocomplete(true).setRequired(false),
     )
-    .addStringOption((option) => option.setName('اسم').setDescription('اسم الرف الجديد').setRequired(false))
+    .addStringOption((option) => option.setName('name').setDescription('اسم الرف الجديد').setRequired(false))
     .addStringOption((option) =>
       option
-        .setName('فترة')
+        .setName('period')
         .setDescription('فترة التقرير')
         .addChoices({ name: 'آخر 30 يومًا', value: '30d' }, { name: 'الشهر الماضي', value: 'month' })
         .setRequired(false),
     )
     .addStringOption((option) =>
       option
-        .setName('حالة')
+        .setName('state')
         .setDescription('تشغيل أو إيقاف التحويل')
         .addChoices({ name: 'الحالة', value: 'status' }, { name: 'تشغيل', value: 'on' }, { name: 'إيقاف', value: 'off' })
         .setRequired(false),
     )
     .addStringOption((option) =>
       option
-        .setName('حد')
+        .setName('limit')
         .setDescription('سقف التحويل اللي تغيّره')
         .addChoices(
           { name: 'سقف الإرسال الأسبوعي', value: 'cap' },
@@ -241,14 +241,14 @@ export default {
         )
         .setRequired(false),
     )
-    .addStringOption((option) => option.setName('سبب').setDescription('سبب الجائزة').setMaxLength(80).setRequired(false))
-    .addIntegerOption((option) => option.setName('صفحة').setDescription('رقم الصفحة').setMinValue(1).setRequired(false)),
+    .addStringOption((option) => option.setName('reason').setDescription('سبب الجائزة').setMaxLength(80).setRequired(false))
+    .addIntegerOption((option) => option.setName('page').setDescription('رقم الصفحة').setMinValue(1).setRequired(false)),
 
-  name: 'اقتصاد',
-  aliases: ['اقتصاديات', 'econ-admin'],
+  name: 'economy',
+  aliases: ['econ', 'اقتصاد', 'اقتصاديات', 'econ-admin'],
   description: 'كل إعدادات العملة: التقرير، الأسعار، الكسب، التحويل، الفعاليات والمتجر',
   category: 'Economy',
-  usage: 'اقتصاد <إجراء> [...]',
+  usage: 'economy <action> [...]',
   cooldown: 3,
   guildOnly: true,
   permissions: ['ManageGuild'],
@@ -257,7 +257,7 @@ export default {
     const focused = interaction.options.getFocused(true);
     const query = String(focused.value ?? '').toLowerCase();
 
-    if (focused.name === 'رف') {
+    if (focused.name === 'shelf') {
       await interaction.respond(
         listRotations(interaction.guildId)
           .filter((rotation) => !query || rotation.key.toLowerCase().includes(query) || rotation.name.toLowerCase().includes(query))
@@ -276,7 +276,11 @@ export default {
   },
 
   async execute(ctx, client) {
-    const key = ctx.isSlash ? ctx.getString('إجراء') : matchAction(ctx.args[0], ALL_ACTIONS);
+    const key = ctx.isSlash
+      ? ctx.getString('action')
+      : ctx.args.length === 0
+        ? 'show'
+        : matchAction(ctx.args[0], ALL_ACTIONS);
     const rest = ctx.isSlash ? [] : ctx.args.slice(1);
 
     if (!key) {

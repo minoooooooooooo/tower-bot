@@ -80,7 +80,7 @@ Both run `src/boot.js`, which checks the Node version before loading the bot and
 | `/avatar [user]` | `:-av`, `:-pfp` | Show a member's global and per-server avatar |
 | `/profile [user]` | `:-card`, `:-profilecard` | Generated profile card: status, role and point panels |
 | `/محفظة [إجراء]` | `:-coins`, `:-coin`, `:-balance`, `:-wallet`, `:-coin-log`, `:-spending` | Member economy hub: balance, transfer (5% burned fee), daily reward, weekly missions, income, ledger, spending and the guide images |
-| `/اقتصاد [إجراء]` | `:-economy`, `:-econ`, `:-coins-config` | Staff economy hub: report, channels, price models, transfer limits, earning settings, event prizes, guide images and the older store actions (Manage Server, grantable with `/perm grant`) |
+| `/economy [action]` | `:-economy`, `:-econ`, `:-اقتصاد`, `:-econ-admin`, `:-coins-config` | Staff economy hub: report, channels, price models, transfer limits, earning settings, event prizes, guide images and the older store actions. Command and option names are English; replies and reports are Arabic (Manage Server, grantable with `/perm grant`) |
 | `/store [browse\|owned]` | `:-shop` | Read-only catalogue with the weekly Friday shelf plus **افتح المتجر**; all buying happens in the Store Activity |
 | `/store-config <subcommand>` | `:-store-admin`, `:-shop-config` | Prices, rentals, the Friday shelf (mode, slots, discounts, categories, overrides) and member purchases (Manage Server, grantable) |
 | `/background <subcommand>` | `:-bg`, `:-theme`, `:-wallpaper` | Pick an unlocked card design or upload a custom wallpaper |
@@ -187,7 +187,7 @@ Coins are paid once per level: reaching level `L` means `10 × (L − 1)` coins 
 
 A transfer is atomic: the sender's balance is checked first (the amount plus the fee), so an amount larger than the balance changes nothing. The sender pays a **5% burned fee** rounded down — transfers under 20 coins are free — and it is written as its own `transfer_fee` ledger row, so it shows up in the log and in `المصروف` but reaches nobody. The command refuses bots, yourself and members who have left the server. Every transfer is logged with the sender, the recipient and the amount.
 
-Coin transfers are on by default. `/اقتصاد إجراء:إعدادات التحويل حالة:إيقاف` (prefix `:-coins-config off`, **Manage Server**, grantable with `/perm grant`) stops transfers while leaving balances readable; choosing **تشغيل** turns them back on and **الحالة** shows the current state. Turning transfers off does not touch any balance.
+Coin transfers are on by default. `/economy action:transfers state:off` (prefix `:-coins-config off`, **Manage Server**, grantable with `/perm grant`) stops transfers while leaving balances readable; choosing **تشغيل** turns them back on and **الحالة** shows the current state. Turning transfers off does not touch any balance.
 
 ### Coin log
 
@@ -203,7 +203,7 @@ Coin transfers are on by default. `/اقتصاد إجراء:إعدادات ال�
 
 Each line is a signed amount, the kind of movement, a short detail, the balance after it and when it happened. Types are **Level reward**, **Opening balance**, **Transfer in/out**, **Transfer fee**, the income kinds (daily, activity, weekly prize, mission, birthday, behaviour, event, lottery), **Purchase**, **Refund**, **Admin added/removed** and **Adjustment**; the `type` filter narrows the list to one group (`المكافآت والدخل` covers every income kind). There are eight records per page. The personal embed shows the current balance plus the filtered in/out totals.
 
-With **Manage Server**, `/اقتصاد إجراء:سجل السيرفر` (prefix `all`) switches to the **server-wide** log: one list of every member’s movement, with that member mentioned on each line and the guild’s filtered In / Out totals and member count. `/محفظة إجراء:السجل عضو:@member` stays the focused view. The server-wide view does not invent opening balances for members who have never opened their own log; those rows appear when each member first checks their history.
+With **Manage Server**, `/economy action:ledger` (prefix `all`) switches to the **server-wide** log: one list of every member’s movement, with that member mentioned on each line and the guild’s filtered In / Out totals and member count. `/محفظة إجراء:السجل عضو:@member` stays the focused view. The server-wide view does not invent opening balances for members who have never opened their own log; those rows appear when each member first checks their history.
 
 The ledger is written in the same database transaction as the coin update, so a transfer, purchase or refund cannot commit without its history row. A member who already had coins before the ledger is given a one-time **Opening balance** entry at their current balance, rather than inventing backdated income. Staff coin changes from `/profile-edit` record the acting admin.
 
@@ -228,7 +228,7 @@ The ledger is written in the same database transaction as the coin update, so a 
 | `lottery-ticket` | 10 | One ticket in Friday's draw; the winner takes 80% of the week's ticket value |
 | `design:<id>` | design's `price` | Unlocks a paid card design for good |
 
-Prices come from one ladder (50 / 100 / 125 / 200 / 325), and a guild-wide **price model** scales every price from 50% to 500% without editing the code (`/اقتصاد إجراء:نماذج الأسعار`). Stackable items charge the unit price times the quantity picked in the sheet; everything else is one per purchase.
+Prices come from one ladder (50 / 100 / 125 / 200 / 325), and a guild-wide **price model** scales every price from 50% to 500% without editing the code (`/economy action:prices`). Stackable items charge the unit price times the quantity picked in the sheet; everything else is one per purchase.
 
 Every cosmetic can also be **rented** instead of bought: a week costs permanent ÷ 12 (the emoji slot is permanent ÷ 4 per 30 days, the custom role is always rented), renewals cost 90% of that, and the sheet offers **دائم / إيجار أسبوع / إيجار شهر** (a month is 3.5 weeks of rent). Buying for good within the last four rent payments credits half of that rent back, at most half the price. Rentals are listed in `/store owned` with their deadline and a renew button, remind by DM, and expire on their own.
 
@@ -997,7 +997,7 @@ src/
       spending.js       spending totals + history (prefix; /محفظة)
     hub/
       wallet.js         /محفظة — member economy hub
-      economy-admin.js  /اقتصاد — staff economy hub
+      economy-admin.js  /economy — staff economy hub
     community/
       birthday.js       birthday registry + automatic role
       welcome.js        welcome cards
@@ -1008,8 +1008,8 @@ src/
     moderation/
       clear.js          bulk message deletion with author filter
       profile-edit.js   title + points, Manage Server or /perm grantable
-      economy.js        economy report/card, log and report channels (prefix; /اقتصاد)
-      coins-config.js   transfer switch and limits (prefix; /اقتصاد)
+      _economy.js       economy report/card, log and report channel handlers (behind /economy)
+      coins-config.js   transfer switch and limits (prefix; /economy)
       store-config.js   prices, rentals and the Friday shelf (slash + prefix)
       exile.js          assign an exile level to a member
       exile-setup.js    hide channels from an exile role, with exceptions

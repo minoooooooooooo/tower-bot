@@ -5,7 +5,7 @@ OpenCode session can resume without the original conversation.
 
 ## Status
 
-The bot is **built and running locally** from `start.bat`. Sixty-two commands are
+The bot is **built and running locally** from `start.bat`. Sixty-one commands are
 implemented: `/ping`, `/help`, `/botinfo`, `/color`, `/colors`, `/birthday`, `/welcome`,
 `/clear`, `/top`, `/rank`, `/topchannels`, `/compare`, `/serverstats`, `/topemojis`, `/summary`, `/watch`,
 `/glossary`, `/autoreport`, `/alias`, the profile lookup and moderation packages, the
@@ -13,9 +13,11 @@ generated profile cards (`/profile`, `/profile-edit`, `/background`), `/rank`, t
 (`/topemojis`, `/emojibackfill`), the ticket package (`/ticket`), the exile package
 (`/exile-setup`, `/exile-role`, `/exile`, `/exile-release`, `/exile-list`, `/exile-log`), the
 graveyard package (`/graveyard-setup`, `/graveyard-list`, `/graveyard-revive`), the
-economy package (`/محفظة`, `/اقتصاد`, `/store`, `/store-config` — the old
-`economy`/`coins`/`coin-log`/`spending`/`coins-config` files keep their prefix
-commands only) and the auction package (`/auction`).
+economy package (`/محفظة`, `/economy`, `/store`, `/store-config` — the old
+`coins`/`coin-log`/`spending`/`coins-config` files keep their prefix commands
+only; `/economy` is the staff hub with English command/option names and Arabic
+replies/reports, and its handlers live in `moderation/_economy.js`) and the
+auction package (`/auction`).
 
 The economy update archive was merged on 2026-12-11 (`d06b2dd`, real 3-way merge
 on `4f3da20`): hubs, price models, the earnings payouts, the Friday lottery, the
@@ -136,7 +138,7 @@ sender's balance read and checked inside it, so a refusal leaves both sides
 untouched; bots, self-pay and members who left are refused in the command;
 every success is logged.
 
-`/اقتصاد إجراء:إعدادات التحويل` (prefix `:-coins-config`, aliases `coin-config`,
+`/economy action:transfers` (prefix `:-coins-config`, aliases `coin-config`,
 `coinsconfig`) is the management switch: `on`, `off` or `status` (**Manage
 Server**, grantable through `/perm grant`). The state lives in the
 `coin_settings` table (`guild_id`, `transfer_enabled`, `updated_at`; a missing
@@ -252,7 +254,7 @@ admin edits are `store_rotation_overrides` rows. `/store-config` owns them:
 `rotation-toggle`, `rotation-mode`, `rotation-slots`, `rotation-discounted`,
 `rotation-discount-range`, `rotation-categories`, `rotation-hide`,
 `rotation-force`, `rotation-clear`, `rotation-list`, `rotation-pick`, and the
-manual-bundle commands. `/اقتصاد` repeats only the older store actions; the
+manual-bundle commands. `/economy` repeats only the older store actions; the
 rotation settings are `/store-config` only. Every setting is baked into the
 shelf row when it is
 picked, so changing it mid-week cannot rearrange the live week; the next pick
@@ -474,17 +476,17 @@ pagers.
 
 ## What exists
 
-### Economy hubs (Arabic)
+### Economy hubs
 
 Two slash commands replace most of the economy slash commands; the old files keep their prefix commands and handlers and are marked `hub:` so the registry skips their slash registration. `/store-config` keeps its own slash command because its rotation settings are richer than the hub's shared options.
 
 - `/محفظة إجراء:…` (members): الرصيد، تحويل، اليومية، المهام، الدخل، السجل، المصروف، الشرح. Runs `coins`, `coin-log` and `spending` through `src/lib/command-hub.js`. Prefix: `:-محفظة`.
-- `/اقتصاد إجراء:…` (ManageGuild): report, channels, price models, server ledger, transfer limits, earning settings, event prizes, guide images, and all `store-config` actions (25 choices; `سحب-رف` and the newer rotation settings are prefix or `/store-config` only). Prefix: `:-اقتصاد`.
+- `/economy action:…` (ManageGuild): report, channels, price models, server ledger, transfer limits, earning settings, event prizes, guide images, and all `store-config` actions (25 choices; `سحب-رف` and the newer rotation settings are prefix or `/store-config` only). Command and option names are English to match the other slash commands; descriptions, choices, replies, embeds, logs, announcements and the monthly card stay Arabic. Prefix: `:-economy`, plus the old `:-اقتصاد` alias. Handlers live in `moderation/_economy.js` and the hub delegates through `command-hub.js`.
 - Earnings (`src/services/earnings.js`, ticked by `earnings-scheduler.js` every 10 min): daily 1→3 with streak, activity income (1 per 20 messages / 30 voice minutes, 3+3 per day, today's bucket only so /backfill mints nothing), weekly top 3 (30/20/10) and missions (10 each + 10 bonus) paid on Friday, birthday 50, good behaviour 15/month (first run only snapshots), event prizes 10/25/50 within a 300/month budget. Accounts under 30 days earn nothing from these. Every payout has a claim row in `economy_rewards`, so ticks and restarts never pay twice; the first weekly settlement only marks the week.
 - New store items (`store-catalog.js`): `nickname` (25, the bot sets the member's server nickname; needs Manage Nicknames, fails for the owner and higher roles and refunds), `voice-room` (200 or 17/week, a voice channel the owner manages inside an auto-created "الغرف الخاصة" category, deleted when the rental lapses), `lottery-ticket` (10, stackable; `services/lottery.js` draws one ticket each Friday for 80% of the week's ticket value, 20% stays burned; prize ledger type `lottery`). The Activity shows them under a "خدمات" tab.
 - Fixed: rental expiry never revoked anything because `revoke()` switched on `detail.type`, which deliveries never stored. It now reads the type from the item key.
-- Guide images: `assets/guides/guide-*.png`, attached by `/محفظة إجراء:الشرح` and `/اقتصاد إجراء:صور الشرح`.
-- Price models (`src/services/price-models.js`): one guild-wide multiplier over every price in code and in a manifest, including rent and characters. Defaults are 100/125/150/200%, editable from 50% to 500%; a manual `/store-config price` or `rent` override is never scaled. `/اقتصاد إجراء:نماذج الأسعار` shows and switches the active model, and `action:price-model` retunes one. `storeCatalog` applies the model once, so the shop, Activity, rents and rotation quotes all read the same number.
+- Guide images: `assets/guides/guide-*.png`, attached by `/محفظة إجراء:الشرح` and `/economy action:guides`.
+- Price models (`src/services/price-models.js`): one guild-wide multiplier over every price in code and in a manifest, including rent and characters. Defaults are 100/125/150/200%, editable from 50% to 500%; a manual `/store-config price` or `rent` override is never scaled. `/economy action:prices` shows and switches the active model, and `action:price-model` retunes one. `storeCatalog` applies the model once, so the shop, Activity, rents and rotation quotes all read the same number.
 
 
 | Command | Aliases | Notes |
@@ -514,7 +516,7 @@ Two slash commands replace most of the economy slash commands; the old files kee
 | `/محفظة [إجراء]` | `wallet` prefix alias | Member hub: balance, transfer, daily, missions, income, ledger, spending, guide. Runs `coins`, `coin-log` and `spending` |
 | `/coin-log …` (prefix) | `coins-log`, `coin-history`, `coinlog`, `ledger` | Recent signed coin movement through `/محفظة`; `global:true` / `all` shows the whole server |
 | `/coin-remove [@member \| id] [page] [confirm]` | `coin-delete`, `coin-purge` | Owner-only: paged list of admin adjustments, member filter, typed confirmation before delete |
-| `/coins-config …` (prefix) | `coin-config`, `coinsconfig` | Turn coin transfers on/off through `/اقتصاد` (Manage Server, grantable) |
+| `/coins-config …` (prefix) | `coin-config`, `coinsconfig` | Turn coin transfers on/off through `/economy` (Manage Server, grantable) |
 | `/store [browse\|owned]` | `shop` | Read-only catalogue with the weekly shelf; buying happens in the Activity |
 | `/store-config <sub>` | `store-admin`, `shop-config` | Prices, visibility, rentals, weekly rotation and `reset-user` (Manage Server, grantable) |
 | `/banner [user]` | `userbanner` | Profile banner, fetched fresh |
@@ -1174,14 +1176,14 @@ Behavior that must be preserved:
 - Max 10 schedules per server; mutations need **Manage Server**, `list` is open to everyone.
 - `zonedClock` in `lib/dates.js` supplies the wall clock; `dailyInstant` converts a local midnight via `zonedMidnightUnix` so the report fires at the right minute in `Asia/Riyadh`, DST zones included.
 
-`/اقتصاد` (prefix `:-economy`, alias `econ`) actions: `عرض الاقتصاد`, `نشر التقرير`, `قناة السجل`, `قناة التقرير`, plus `نماذج الأسعار` and `price-model`.
+`/economy` (prefix `:-economy`, alias `econ`; old `:-اقتصاد` still works) actions: `عرض الاقتصاد`, `نشر التقرير`, `قناة السجل`, `قناة التقرير`, plus `نماذج الأسعار` and `price-model`.
 
 - **Phase 0 of the economy study is measurement, so nothing new is stored.** `economySnapshot` in `services/economy.js` computes every number from the two tables that already exist: `coin_transactions` (the ledger `/coin-log` reads) and `profiles.coins` (balances). There is no `economy_meta` table, no second ledger and no cached totals to drift.
 - **Minted is every coin created, burned is every coin destroyed.** Minted = `earn` + `backfill` + `admin_add` + positive `adjust`; burned = `purchase` + `admin_remove` + negative `adjust` − `refund`, because a refund un-burns a purchase. Transfers (`transfer_in`/`transfer_out`) never count on either side: they move coins, they do not print or destroy them, and counting them would double every movement.
 - **`show` takes `30d` (rolling) or `month` (the calendar month that just ended).** The window is half-open `[since, until)`, built from `zonedMidnightUnix` in the guild's own time zone, so a report for November covers local November and not UTC November. `previousMonth` is unit-tested across a year boundary and against a zone behind UTC.
 - **The numbers are the study's five signals:** circulating supply and holders, minted vs burned with a burn ratio, the top-10% share of the supply, the median balance, and the median member's weekly income from level rewards (`earn` rows divided by the weeks in the window). `periodNotes` turns the thresholds into one-line Arabic findings instead of leaving the admin to read a table.
 - **The monthly report card is one PNG per month** (`services/economy-card.js`, 1000×640, `@napi-rs/canvas`), posted with an embed that repeats circulating/minted/burned and the same notes, so the message is readable before the image loads. Arabic is shaped by Skia and drawn right-aligned with an RLM anchor; labels and numbers are drawn as separate strings so bidi never reorders a number.
-- **The report is idempotent per calendar month.** `economy_settings.last_report_month` holds the local `YYYY-MM` already published; `startEconomyScheduler` (30-minute tick, one immediate tick) skips guilds whose month matches. A failed send is retried on the next tick, but a deleted channel is marked anyway so a dead channel cannot retry forever. `/اقتصاد إجراء:نشر التقرير` marks the month too, so a manual publication is not repeated half an hour later.
+- **The report is idempotent per calendar month.** `economy_settings.last_report_month` holds the local `YYYY-MM` already published; `startEconomyScheduler` (30-minute tick, one immediate tick) skips guilds whose month matches. A failed send is retried on the next tick, but a deleted channel is marked anyway so a dead channel cannot retry forever. `/economy action:post` marks the month too, so a manual publication is not repeated half an hour later.
 - **The public log covers transfers and purchases only.** Level rewards would be dozens of messages a day and the one-time backfill is history, so those stay in `/coin-log`. `services/economy-log.js` is wired from `transferCoins` and `buyStoreItem` as best-effort `void` calls: the coins already moved or the purchase is already committed, so a missing channel or permission is logged once an hour and never turns a success into an error.
 - **One settings row per guild, not new columns on `guild_settings`.** `economy_settings` (`log_channel_id`, `report_channel_id`, `last_report_month`, `updated_at`) is created by the schema and needs no `ALTER TABLE`, which keeps the two channels and the publish marker in one place. An unset channel means the feature is off, not broken.
 - `/economy` needs **Manage Server**, both to read the numbers and to set channels. Choosing a channel checks View Channel, Send Messages and Embed Links (plus Attach Files for the report) before saving, so a wrong channel is refused at the command instead of failing at midnight on the first of the month.
@@ -1209,7 +1211,7 @@ A staff-defined bundle of catalogue items sold at a discount for one week. Manua
 - `store_rotations` holds the key, display name, discount and item keys (JSON); the live shelf row in `store_rotation_shelves` records which bundle the current week uses, so a restart cannot re-pick mid-week. The legacy `store_rotation_state` table is no longer read.
 - The scheduler ticks every 30 minutes (and immediately on boot). It computes the most recent Friday 00:00 in the guild time zone (`rotationPeriod`), and when the week has no shelf row it picks a bundle at random, excluding the previous one while at least two exist. Bundles with no items are never picked.
 - The discount applies to the permanent price and the rent; a renewal takes the loyalty 10% off the already-discounted rent for that week. Valid range is 1–90%; `applyDiscount` rounds up and never reaches 0.
-- `/store-config rotation-list`, `rotation-add <key> <discount> [name]`, `rotation-item|rotation-unitem <key> <item>`, `rotation-delete`, `rotation-pick` (re-roll for testing). Manage Server, like the rest of the store surface. The `/اقتصاد` hub exposes the same actions.
+- `/store-config rotation-list`, `rotation-add <key> <discount> [name]`, `rotation-item|rotation-unitem <key> <item>`, `rotation-delete`, `rotation-pick` (re-roll for testing). Manage Server, like the rest of the store surface. The `/economy` hub exposes the same actions.
 - `/store browse` gets a `🛍️ رف الجمعة` field with the bundle name, discount, item count and countdown; discounted lines show the old price struck through.
 - The pick is announced in the economy log channel when one is configured. No channel means no announcement, not an error.
 - A pick is idempotent for the week; `rotation-pick` is the only way to re-roll inside the same week.
@@ -1408,9 +1410,9 @@ The operator wants the bot to eventually show only 8 items, hide the rest, and p
 - [ ] **Tower Control Center:** push this commit, restart Wispbyte, then add `TCC_URL` and `TCC_AGENT_SECRET` (the site owner's exact values) to the host `.env` and restart again. Confirm the console prints `[tcc] Tower Control Center agent started`.
 - [ ] Confirm the website shows the bot online, then test one read command (member lookup or stats) and one write command (send an embed) before trusting the rest. Only enable TCC if you trust the site owner: it can write files, deploy, restore the database and restart the bot. See `docs/tcc.md`.
 - [ ] If the close button still feels slow after this deploy, read the `[ticket] transcript` timing line in the console; the rename is already skipped when Discord rate-limits it.
-- [ ] **Set up the economy surfaces on the host:** restart so the new build pulls, then `/اقتصاد إجراء:قناة السجل قناة:#coin-log` (or whatever the public log channel is) and `/اقتصاد إجراء:قناة التقرير قناة:#economy-reports`. Both channels need **View Channel**, **Send Messages** and **Embed Links**; the report channel also needs **Attach Files** or the monthly card will not upload. Leaving a channel empty simply turns that surface off.
-- [ ] Run `/اقتصاد إجراء:عرض الاقتصاد` with `فترة:الشهر الماضي` as an admin and confirm the numbers look sane against `:-coin-log` totals; run it as a non-admin and confirm the refusal. Paste a small transfer and a store purchase in the log channel and confirm both appear there (not in `:-coin-log`'s channel, which is a separate view of the same ledger).
-- [ ] Test `/اقتصاد إجراء:نشر التقرير فترة:الشهر الماضي` and confirm one card arrives in the report channel; then confirm the scheduler does not post the same month again after a restart (it is recorded in `economy_settings.last_report_month`).
+- [ ] **Set up the economy surfaces on the host:** restart so the new build pulls, then `/economy action:log channel:#coin-log` (or whatever the public log channel is) and `/economy action:report channel:#economy-reports`. Both channels need **View Channel**, **Send Messages** and **Embed Links**; the report channel also needs **Attach Files** or the monthly card will not upload. Leaving a channel empty simply turns that surface off.
+- [ ] Run `/economy action:show period:month` as an admin and confirm the numbers look sane against `:-coin-log` totals; run it as a non-admin and confirm the refusal. Paste a small transfer and a store purchase in the log channel and confirm both appear there (not in `:-coin-log`'s channel, which is a separate view of the same ledger).
+- [ ] Test `/economy action:post period:month` and confirm one card arrives in the report channel; then confirm the scheduler does not post the same month again after a restart (it is recorded in `economy_settings.last_report_month`).
 - [ ] Decide the three open Phase 1 questions after the first month of numbers: who is the economy minister (who may change prices), which privileges the price floor applies to, and whether a price change needs a delay/cool-down before it takes effect. None of them are code yet.
 - [ ] **Set up rentals on the host:** restart, then `/store-config rental-role role:@مستأجر` (create a role for it first and keep the bot's role above it) and confirm `/store-config list` shows the 10-coin weekly role and the per-item rent prices. `rent` defaults are already the intended ones.
 - [ ] Rent one background/title and one role: confirm the coins are burned, the renter role appears, `/store owned` shows the deadline and a renew button, and renewing stacks 7 more days instead of resetting. Confirm the 2-day and 12-hour DMs at least once with a shortened deadline.

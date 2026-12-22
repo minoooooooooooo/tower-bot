@@ -32,8 +32,8 @@ import {
 import { done, fail } from './_shared.js';
 
 const PERIOD_CHOICES = [
-  { name: 'Last 30 days', value: '30d' },
-  { name: 'Last month', value: 'month' },
+  { name: 'آخر 30 يومًا', value: '30d' },
+  { name: 'الشهر الماضي', value: 'month' },
 ];
 
 const MODES = new Map([
@@ -56,38 +56,31 @@ const MODES = new Map([
 
 /** Sample list prices shown beside every model, one per tier of the ladder. */
 const SAMPLE_PRICES = [
-  ['Title', 50],
-  ['Emoji', 100],
-  ['Rare Background', 125],
-  ['Epic Background', 200],
-  ['Legendary Background', 325],
-  ['Character', 500],
+  ['لقب', 50],
+  ['إيموجي', 100],
+  ['خلفية نادرة', 125],
+  ['خلفية ملحمية', 200],
+  ['خلفية أسطورية', 325],
+  ['شخصية', 500],
 ];
-
-const MODEL_LABELS = ['Basic', 'Moderate', 'High', 'Inflation'];
-
-function modelLabel(model) {
-  return MODEL_LABELS[model.number - 1] ?? model.name;
-}
 
 function priceModelsEmbed(state, note = null) {
   const lines = state.models.map((model) => {
     const mark = model.number === state.active ? '🟢' : '⚪';
     const sample = SAMPLE_PRICES.map(([label, price]) => `${label} ${scalePrice(price, model.percent)}`).join(' · ');
 
-    return `${mark} **${model.number}. ${modelLabel(model)}** — ${model.percent}%\n${sample}`;
+    return `${mark} **${model.number}. ${model.name}** — ${model.percent}%\n${sample}`;
   });
 
   return embed({
-    title: 'Price Models',
+    title: 'نماذج الأسعار',
     color: COLORS.primary,
     description:
       (note ? `${note}\n\n` : '') +
       lines.join('\n\n') +
-      '\n\nThe model multiplies every store, background, character, and rent price at once. ' +
-      'Prices set manually by a moderator do not change.',
-    footer:
-      'If the report burn ratio is under 60%, move to the next model; if it is over 100%, move back one.',
+      '\n\nالنموذج يضرب كل أسعار المتجر والخلفيات والشخصيات والإيجار مرة وحدة. ' +
+      'الأسعار اللي حطها مشرف يدويًا ما تتغير.',
+    footer: 'إذا نسبة الحرق في التقرير أقل من 60% انتقل للنموذج اللي بعده، وإذا فوق 100% ارجع للي قبله.',
   });
 }
 
@@ -103,7 +96,7 @@ async function handlePrices(ctx, token = null) {
   const result = setActivePriceModel(ctx.guildId, raw);
 
   if (!result.ok) {
-    await fail(ctx, 'Unknown model', `Choose a number from 1 to ${result.max}.`);
+    await fail(ctx, 'نموذج غير موجود', `اختر رقم من 1 إلى ${result.max}.`);
     return;
   }
 
@@ -114,8 +107,8 @@ async function handlePrices(ctx, token = null) {
       priceModelsEmbed(
         result.state,
         result.previous === result.state.active
-          ? `Model **${modelLabel(model)}** is already active.`
-          : `✅ Prices now use model **${model.number}. ${modelLabel(model)}** (${model.percent}%).`,
+          ? `النموذج **${model.name}** شغّال من قبل.`
+          : `✅ صارت الأسعار على النموذج **${model.number}. ${model.name}** (${model.percent}%).`,
       ),
     ],
   });
@@ -127,9 +120,7 @@ async function handlePriceModel(ctx, rest = []) {
   const percentRaw = ctx.isSlash ? ctx.getInteger('percent') : rest[1];
 
   if (String(number ?? '').toLowerCase() === 'reset') {
-    await ctx.reply({
-      embeds: [priceModelsEmbed(resetPriceModels(ctx.guildId), 'All models were reset to their default percentages.')],
-    });
+    await ctx.reply({ embeds: [priceModelsEmbed(resetPriceModels(ctx.guildId), 'رجعت كل النماذج لنسبها الأصلية.')] });
     return;
   }
 
@@ -138,17 +129,15 @@ async function handlePriceModel(ctx, rest = []) {
   if (!result.ok) {
     await fail(
       ctx,
-      'Invalid value',
+      'قيمة غير صحيحة',
       result.reason === 'model'
-        ? `Model number must be from 1 to ${result.max}.`
-        : `Percentage must be from ${MIN_MODEL_PERCENT} to ${MAX_MODEL_PERCENT}.`,
+        ? `رقم النموذج من 1 إلى ${result.max}.`
+        : `النسبة من ${MIN_MODEL_PERCENT} إلى ${MAX_MODEL_PERCENT} بالمئة.`,
     );
     return;
   }
 
-  await ctx.reply({
-    embeds: [priceModelsEmbed(result.state, `✅ Model **${number}** is now **${percentRaw}%**.`)],
-  });
+  await ctx.reply({ embeds: [priceModelsEmbed(result.state, `✅ النموذج **${number}** صار **${percentRaw}%**.`)] });
 }
 
 const OFF_WORDS = ['off', 'none', 'clear', 'disable', 'مسح', 'إيقاف', 'ايقاف'];
@@ -191,19 +180,19 @@ function parsePrefix(args) {
 
 function usage(ctx) {
   if (ctx.isSlash) {
-    return 'Use `/economy`, `/economy post`, `/economy log channel:#log`, or `/economy report channel:#reports`.';
+    return 'استخدم `/economy`، أو `/economy post`، أو `/economy log channel:#سجل`، أو `/economy report channel:#تقارير`.';
   }
 
   return (
     `\`${config.prefix}economy\` · \`${config.prefix}economy post\` · ` +
-    `\`${config.prefix}economy log #log\` · \`${config.prefix}economy report #reports\`.`
+    `\`${config.prefix}economy log #سجل\` · \`${config.prefix}economy report #تقارير\`.`
   );
 }
 
 /** The public log only gets embeds; the report also uploads a PNG. */
 async function requireSendable(ctx, channel, { attach = false } = {}) {
   if (!channel?.isTextBased?.() || channel.isDMBased?.()) {
-    await fail(ctx, 'Not a text channel', 'Pick a normal server channel.');
+    await fail(ctx, 'مو قناة نصية', 'اختر قناة عادية في السيرفر.');
     return false;
   }
 
@@ -221,10 +210,10 @@ async function requireSendable(ctx, channel, { attach = false } = {}) {
   if (permissions && !permissions.has(needed)) {
     await fail(
       ctx,
-      'Cannot send there',
-      `I need **View Channels**, **Send Messages**, and **Embed Links**${
-        attach ? ' and **Attach Files**' : ''
-      } in ${channel}.`,
+      'ما أقدر أرسل هناك',
+      `أحتاج **عرض القنوات** و**إرسال الرسائل** و**إرفاق الروابط**${
+        attach ? ' و**إرفاق الملفات**' : ''
+      } في ${channel}.`,
     );
     return false;
   }
@@ -234,23 +223,23 @@ async function requireSendable(ctx, channel, { attach = false } = {}) {
 
 function snapshotEmbed(snapshot, label) {
   return embed({
-    title: `Coin Economy · ${label}`,
+    title: `اقتصاد العملات · ${label}`,
     color: COLORS.primary,
     fields: snapshotFields(snapshot),
-    footer: `${formatNumber(snapshot.days)} days · ${formatNumber(snapshot.transactions)} recorded transactions`,
+    footer: `${formatNumber(snapshot.days)} يومًا · ${formatNumber(snapshot.transactions)} حركة مسجّلة`,
   });
 }
 
 /** Shared by slash and prefix: set or clear one of the two channels. */
 async function saveChannel(ctx, kind, token = null) {
-  const label = kind === 'report' ? 'Monthly report' : 'Public log';
+  const label = kind === 'report' ? 'التقرير الشهري' : 'السجل العلني';
 
   if (ctx.isSlash) {
     const channel = ctx.getChannel('channel');
 
     if (!channel) {
       setEconomyChannel(ctx.guildId, kind, null);
-      await done(ctx, `${label} disabled`, 'It will no longer post to any channel.');
+      await done(ctx, `${label} مقفّل`, 'ما عاد ينشر في أي قناة.');
       return;
     }
 
@@ -259,10 +248,10 @@ async function saveChannel(ctx, kind, token = null) {
     setEconomyChannel(ctx.guildId, kind, channel.id);
     await done(
       ctx,
-      `${label} saved`,
+      `تم حفظ ${label}`,
       kind === 'report'
-        ? `The monthly card will be posted in ${channel} at the start of each month.`
-        : `Transfers and purchases will be posted in ${channel}.`,
+        ? `البطاقة الشهرية تننشر في ${channel} أول كل شهر.`
+        : `التحويلات والمشتريات تنكتب في ${channel}.`,
     );
     return;
   }
@@ -271,7 +260,7 @@ async function saveChannel(ctx, kind, token = null) {
 
   if (!raw || OFF_WORDS.includes(raw.toLowerCase())) {
     setEconomyChannel(ctx.guildId, kind, null);
-    await done(ctx, `${label} disabled`, 'It will no longer post to any channel.');
+    await done(ctx, `${label} مقفّل`, 'ما عاد ينشر في أي قناة.');
     return;
   }
 
@@ -280,8 +269,8 @@ async function saveChannel(ctx, kind, token = null) {
   if (!channel) {
     await fail(
       ctx,
-      'Unknown channel',
-      `Could not find \`${raw}\`. Mention it as \`#channel\` or paste its ID.`,
+      'قناة غير معروفة',
+      `ما لقيت \`${raw}\`. منشنها كـ \`#channel\` أو الصق آيديها.`,
     );
     return;
   }
@@ -291,10 +280,10 @@ async function saveChannel(ctx, kind, token = null) {
   setEconomyChannel(ctx.guildId, kind, channel.id);
   await done(
     ctx,
-    `${label} saved`,
+    `تم حفظ ${label}`,
     kind === 'report'
-      ? `The monthly card will be posted in ${channel} at the start of each month.`
-      : `Transfers and purchases will be posted in ${channel}.`,
+      ? `البطاقة الشهرية تننشر في ${channel} أول كل شهر.`
+      : `التحويلات والمشتريات تنكتب في ${channel}.`,
   );
 }
 
@@ -310,7 +299,7 @@ async function postReport(ctx, period) {
 
   if (!channel?.isTextBased?.()) {
     await ctx.fail(
-      errorReply('Channel not found', 'Set the report channel with `/economy report channel:#channel`.'),
+      errorReply('ما لقيت القناة', 'اضبط قناة التقارير بـ `/economy report channel:#قناة`.'),
     );
     return;
   }
@@ -325,8 +314,8 @@ async function postReport(ctx, period) {
   } catch {
     await ctx.fail(
       errorReply(
-        'Could not post the card',
-        `Discord rejected the message in ${channel}. Check my permissions there.`,
+        'ما قدرت أنشر البطاقة',
+        `ديسكورد رفض الإرسال في ${channel}. تأكد من صلاحياتي هناك.`,
       ),
     );
     return;
@@ -339,7 +328,7 @@ async function postReport(ctx, period) {
   }
 
   await ctx.editReply({
-    content: `✅ **Published the ${window.label} report** in ${channel}.`,
+    content: `✅ **نُشرت نشرة ${window.label}** في ${channel}.`,
     allowedMentions: { parse: [] },
   });
 }
@@ -350,17 +339,17 @@ export default {
   hub: 'اقتصاد',
   slashData: new SlashCommandBuilder()
     .setName('economy')
-    .setDescription('Coin economy numbers: circulating supply, minted, burned, and member income')
+    .setDescription('أرقام اقتصاد العملات: المتداول والمطبوع والمحروق ودخل الأعضاء')
     .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
     .setContexts(InteractionContextType.Guild)
     .addSubcommand((subcommand) =>
       subcommand
         .setName('show')
-        .setDescription('Show the numbers for the period')
+        .setDescription('اعرض أرقام الفترة')
         .addStringOption((option) =>
           option
             .setName('period')
-            .setDescription('Period (default: last 30 days)')
+            .setDescription('الفترة (الافتراضي: آخر 30 يومًا)')
             .addChoices(...PERIOD_CHOICES)
             .setRequired(false),
         ),
@@ -368,11 +357,11 @@ export default {
     .addSubcommand((subcommand) =>
       subcommand
         .setName('post')
-        .setDescription('Post the report card to the report channel now')
+        .setDescription('انشر بطاقة التقرير الآن في قناة التقارير')
         .addStringOption((option) =>
           option
             .setName('period')
-            .setDescription('Period (default: last 30 days)')
+            .setDescription('الفترة (الافتراضي: آخر 30 يومًا)')
             .addChoices(...PERIOD_CHOICES)
             .setRequired(false),
         ),
@@ -380,11 +369,11 @@ export default {
     .addSubcommand((subcommand) =>
       subcommand
         .setName('log')
-        .setDescription('Public transfer and purchase log channel (leave empty to disable)')
+        .setDescription('قناة السجل العلني للتحويلات والمشتريات (اتركها فاضية تقفلها)')
         .addChannelOption((option) =>
           option
             .setName('channel')
-            .setDescription('Log channel')
+            .setDescription('قناة السجل')
             .addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement)
             .setRequired(false),
         ),
@@ -392,11 +381,11 @@ export default {
     .addSubcommand((subcommand) =>
       subcommand
         .setName('report')
-        .setDescription('Monthly report channel (leave empty to disable)')
+        .setDescription('قناة التقرير الشهري (اتركها فاضية تقفلها)')
         .addChannelOption((option) =>
           option
             .setName('channel')
-            .setDescription('Report channel')
+            .setDescription('قناة التقارير')
             .addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement)
             .setRequired(false),
         ),
@@ -404,11 +393,11 @@ export default {
     .addSubcommand((subcommand) =>
       subcommand
         .setName('prices')
-        .setDescription('Show price models, or switch the active model')
+        .setDescription('اعرض نماذج الأسعار، أو بدّل النموذج الشغّال')
         .addIntegerOption((option) =>
           option
             .setName('model')
-            .setDescription('Model number to activate')
+            .setDescription('رقم النموذج اللي تبي تشغّله')
             .setMinValue(1)
             .setMaxValue(4)
             .setRequired(false),
@@ -417,14 +406,14 @@ export default {
     .addSubcommand((subcommand) =>
       subcommand
         .setName('price-model')
-        .setDescription('Adjust one price model percentage')
+        .setDescription('عدّل نسبة نموذج أسعار')
         .addIntegerOption((option) =>
-          option.setName('model').setDescription('Model number').setMinValue(1).setMaxValue(4).setRequired(true),
+          option.setName('model').setDescription('رقم النموذج').setMinValue(1).setMaxValue(4).setRequired(true),
         )
         .addIntegerOption((option) =>
           option
             .setName('percent')
-            .setDescription('Percentage of base prices (100 = unchanged)')
+            .setDescription('النسبة من الأسعار الأساسية (100 = بدون تغيير)')
             .setMinValue(MIN_MODEL_PERCENT)
             .setMaxValue(MAX_MODEL_PERCENT)
             .setRequired(true),
@@ -433,7 +422,7 @@ export default {
 
   name: 'economy',
   aliases: ['econ'],
-  description: 'Coin economy numbers: circulating supply, minted, burned, and member income',
+  description: 'أرقام اقتصاد العملات: المتداول والمطبوع والمحروق ودخل الأعضاء',
   category: 'Economy',
   usage: 'economy [show|post|log|report|prices [1-4]|price-model <1-4> <percent>|price-model reset] [30d|month] [#channel]',
   cooldown: 5,
@@ -470,7 +459,7 @@ export default {
     }
 
     if (parsed.rest.length > 0) {
-      await ctx.fail(errorReply('Unknown arguments', usage(ctx)));
+      await ctx.fail(errorReply('وسائط غير معروفة', usage(ctx)));
       return;
     }
 
