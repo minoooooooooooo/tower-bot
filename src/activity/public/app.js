@@ -267,6 +267,14 @@ async function loadStore() {
   if (!response.ok) throw new Error(response.message || 'ما قدرنا نحمّل المتجر.');
 
   state.data = response.data;
+
+  // The redesign lives in its own folder so the classic UI files stay intact.
+  // Only the boot hand-off happens here; demo mode stays on the chosen shell.
+  if (state.data?.ui === 'brass' && !state.demo) {
+    location.replace(`${base}/brass/${location.search}`);
+    return;
+  }
+
   render();
 }
 

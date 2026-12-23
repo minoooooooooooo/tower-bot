@@ -1,5 +1,6 @@
 import { getDb } from '../lib/db.js';
 import { createLogger } from '../lib/logger.js';
+import { logRentalReminder } from './economy-log.js';
 import { setProfileTitle } from './profile-store.js';
 import { baseStoreItem } from './store-catalog.js';
 
@@ -433,9 +434,19 @@ export async function sendRentalReminders(client, now = Date.now()) {
 
     if (!stage) continue;
 
-    const sent = await remind(client, rental, stage);
+    const dmSent = await remind(client, rental, stage);
+    const logPosted = Boolean(
+      await logRentalReminder({
+        guildId: rental.guildId,
+        userId: rental.userId,
+        itemName: rental.detail.name,
+        itemKey: rental.itemKey,
+        expiresAt: rental.expiresAt,
+        stageText: stage.text,
+      }),
+    );
 
-    if (!sent) continue;
+    if (!dmSent && !logPosted) continue;
 
     const reminders = { ...rental.reminders, [stage.key]: now };
 

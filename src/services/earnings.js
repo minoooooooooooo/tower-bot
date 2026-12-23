@@ -26,7 +26,7 @@ const logger = createLogger('earnings');
 const DAY_MS = 86_400_000;
 
 /** Ledger types created here, in the order the wallet lists them. */
-export const EARN_TYPES = ['daily', 'activity', 'weekly_top', 'mission', 'birthday', 'behavior', 'event', 'lottery'];
+export const EARN_TYPES = ['daily', 'activity', 'weekly_top', 'mission', 'birthday', 'behavior', 'event', 'lottery', 'quiz_reward'];
 
 export const EARN_TYPE_LABELS = {
   daily: 'مكافأة يومية',
@@ -37,6 +37,7 @@ export const EARN_TYPE_LABELS = {
   behavior: 'سلوك حسن',
   event: 'جائزة فعالية',
   lottery: 'جائزة اليانصيب',
+  quiz_reward: 'مكافأة الكويز',
 };
 
 /**
@@ -235,6 +236,94 @@ export function grantCoins(guildId, userId, amount, type, { detail = null, actor
 
     database.exec('COMMIT');
     return { ok: true, amount: value, balance, debtRepaid: debt.repaid };
+  } catch (error) {
+    database.exec('ROLLBACK');
+    throw error;
+  }
+}
+
+/**
+ * Applies one quiz session's coin result exactly once. Rewards use the normal
+ * credit path (including outstanding-debt repayment); penalties take only what
+ * the current balance holds, never going negative and never creating debt. The
+ * `quiz` claim row keyed by session id makes a retry or restart harmless.
+ */
+export function settleQuizCoins(guildId, userId, { sessionId, amount, detail = null } = {}) {
+  const signed = Math.trunc(Number(amount) || 0);
+  const period = String(sessionId ?? '').trim();
+
+  if (!period || signed === 0) return { ok: false, reason: 'invalid' };
+
+  const coinDetail = { source: 'quiz', sessionId: period, ...(detail ?? {}) };
+
+  if (signed > 0) {
+    const result = grantCoins(guildId, userId, signed, 'quiz_reward', {
+      detail: coinDetail,
+      extra: (database, now) => {
+        if (claimRow(database, guildId, userId, 'quiz', period)) return false;
+        writeClaim(database, guildId, userId, 'quiz', period, signed, now);
+        return true;
+      },
+    });
+
+    return result.ok ? { ...result, applied: signed, shortfall: 0 } : result;
+  }
+
+  const cost = -signed;
+  const database = db();
+  const now = Date.now();
+
+  database.exec('BEGIN');
+
+  try {
+    if (claimRow(database, guildId, userId, 'quiz', period)) {
+      database.exec('ROLLBACK');
+      return { ok: false, reason: 'claimed' };
+    }
+
+    database
+      .prepare(
+        `INSERT INTO profiles (guild_id, user_id, created_at, updated_at) VALUES (?, ?, ?, ?)
+         ON CONFLICT (guild_id, user_id) DO NOTHING`,
+      )
+      .run(guildId, userId, now, now);
+
+    const balance =
+      Number(
+        database
+          .prepare('SELECT coins FROM profiles WHERE guild_id = ? AND user_id = ?')
+          .get(guildId, userId)?.coins,
+      ) || 0;
+    const paid = Math.min(balance, cost);
+    const shortfall = cost - paid;
+
+    if (paid > 0) {
+      database
+        .prepare('UPDATE profiles SET coins = coins - ?, updated_at = ? WHERE guild_id = ? AND user_id = ?')
+        .run(paid, now, guildId, userId);
+      recordCoinTransaction({
+        guildId,
+        userId,
+        amount: -paid,
+        balanceAfter: balance - paid,
+        type: 'quiz_penalty',
+        detail: { ...coinDetail, cost, paid, shortfall },
+        createdAt: now,
+      });
+    }
+
+    writeClaim(database, guildId, userId, 'quiz', period, -paid, now);
+    database.exec('COMMIT');
+
+    return {
+      ok: true,
+      amount: signed,
+      applied: -paid,
+      paid,
+      shortfall,
+      balance: balance - paid,
+      debtRepaid: 0,
+    };
   } catch (error) {
     database.exec('ROLLBACK');
     throw error;

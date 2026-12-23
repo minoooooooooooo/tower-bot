@@ -9,6 +9,7 @@ import {
 } from 'discord.js';
 import { COLORS, embed } from '../lib/embeds.js';
 import { createLogger } from '../lib/logger.js';
+import { settleQuizCoins } from './earnings.js';
 import {
   applyRoleCreationRule,
   isHideableChannel,
@@ -16,6 +17,7 @@ import {
   reconcileRole,
   roleProblem,
 } from './exile.js';
+import { displayedPunishments, getProfile } from './profile-store.js';
 import {
   DEFAULT_QUIZ_END_EMBED,
   DEFAULT_QUIZ_START_EMBED,
@@ -226,6 +228,56 @@ function buildQuestionComponents(sessionId, index, choices) {
   return [new ActionRowBuilder().addComponents(menu)];
 }
 
+/** Coin amounts and score cutoffs for a graded quiz. */
+export const QUIZ_COIN_RULES = Object.freeze({
+  topScore: 7,
+  topReward: 3,
+  passScore: 5,
+  passReward: 2,
+  failPenalty: 3,
+  penaltyPerPunishment: 1,
+});
+
+/**
+ * Coins for one graded attempt. A score of 7+ pays 3, 5–6.99 pays 2, and a
+ * failing score costs 3 plus one coin per displayed punishment on the
+ * member's profile (every 7 mini points is one displayed punishment).
+ */
+export function quizCoinOutcome(score, punishments = 0) {
+  const value = Number(score) || 0;
+  const units = Math.max(0, Math.trunc(Number(punishments) || 0));
+
+  if (value >= QUIZ_COIN_RULES.topScore) {
+    return {
+      kind: 'reward',
+      tier: 'top',
+      amount: QUIZ_COIN_RULES.topReward,
+      punishments: units,
+    };
+  }
+
+  if (value >= QUIZ_COIN_RULES.passScore) {
+    return {
+      kind: 'reward',
+      tier: 'pass',
+      amount: QUIZ_COIN_RULES.passReward,
+      punishments: units,
+    };
+  }
+
+  const base = QUIZ_COIN_RULES.failPenalty;
+  const extra = units * QUIZ_COIN_RULES.penaltyPerPunishment;
+
+  return {
+    kind: 'penalty',
+    tier: 'fail',
+    amount: -(base + extra),
+    base,
+    punishments: units,
+    punishmentExtra: extra,
+  };
+}
+
 /**
  * Normalises answers to points out of 10 regardless of the number of
  * questions: every question has equal weight, a full choice earns the whole
@@ -322,13 +374,41 @@ function chunkedEmbeds({ title, color, lines }) {
   );
 }
 
-function buildQuizReportPayloads({ guild, userId, result, restore }) {
+function quizCoinSummary(coins, failed = false) {
+  if (failed) return '⚠️ ما قدرت أطبّق عملات الكويز.';
+  if (!coins) return null;
+  if (coins.ok === false) return '**العملات:** ما تغيّر الرصيد (النتيجة مسجّلة مسبقًا).';
+
+  const requested = Math.trunc(Number(coins.amount) || 0);
+  const applied = Math.trunc(Number(coins.applied ?? requested) || 0);
+  const balance = coins.balance === null || coins.balance === undefined
+    ? ''
+    : ` · الرصيد بعدها: **${Number(coins.balance) || 0}**`;
+
+  if (requested > 0) {
+    return `**العملات:** **+${requested}** (مكافأة الكويز)${balance}`;
+  }
+
+  const cost = Math.abs(requested);
+  const paid = Math.max(0, -applied);
+  const units = Math.max(0, Math.trunc(Number(coins.punishments) || 0));
+  const base = Math.max(0, Math.trunc(Number(coins.base) || 0));
+  const formula = units > 0 ? ` · ${base} + ${units} عقوبة` : '';
+  const shortfall = paid < cost ? ` من أصل ${cost}` : '';
+
+  return `**العملات:** **-${paid}**${shortfall} (خصم الكويز${formula})${balance}`;
+}
+
+function buildQuizReportPayloads({ guild, userId, result, restore, coins = null, coinFailed = false }) {
   const summaryLines = [
     `**العضو:** <@${userId}>`,
     `**الدرجة النهائية:** **${formatScore(result.score)} / ${result.max}**`,
     `**صحيحة:** ${result.counts.correct} · **نصف درجة:** ${result.counts.half} · **خاطئة أو بدون إجابة:** ${result.counts.wrong}`,
     `**عدد الأسئلة:** ${result.total}`,
   ];
+  const coinLine = quizCoinSummary(coins, coinFailed);
+
+  if (coinLine) summaryLines.push(coinLine);
 
   if (restore?.missing) {
     summaryLines.push('⚠️ العضو مو موجود في السيرفر الحين، فما قدرت أرجّع رتبه.');
@@ -343,9 +423,9 @@ function buildQuizReportPayloads({ guild, userId, result, restore }) {
   }
 
   const summaryColor =
-    result.score >= 7.5
+    result.score >= QUIZ_COIN_RULES.topScore
       ? COLORS.success
-      : result.score >= 5
+      : result.score >= QUIZ_COIN_RULES.passScore
         ? COLORS.warning
         : COLORS.danger;
   const embeds = [
@@ -801,6 +881,30 @@ async function finishQuizSession(sessionId, guildHint = null) {
     }
   }
 
+  let coins = null;
+  let coinFailed = false;
+
+  try {
+    const profile = getProfile(session.guildId, session.userId);
+    const outcome = quizCoinOutcome(result.score, displayedPunishments(profile));
+    const settlement = settleQuizCoins(session.guildId, session.userId, {
+      sessionId,
+      amount: outcome.amount,
+      detail: {
+        score: result.score,
+        max: result.max,
+        tier: outcome.tier,
+        punishments: outcome.punishments,
+        base: outcome.base ?? null,
+      },
+    });
+
+    coins = { ...outcome, ...settlement };
+  } catch (error) {
+    coinFailed = true;
+    logger.warn(`Could not settle quiz coins for ${sessionId}: ${error.message}`);
+  }
+
   updateQuizSession(sessionId, { status: 'finished', endedAt: Date.now() });
 
   if (reportChannel?.send) {
@@ -810,6 +914,8 @@ async function finishQuizSession(sessionId, guildHint = null) {
         userId: session.userId,
         result,
         restore,
+        coins,
+        coinFailed,
       });
 
       for (const payload of payloads) await reportChannel.send(payload);

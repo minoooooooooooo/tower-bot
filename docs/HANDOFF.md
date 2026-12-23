@@ -5,7 +5,7 @@ OpenCode session can resume without the original conversation.
 
 ## Status
 
-The bot is **built and running locally** from `start.bat`. Sixty-two commands are
+The bot is **built and running locally** from `start.bat`. Sixty-four commands are
 implemented: `/ping`, `/help`, `/botinfo`, `/color`, `/colors`, `/birthday`, `/welcome`,
 `/clear`, `/top`, `/rank`, `/topchannels`, `/compare`, `/serverstats`, `/topemojis`, `/summary`, `/watch`,
 `/glossary`, `/autoreport`, `/alias`, the profile lookup and moderation packages, the
@@ -17,8 +17,8 @@ quiz package (`/quiz`), the
 economy package (`/محفظة`, `/economy`, `/store`, `/store-config` — the old
 `coins`/`coin-log`/`spending`/`coins-config` files keep their prefix commands
 only; `/economy` is the staff hub with English command/option names and Arabic
-replies/reports, and its handlers live in `moderation/_economy.js`) and the
-auction package (`/auction`).
+replies/reports, and its handlers live in `moderation/_economy.js`), the
+auction package (`/auction`), and the Activity store toggles (`/store-ui`, `/store-toggle`).
 
 The economy update archive was merged on 2026-12-11 (`d06b2dd`, real 3-way merge
 on `4f3da20`): hubs, price models, the earnings payouts, the Friday lottery, the
@@ -337,6 +337,37 @@ it); the bundle is committed so the Docker image and the panel need no build
 step. `?demo=1` renders mock data without auth for layout work. Setup, the
 reverse-proxy/tunnel options and the API table live in
 [`activity-store.md`](activity-store.md).
+
+**Brass Vault storefront theme (added 2026-12-24).** The Activity has a second
+shell under `src/activity/public/brass/` with midnight-vault surfaces, ivory
+text and brass accents; its CSS keeps the same Arabic RTL logical-property
+rules and the client logic is shared (the copy in `brass/app.js` only changes the
+SDK import path and isolates numbers with LRI/PDI). The classic
+`index.html`/`styles.css`/`app.js` stay as shipped and are still the default.
+Per-guild selection is stored in `store_settings.store_ui` (`src/services/store-ui.js`,
+default `0`), exposed as `ui: "classic" | "brass"` in `GET /api/store`, and
+changed with the **Manage Server** `/store-ui [on|off|status]` command
+(prefix aliases: `store-theme`, `store-style`, `shop-ui`). The classic boot
+script performs the one explicit hand-off to `${base}/brass/` only when
+`ui === 'brass'`; `/brass/` is served statically by `src/activity/server.js`.
+Turning the flag off returns the classic UI unchanged. The Brass `?demo=1` page
+is `/brass/?demo=1`.
+
+**Brass Vault polish and store switch (added 2026-12-24).** Brass Vault's tabs
+are now four: `عام` (combined `xp`, `behavior`, `title`, `role`, `emoji`), `خدمات`
+(`nickname`, `voice`, `lottery`), `الخلفيات`, and `الشخصيات` (still hidden when
+disabled and empty for members). The hero, auction panel and rotation strip were
+tightened so the first card row and its price docks fit above the fold on desktop;
+the tabs rail gets a trailing-edge mask only when it is scrollable on narrow
+screens; auction stats use separators and `مزايدتك محجوزة` is a translucent green
+pill; medallion glyphs use a vertical gradient and drop-shadow glow. The per-guild
+store on/off switch lives in `store_settings.store_enabled` (`src/services/store-access.js`,
+default `1`/enabled) and is changed with the **Manage Server**
+`/store-toggle [on|off|status]` command (aliases `store-access`, `shop-toggle`).
+When off, only members with **Manage Server** can open the store: `/store`, the
+`store:launch` button and `GET /api/store` refuse other members with the Arabic
+"`المتجر راجع قريبًا`" message (`reason: "store_off"` from the API). The classic
+store engine, endpoints and payload fields are unchanged while the store is on.
 
 **Free public address (added 2026-11-18).** `TUNNEL_ENABLED=1` makes the bot
 run Cloudflare's quick tunnel itself: `src/activity/tunnel.js` downloads the
@@ -1156,17 +1187,26 @@ Behavior that must be preserved:
   posted, then the configured delay (0–60s) runs before `restoreMemberRoles`: it removes
   any role added during the quiz (quiz role, manageable extras) and restores every
   original role. The report then goes to the configured report channel (fallback: quiz
-  channel) as the summary embed (score out of **10**, counts) plus separate embeds for
-  correct / half-score / wrong-or-unanswered questions with the chosen and correct
-  answers. One embed per message keeps every payload under Discord's 6,000-character
-  total embed limit. Score normalisation is `scoreQuizQuestions`: each question has
-  equal weight, full earns its whole share, half earns half; `Math.round(score*100)/100`
-  always scales to 10 regardless of question count. Mentions in the report are quiet
-  (`allowedMentions: { parse: [] }`).
+  channel) as the summary embed (score out of **10**, counts, coin result) plus separate
+  embeds for correct / half-score / wrong-or-unanswered questions with the chosen and
+  correct answers. One embed per message keeps every payload under Discord's
+  6,000-character total embed limit. Score normalisation is `scoreQuizQuestions`: each
+  question has equal weight, full earns its whole share, half earns half;
+  `Math.round(score*100)/100` always scales to 10 regardless of question count.
+  Mentions in the report are quiet (`allowedMentions: { parse: [] }`).
+- **Automatic coins:** `quizCoinOutcome` pays **+3** for 7–10, **+2** for 5–6.99, and
+  charges **−(3 + displayed punishments)** for a fail (every 7 mini punishment points =
+  one displayed punishment). `settleQuizCoins` in `services/earnings.js` applies the
+  result once per session using a `quiz` claim row in `economy_rewards` keyed by the
+  session id. Rewards are ledger type `quiz_reward` (counted as income, repay debt like
+  any credit); penalties are `quiz_penalty` (burned, deduct only the available balance,
+  never below zero and never creating debt). Both are in `COIN_TYPE_LABELS` and shown in
+  `/coin-log`; report colors use 7 / 5 thresholds.
 - **Restart recovery:** `ready.js` calls `recoverUnfinishedQuizzes(client)` before
   schedulers. Every non-finished/non-aborted session has its roles restored and is
   marked `aborted`; a warning is posted to its report/quiz channel. This covers crashes
-  while preparing, pending, active or finishing.
+  while preparing, pending, active or finishing. A session recovered during `finishing`
+  is not paid twice: the session-id claim row guards any already-applied result.
 - **New channels:** `channelCreate` applies the quiz role rule through
   `applyQuizCreationRules` (hides every new hideable channel/category except the
   configured quiz channel, neutralising the quiz channel's category like graveyard).
@@ -1269,7 +1309,7 @@ Behavior that must be preserved:
 - **The numbers are the study's five signals:** circulating supply and holders, minted vs burned with a burn ratio, the top-10% share of the supply, the median balance, and the median member's weekly income from level rewards (`earn` rows divided by the weeks in the window). `periodNotes` turns the thresholds into one-line Arabic findings instead of leaving the admin to read a table.
 - **The monthly report card is one PNG per month** (`services/economy-card.js`, 1000×640, `@napi-rs/canvas`), posted with an embed that repeats circulating/minted/burned and the same notes, so the message is readable before the image loads. Arabic is shaped by Skia and drawn right-aligned with an RLM anchor; labels and numbers are drawn as separate strings so bidi never reorders a number.
 - **The report is idempotent per calendar month.** `economy_settings.last_report_month` holds the local `YYYY-MM` already published; `startEconomyScheduler` (30-minute tick, one immediate tick) skips guilds whose month matches. A failed send is retried on the next tick, but a deleted channel is marked anyway so a dead channel cannot retry forever. `/economy action:post` marks the month too, so a manual publication is not repeated half an hour later.
-- **The public log covers transfers and purchases only.** Level rewards would be dozens of messages a day and the one-time backfill is history, so those stay in `/coin-log`. `services/economy-log.js` is wired from `transferCoins` and `buyStoreItem` as best-effort `void` calls: the coins already moved or the purchase is already committed, so a missing channel or permission is logged once an hour and never turns a success into an error.
+- **The public log covers transfers and purchases only.** Level rewards would be dozens of messages a day and the one-time backfill is history, so those stay in `/coin-log`. `services/economy-log.js` is wired from `transferCoins` and `buyStoreItem` as best-effort `void` calls: the coins already moved or the purchase is already committed, so a missing channel or permission is logged once an hour and never turns a success into an error. Every log message pings the members involved **outside the embed** (`content` line plus `allowedMentions.users`): buyer on purchases/rentals, sender and recipient on transfers and alerts, renter on rental reminders, and weekly winners/lottery winner on the weekly summary. Roles and `@everyone` stay suppressed, and the rotation announcement has no member to ping.
 - **One settings row per guild, not new columns on `guild_settings`.** `economy_settings` (`log_channel_id`, `report_channel_id`, `last_report_month`, `updated_at`) is created by the schema and needs no `ALTER TABLE`, which keeps the two channels and the publish marker in one place. An unset channel means the feature is off, not broken.
 - `/economy` needs **Manage Server**, both to read the numbers and to set channels. Choosing a channel checks View Channel, Send Messages and Embed Links (plus Attach Files for the report) before saving, so a wrong channel is refused at the command instead of failing at midnight on the first of the month.
 - **The transfer law is enforced in `transferCoins`, not in the command.** Four settings live on `coin_settings`: sender cap per rolling 7 days (default 100), receiver cap (300), minimum Discord account age (30 days) and a large-transfer alert threshold (200). `0` disables any of them. The sums come from `coin_transactions`, so the caps need no new table and survive a restart; the age check takes the account dates from the command and skips a missing one rather than guessing from a cold cache. A transfer at or above the alert threshold posts a red alert to the economy log channel (silent if no channel is configured).
@@ -1284,7 +1324,7 @@ The recurring sink: permanent purchases stay available, and the same cosmetics c
 - **The custom role is rent-only.** `mode:permanent` is ignored for it. Every other rentable item offers a `دائم` / `إيجار أسبوع` / `إيجار شهر` toggle in the Activity (the month pill appears for the 7-day items only); `:-store buy` is just a signpost to the Activity now.
 - **Grandfathering:** `store_purchases.mode` defaults to `permanent`, so every purchase made before this feature is permanent, never reminds and never expires.
 - **Revocation is scoped:** the role is deleted, the emoji is deleted, the title is cleared only if it still matches, and the background is cleared only if it is still selected. The purchase row is kept and marked `expired`; no coins move.
-- **Reminders:** a DM at 2 days and 12 hours before the deadline; a closed DM is skipped. `/store owned` is the authoritative list, with expiry and a renew button per live rental.
+- **Reminders:** a DM at 2 days and 12 hours before the deadline; a closed DM is skipped. When a log channel is configured, the same reminder is also posted there with a real ping to the renter; the stage is marked once either the DM or the log post succeeds, so a closed DM with a working log channel does not repeat hourly. `/store owned` is the authoritative list, with expiry and a renew button per live rental.
 - **The renter role** is `store_settings.rental_role_id`. `syncRentalRole` adds it while `memberHasRental` is true and removes it when the last rental lapses. Setting it also badges current renters (`syncGuildRentalRole`); clearing it strips the old role. `/store-config rental-role [role]` (omit the role to clear).
 - **The scheduler** `services/rental-scheduler.js` ticks hourly (and once immediately on boot): `sendRentalReminders` then `expireDueRentals` (100 rows per tick). Rentals bought without a configured client are still granted; the role sync is simply a no-op.
 - **Renting something already owned permanently is refused** (`reason: owned`), and buying the permanent version of a live rental retires the rental without revoking the entitlement.
@@ -1593,6 +1633,8 @@ The operator wants the bot to eventually show only 8 items, hide the rest, and p
 - Moderation integration test with a temp DB and fake guild/member/role/channel objects (131 checks): duration parsing and formatting, mute-role creation (created once, stored, overwrite on every channel, reused, existing role adopted and configured once, new-channel rule), mute (timed, indefinite, prefix parsing, bad duration, self/Administrator/hierarchy refusals, already-muted timer replacement), unmute (role + timer removal, free member), timeout (explicit, default, over 28d, invalid), untimeout, kick (success, missing bot permission, higher target), ban (permanent, timed expiry, owner refusal, non-member by raw id), unban (ban + expiry removal, not banned, raw id), the expiry scheduler (expired mute, expired ban, member who left), permission grants (add/duplicate/list/match/remove, `run-command` bypass and revoke), `/perm grant|revoke|list` guards (self-grant, no-permission command), profile commands (server avatar preference, missing banner, other server by name, unknown server), and the three new tables.
 - Exile integration test on a temp DB with fake guild/channel/member objects (227 checks): the five tables and the partial unique index, level normalization (`main`/`M`/`0`/`none`, 1–10, 11 and words refused), level↔role mapping with the one-role-per-level rule, exception replace/add/remove and deleted-channel cleanup, log-channel roundtrip, setup markers (including clearing), active exile create/update/release with re-exile after release; role guards (`@everyone`, managed, Administrator, above the bot, missing Manage Roles) and member guards (owner, bot, Administrator, higher role, self); `reconcileRole` (exception allowed, channels and categories denied, exception category neutralized, threads skipped, idempotent second run, failed channels reported), `applyCreationRules` (new channel hidden, new exception allowed, parent category cleared), `channelCreate`/`channelDelete` events, and the full command surface: setup (prefix and slash, exception replacement, unknown channel, admin-role refusal, Manage Server guard), role set/clear/list (one-level-per-role, unconfigured warning, invalid level, unknown role, slash), exile (prefix level+reason parsing, slash, same-level idempotence, level change removes the old role, level-valued punishment points, the fixed all-access role removed and re-removed, restored after a failed assignment, unmanageable access role refuses the exile, owner/admin/bot/higher refusals, invalid level, unmapped level, unconfigured role, failed role add, audit entries), release (role removal, all-access role restored, record release, stale-role cleanup with access restore, a non-exiled member is left alone, stuck role keeps the record active), list (empty, truncation, active-only, guard), log (set/off, unknown, unwritable, slash), automatic release on `guildMemberRemove`, and every slash schema.
 - Arabic batch 6 test on a temp DB (95 checks): `formatArabicDate` (Arabic months, no-year form, Feb 29) and `formatArabicMonthDay` while `formatListDate` keeps its English-month column, and the birthday greeting uses the Arabic month; `formatArabicCount` (singular, dual, 3–10, 11+) and the unchanged `formatDurationArabic`; all 61 background names are Arabic, the classic name and `design:<id>`/level lookups still work, and the custom wallpaper label is Arabic; the profile card source has no old label, draws the new ones, forces the RTL mark on mixed Arabic/digit values, and renders a PNG at 1868×1200 for a full profile and for an empty/hidden-birthday profile; the store-address announcement is Arabic, keeps the address in a code block and drops the trailing slash; the automatic exile release writes the Arabic footer and reason and releases the row; the alias runner answers a broken alias and a slash-only alias with Arabic plain-text error replies.
+- Store UI / Brass Vault test (`C:\Users\mino\AppData\Local\Temp\opencode\store-ui-test.mjs`, **30 checks**): per-guild default/classic, `store_ui` persistence on/off, other-guild and empty-guild isolation, `/store-ui` slash/prefix metadata (name, `state` option, Manage Server default, `ManageGuild` permission, guild-only) and on/off/status/invalid handler replies, the storefront `ui` flag in both states with existing fields intact, and the HTTP server serving `/` classic, `/brass/` shell, `/brass/styles.css` tokens, `/brass/app.js` (no redirect loop, `../vendor/` SDK import) and `/app.js` dispatch. `node --check` on all edited/new files and the fake-token load test (64 commands / 9 events, expected invalid-token failure). Browser check of `/brass/?demo`: four tabs in order with combined `عام` count, merged category filtering, first card row and price docks above the fold at 912×722, translucent green `مزايدتك محجوزة` pill and stat separators, gradient medallion glyphs with glow, RTL/no horizontal overflow, and the mobile tabs fade mask only when scrollable under 699px. No console errors beyond missing `favicon.ico` 404s.
+- Store toggle test (`C:\Users\mino\AppData\Local\Temp\opencode\store-toggle-test.mjs`, **29 checks**): `store_enabled` migration/default enabled, per-guild on/off persistence, empty-guild isolation, Manage Server gating helper (`storeOpenFor`) for member/PermissionsBitField/null subjects, `/store-toggle` metadata and slash/prefix on/off/status/invalid replies, `/store` command coming-soon reply for non-managers in slash and prefix while managers still browse, and the `store:launch` button refusing non-managers while letting managers call `launchActivity`. Earlier economy-log-mentions (17), rent (13), store UI (30) suites stay green and `node --check` passes on all touched files.
 - Arabic batch 7 (Store Activity UI) checked in the browser against `?demo` on a local static preview, pass by pass, by reading the live DOM instead of trusting a screenshot (the harness here cannot capture a hidden window): `dir=rtl`/`lang=ar`, no console errors and no horizontal overflow at 1280 px, the mirrored top bar/tabs/cards, every sheet title, summary, action button, field label, placeholder, badge and note, the delete-armed state (`اضغط مرة ثانية للحذف`), the demo-guard toast (`وضع العرض — افتح المتجر من ديسكورد…`), and the reservation list date rendering `23 نوفمبر 2026`. A string scan over `app.js`, `index.html`, `styles.css`, `store-api.js`, `server.js`, `background-admin.js`, `character-store.js`, `profile-backgrounds.js` and `character-reservations.js` leaves only logs, SQL, DOM selectors, MIME types, CSS custom properties and internal `Error` strings that the HTTP layer replaces before they reach the browser.
 - Arabic batch 8 sweep: a scan of `src/**/*.js` for English sentences in string literals now returns only slash/prefix command examples (kept English by request), console logs, code comments, SQL, AI prompts, and font names — every English string that reaches Discord or the report export is gone. The mute-role rename is adoption-safe: `isMuteRoleName` accepts both `مكتوم` and the old `Muted`, so a server that already has the English role keeps using it instead of getting a second one.
 - Role hierarchy test with fake guild/role/member objects (21 checks, `roleProblem`/`memberProblem` exported for it): a role below the invoker's top role is allowed while one at or above it is refused with the role named, a role above the bot is still refused first, the guild owner bypasses both checks but not the bot's ceiling, a member below the invoker is allowed while a peer or higher member is refused with their name, self is allowed, the bot itself follows the same rule (owner excepted), managed and `@everyone` roles stay refused, and the no-actor calls behave exactly as before.

@@ -1,6 +1,7 @@
 import { MessageFlags } from 'discord.js';
 import { CommandContext } from '../lib/context.js';
 import { createLogger } from '../lib/logger.js';
+import { infoReply } from '../lib/replies.js';
 import { runCommand } from '../lib/run-command.js';
 import { EXPORT_BUTTON_PREFIX, handleExportInteraction } from '../services/report-runner.js';
 import { GRAVEYARD_PREFIX, handleGraveyardButton } from '../services/graveyard-panel.js';
@@ -11,6 +12,11 @@ import {
   handleTicketButton,
   handleTicketModal,
 } from '../services/ticket.js';
+import {
+  STORE_COMING_SOON_BODY,
+  STORE_COMING_SOON_TITLE,
+  storeOpenFor,
+} from '../services/store-access.js';
 
 const logger = createLogger('interaction');
 
@@ -19,6 +25,18 @@ export default {
   async execute(interaction, client) {
     if (interaction.isButton()) {
       if (String(interaction.customId) === 'store:launch') {
+        const actor = interaction.memberPermissions ?? interaction.member;
+
+        if (!storeOpenFor(interaction.guildId, actor)) {
+          await interaction
+            .reply({
+              ...infoReply(STORE_COMING_SOON_TITLE, STORE_COMING_SOON_BODY),
+              flags: MessageFlags.Ephemeral,
+            })
+            .catch(() => null);
+          return;
+        }
+
         try {
           await interaction.launchActivity();
         } catch (error) {

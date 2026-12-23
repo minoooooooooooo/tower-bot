@@ -48,8 +48,17 @@ async function announceWeek(client, guildId, week, lottery) {
   const channel = await client.channels.fetch(channelId).catch(() => null);
   if (!channel?.isTextBased?.()) return;
 
+  const users = new Set();
+  for (const winner of week?.winners ?? []) {
+    if (winner.userId) users.add(String(winner.userId));
+  }
+  if (lottery?.winnerId) users.add(String(lottery.winnerId));
+
   await channel
-    .send({ content: parts.join('\n'), allowedMentions: { parse: [] } })
+    .send({
+      content: parts.join('\n'),
+      allowedMentions: { parse: [], users: [...users] },
+    })
     .catch((error) => logger.warn(`Could not announce the week in ${guildId}: ${error.message}`));
 }
 

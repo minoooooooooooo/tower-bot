@@ -3,7 +3,7 @@ import { getDb } from '../lib/db.js';
 import { arabicMonthName, isValidTimeZone, zonedDate, zonedMidnightUnix } from '../lib/dates.js';
 
 /** Income a member earns by taking part (not staff grants or the opening balance). */
-const INCOME_TYPES = ['earn', 'daily', 'activity', 'weekly_top', 'mission', 'birthday', 'behavior', 'event', 'lottery'];
+const INCOME_TYPES = ['earn', 'daily', 'activity', 'weekly_top', 'mission', 'birthday', 'behavior', 'event', 'lottery', 'quiz_reward'];
 
 /**
  * The coin economy's numbers, and where its two public surfaces post.
@@ -332,6 +332,7 @@ export function economySnapshot(guildId, { since, until } = {}) {
       case 'birthday':
       case 'behavior':
       case 'lottery':
+      case 'quiz_reward':
         minted += total;
         earnedIncome += total;
         break;
@@ -368,6 +369,7 @@ export function economySnapshot(guildId, { since, until } = {}) {
         break;
       case 'graveyard_revive':
       case 'debt_repay':
+      case 'quiz_penalty':
         grossBurned += -total;
         break;
       case 'refund':

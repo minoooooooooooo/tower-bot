@@ -144,6 +144,18 @@ function describe(row, userId) {
       return detail.complete ? `${detail.complete} مهام` : '';
     case 'event':
       return short(detail.reason ?? detail.tier ?? '');
+    case 'quiz_reward':
+    case 'quiz_penalty': {
+      const score = detail.score === undefined || detail.score === null
+        ? ''
+        : `الدرجة ${short(detail.score, 5)}/10`;
+      const units = Number(detail.punishments) > 0 ? ` · ${detail.punishments} عقوبة` : '';
+      const mismatch =
+        row.type === 'quiz_penalty' && Number(detail.shortfall) > 0
+          ? ` · المطلوب ${Number(detail.cost) || 0}`
+          : '';
+      return `${score}${units}${mismatch}`.replace(/^ · /, '');
+    }
     case 'backfill':
       if (detail.source === 'ledger started') return '';
       return detail.level ? `المستوى ${detail.level}` : short(detail.source ?? '');

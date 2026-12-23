@@ -29,12 +29,14 @@ export const COIN_TYPE_LABELS = {
   behavior: 'سلوك حسن',
   event: 'جائزة فعالية',
   lottery: 'جائزة اليانصيب',
+  quiz_reward: 'مكافأة الكويز',
+  quiz_penalty: 'خصم الكويز',
   graveyard_revive: 'إحياء من المقبرة',
   debt_repay: 'سداد دين',
 };
 
 /** Every income type besides level rewards (see services/earnings.js). */
-export const INCOME_TYPES = ['earn', 'daily', 'activity', 'weekly_top', 'mission', 'birthday', 'behavior', 'event', 'lottery'];
+export const INCOME_TYPES = ['earn', 'daily', 'activity', 'weekly_top', 'mission', 'birthday', 'behavior', 'event', 'lottery', 'quiz_reward'];
 
 export const COIN_FILTERS = [
   'all',

@@ -1042,6 +1042,13 @@ const COLUMN_MIGRATIONS = [
   // Set once the default Friday rotations are written, so a guild that deletes
   // them on purpose does not get them back on the next boot.
   ['store_settings', 'rotations_seeded_at', 'INTEGER'],
+  // Per-guild storefront theme. 0/absent is the original Activity UI; 1 serves
+  // the Brass Vault UI. Toggled with /store-ui.
+  ['store_settings', 'store_ui', 'INTEGER NOT NULL DEFAULT 0'],
+  // Per-guild storefront switch. 1/absent is open to everyone; 0 limits the
+  // store to members with Manage Server and shows others "coming soon".
+  // Toggled with /store-toggle.
+  ['store_settings', 'store_enabled', 'INTEGER NOT NULL DEFAULT 1'],
 ];
 
 function applyMigrations(db) {

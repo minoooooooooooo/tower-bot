@@ -14,7 +14,9 @@ HTTP server never starts and `/store` behaves exactly as before.
 | OAuth exchange, guild/member auth, storefront shape | `src/activity/store-api.js` |
 | Character catalogue, portraits and purchases | `src/services/character-store.js` |
 | Character reservations and settings | `src/services/character-reservations.js` |
-| Client shell / theme / logic | `src/activity/public/index.html`, `styles.css`, `app.js` |
+| Client shell / theme / logic | `src/activity/public/index.html`, `styles.css`, `app.js` (classic) and `src/activity/public/brass/{index.html,styles.css,app.js}` (Brass Vault) |
+| Per-guild storefront theme switch | `src/services/store-ui.js`, `src/commands/moderation/store-ui.js` |
+| Per-guild store open/closed switch | `src/services/store-access.js`, `src/commands/moderation/store-toggle.js` |
 | Bundled Embedded App SDK (no CDN) | `src/activity/public/vendor/discord-sdk.js` |
 | Optional free tunnel (`TUNNEL_ENABLED=1`) | `src/activity/tunnel.js` |
 | Optional channel post of the address (`ACTIVITY_URL_CHANNEL_ID`) | `src/activity/announce.js` |
@@ -174,10 +176,57 @@ then the card grid. `/store` in a DM has no guild, so the Activity replies
 
 ### Demo mode without Discord
 
-`https://store.example.com/?demo=1` renders the storefront with mock data and no
-OAuth. It is for checking layout and theme changes; purchases are disabled and
-say so. You can also open the static files from a local HTTP server — the client
-only needs the API for the non-demo path.
+`https://store.example.com/?demo=1` renders the classic storefront with mock data
+and no OAuth. `https://store.example.com/brass/?demo=1` renders the Brass Vault
+shell the same way. They are for checking layout and theme changes; purchases
+are disabled and say so. You can also open the static files from a local HTTP
+server — the client only needs the API for the non-demo path.
+
+### Brass Vault theme toggle (`/store-ui`)
+
+The Activity has two shells that share the same API, Arabic copy, prices and
+purchase engine:
+
+- **Classic** — the original `index.html`, `styles.css`, `app.js`.
+- **Brass Vault** — midnight-vault surfaces, warm ivory text and brass accents in
+  `public/brass/`; the old files stay untouched and are still served by default.
+
+The switch is **per server and off by default**, stored in
+`store_settings.store_ui` and changed by a **Manage Server** slash/prefix
+command:
+
+```
+/store-ui status
+/store-ui on
+/store-ui off
+```
+
+`GET /api/store` now includes `ui: "classic" | "brass"`. The classic boot script
+only hands off to `/brass/` when the server's flag is `brass`; turning it off
+restores the classic UI with no other change. Under Discord's proxy the folder
+is reached as `/.proxy/brass/`, and `/brass/` is served by
+`src/activity/server.js`.
+
+### Store on/off switch (`/store-toggle`)
+
+Managers can close the whole Activity store for a server while keeping it
+available to staff for previewing. The setting is **per server and on by
+default**, stored in `store_settings.store_enabled` in
+`src/services/store-access.js`, and changed with:
+
+```
+/store-toggle status
+/store-toggle on
+/store-toggle off
+```
+
+Prefix aliases: `store-access`, `shop-toggle`. When it is off, only members with
+**Manage Server** can open the store; everyone else gets the Arabic
+`المتجر راجع قريبًا` reply from `/store` or the **Open store** button, and
+`GET /api/store` answers `403` with `reason: "store_off"` and the same message.
+The store engine, API payload fields and all other commands are unchanged while
+the store is on. Brass Vault keeps four tabs (`عام`, `خدمات`, `الخلفيات`,
+`الشخصيات`), where `عام` merges `xp`, `behavior`, `title`, `role` and `emoji`.
 
 ### Admin control panel (`/admin`)
 
@@ -223,7 +272,7 @@ All routes are served from the same origin (Discord proxies them under
 |---|---|---|
 | `GET /api/config` | none | `{ enabled, client_id, activity_url }` |
 | `POST /api/token` | none | Exchanges the SDK `code`; returns `{ access_token, expires_in }` |
-| `GET /api/store?guildId=` | Bearer | Balance, items, backgrounds, characters and reservations |
+| `GET /api/store?guildId=` | Bearer | Balance, items, backgrounds, characters, reservations and `ui` (`classic` or `brass`) |
 | `POST /api/buy` | Bearer | Charges and delivers one item |
 | `POST /api/equip` | Bearer | Equips an owned/unlocked background, or the custom one |
 | `POST /api/background/custom` | Bearer | Uploads/replaces the caller's custom wallpaper |

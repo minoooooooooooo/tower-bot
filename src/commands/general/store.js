@@ -16,10 +16,15 @@ import {
   pagerMessage,
   withPager,
 } from '../../lib/pager.js';
-import { errorReply } from '../../lib/replies.js';
+import { errorReply, infoReply } from '../../lib/replies.js';
 import { resolveUser } from '../../lib/resolve.js';
 import { backgroundById } from '../../services/profile-backgrounds.js';
 import { rentDays, rentPrice, rentable } from '../../services/rentals.js';
+import {
+  STORE_COMING_SOON_BODY,
+  STORE_COMING_SOON_TITLE,
+  storeOpenFor,
+} from '../../services/store-access.js';
 import {
   activeShelf,
   applyDiscount,
@@ -462,6 +467,15 @@ export default {
   guildOnly: true,
 
   async execute(ctx, client) {
+    const actor =
+      ctx.interaction?.memberPermissions ??
+      ctx.member ??
+      ctx.guild?.members?.cache?.get(ctx.user?.id);
+
+    if (!storeOpenFor(ctx.guildId, actor)) {
+      return respond(ctx, infoReply(STORE_COMING_SOON_TITLE, STORE_COMING_SOON_BODY));
+    }
+
     const subcommand = subcommandOf(ctx);
 
     if (subcommand === 'buy') return handleBuyNotice(ctx);

@@ -65,9 +65,23 @@ async function deliver(guildId, payload) {
   }
 }
 
+/**
+ * A content line that pings the members involved outside the embed. Only these
+ * ids are allowed to mention; roles and `@everyone` stay suppressed.
+ */
+function mentionMembers(ids, separator = ' ') {
+  const users = [...new Set(ids.filter(Boolean).map(String))];
+
+  return {
+    content: users.map((id) => `<@${id}>`).join(separator),
+    allowedMentions: { parse: [], users },
+  };
+}
+
 /** One member paid another. Best-effort: the coins already moved. */
 export function logTransfer({ guildId, fromId, toId, amount, fromBalance, toBalance }) {
   return deliver(guildId, {
+    ...mentionMembers([fromId, toId]),
     embeds: [
       embed({
         title: 'تحويل عملات',
@@ -81,13 +95,13 @@ export function logTransfer({ guildId, fromId, toId, amount, fromBalance, toBala
         footer: 'سجل الاقتصاد · التحويلات لا تطبع عملات',
       }),
     ],
-    allowedMentions: { parse: [] },
   });
 }
 
 /** A large transfer: legal, but flagged for a moderator to read. */
 export function logTransferAlert({ guildId, fromId, toId, amount, fromBalance, toBalance }) {
   return deliver(guildId, {
+    ...mentionMembers([fromId, toId]),
     embeds: [
       embed({
         title: 'تنبيه: تحويل كبير',
@@ -100,15 +114,16 @@ export function logTransferAlert({ guildId, fromId, toId, amount, fromBalance, t
         footer: 'سجل الاقتصاد · يحتاج مراجعة بشرية',
       }),
     ],
-    allowedMentions: { parse: [] },
   });
 }
 
-/** A store purchase: the coins leave circulation here. */export function logPurchase({ guildId, userId, itemName, itemKey, price, quantity = 1, balance }) {
+/** A store purchase: the coins leave circulation here. */
+export function logPurchase({ guildId, userId, itemName, itemKey, price, quantity = 1, balance }) {
   const name = String(itemName ?? '').trim() || String(itemKey ?? 'منتج');
   const count = Math.max(1, Math.trunc(Number(quantity) || 1));
 
   return deliver(guildId, {
+    ...mentionMembers([userId]),
     embeds: [
       embed({
         title: 'شراء من المتجر',
@@ -120,6 +135,23 @@ export function logTransferAlert({ guildId, fromId, toId, amount, fromBalance, t
         footer: 'سجل الاقتصاد · المبلغ محروق',
       }),
     ],
-    allowedMentions: { parse: [] },
+  });
+}
+
+/** A rental is about to lapse: remind the renter in the public log too. */
+export function logRentalReminder({ guildId, userId, itemName, itemKey, expiresAt, stageText }) {
+  const name = String(itemName ?? '').trim() || String(itemKey ?? 'منتج');
+  const stamp = Math.floor(Number(expiresAt) / 1000);
+
+  return deliver(guildId, {
+    ...mentionMembers([userId]),
+    embeds: [
+      embed({
+        title: '⏳ إيجار ينتهي قريبًا',
+        description: `**${name}** — ${stageText} (ينتهي <t:${stamp}:f>).`,
+        color: COLORS.warning,
+        footer: 'سجل الاقتصاد · تذكير إيجار',
+      }),
+    ],
   });
 }

@@ -77,6 +77,7 @@ import {
   shelfDiscount,
 } from '../services/store-rotation.js';
 import { guildPrice } from '../services/price-models.js';
+import { storeUiName } from '../services/store-ui.js';
 
 const logger = createLogger('activity-store');
 
@@ -516,6 +517,9 @@ export async function storefront(client, guild, member, user) {
     : [];
 
   return {
+    // The client uses this only to pick its shell; the API and purchases are
+    // identical for both.
+    ui: storeUiName(guildId),
     guild: {
       id: guild.id,
       name: guild.name,

@@ -22,6 +22,11 @@ import {
   storefront,
 } from './store-api.js';
 import { handlePanelApi } from './panel.js';
+import {
+  STORE_COMING_SOON_BODY,
+  STORE_COMING_SOON_TITLE,
+  storeOpenFor,
+} from '../services/store-access.js';
 import { getTicketTranscriptByToken } from '../services/ticket-store.js';
 
 const logger = createLogger('activity');
@@ -174,6 +179,15 @@ async function handleApi(req, res, client, route, url) {
 
     if (context.error === 'member') {
       sendJson(res, 403, { ok: false, reason: 'member', message: 'إنت مو عضو في هذا السيرفر.' });
+      return true;
+    }
+
+    if (!storeOpenFor(guildId, context.member)) {
+      sendJson(res, 403, {
+        ok: false,
+        reason: 'store_off',
+        message: `${STORE_COMING_SOON_TITLE}. ${STORE_COMING_SOON_BODY}`,
+      });
       return true;
     }
 
@@ -526,6 +540,15 @@ async function handleStatic(req, res, route) {
     const file = safeJoin(CHARACTER_ART_DIR, path.basename(route));
 
     if (file && existsSync(file)) return serveFile(req, res, file);
+    return false;
+  }
+
+  // The Brass Vault shell lives in public/brass/. Serving it at /brass/ keeps
+  // its relative styles.css, app.js and ../assets URLs resolving correctly.
+  if (route === '/brass/') {
+    const brass = path.join(PUBLIC_DIR, 'brass', 'index.html');
+
+    if (existsSync(brass)) return serveFile(req, res, brass);
     return false;
   }
 
