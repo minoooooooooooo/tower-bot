@@ -10,6 +10,7 @@ const state = {
   data: null,
   filter: 'all',
   bgFilter: 'all',
+  search: '',
   image: null,
   imageName: null,
   backgroundImage: null,
@@ -137,6 +138,14 @@ function escapeHtml(value) {
     .replaceAll('>', '&gt;')
     .replaceAll('"', '&quot;')
     .replaceAll("'", '&#39;');
+}
+
+function searchQuery() {
+  return String(state.search ?? '').trim().toLowerCase();
+}
+
+function matchesSearch(name, query = searchQuery()) {
+  return !query || String(name ?? '').toLowerCase().includes(query);
 }
 
 function coinSvg() {
@@ -789,6 +798,9 @@ function selectTab(id) {
   if (!id || id === state.filter) return;
 
   state.filter = id;
+  state.search = '';
+  const searchInput = $('#search-input');
+  if (searchInput) searchInput.value = '';
 
   const rail = $('#tabs');
   if (rail) {
@@ -833,6 +845,21 @@ function syncTabMask() {
   rail.classList.toggle('is-scrollable', rail.scrollWidth > rail.clientWidth + 1);
 }
 
+function renderSearchBar() {
+  const bar = $('#search-bar');
+  if (!bar) return;
+
+  const visible = state.filter === 'background' || state.filter === 'character';
+  bar.hidden = !visible;
+  if (!visible) return;
+
+  const input = $('#search-input');
+  const clear = $('#search-clear');
+
+  if (input && input.value !== state.search) input.value = state.search;
+  if (clear) clear.hidden = state.search.length === 0;
+}
+
 function renderGrid() {
   if (state.filter === 'character') {
     if (!state.data.canManage && (state.data.characters?.length ?? 0) === 0) {
@@ -844,6 +871,7 @@ function renderGrid() {
   const compact = state.filter === 'all' || state.filter === 'extras';
   grid.classList.toggle('is-compact', compact);
 
+  renderSearchBar();
   renderBackgroundFilters();
 
   if (state.filter === 'background') {
@@ -893,6 +921,35 @@ function priceMarkup(price, basePrice, discount) {
   return `<span class="price">${coinSvg()}<span>${format(price)}</span>${sale}</span>`;
 }
 
+function cardRibbon(discount, featured = false) {
+  const percent = Number(discount) || 0;
+
+  if (percent > 0) return `خصم ${format(percent)}%`;
+  if (featured) return 'رف الأسبوع';
+  return '';
+}
+
+function shelfIsHidingRest() {
+  const rotation = state.data?.rotation;
+  return Boolean(rotation?.enabled && rotation.mode !== 'manual' && rotation.hideRest);
+}
+
+function backgroundFeatured(background) {
+  return (
+    shelfIsHidingRest() &&
+    !background.custom &&
+    isStoreBackground(background) &&
+    !background.owned &&
+    !background.unlocked &&
+    !background.selected
+  );
+}
+
+function characterFeatured(character) {
+  const rotation = state.data?.rotation;
+  return Boolean(rotation?.enabled && !state.data.canManage && !character.owned);
+}
+
 function rentMarkup(item) {
   if (!item.rentable || item.rentPrice === null) return '';
 
@@ -937,10 +994,10 @@ function itemCard(item, index = 0, compact = false) {
           <span class="rarity rarity-inline">${rarityLabel(item.rarity)}</span>
           ${meta ? `<span class="card-meta">${escapeHtml(meta)}</span>` : ''}
         </span>
-        <span class="price-dock compact-dock">
-          ${price}
-          ${rent}
-        </span>
+      </span>
+      <span class="price-dock compact-dock">
+        ${price}
+        ${rent}
       </span>
     </button>`;
   }
@@ -1069,6 +1126,7 @@ function renderBackgrounds() {
   const grid = $('#grid');
   const empty = $('#empty');
   const canManage = Boolean(state.data.canManage);
+  const query = searchQuery();
 
   renderBackgroundFilters();
   empty.hidden = true;
@@ -1081,48 +1139,61 @@ function renderBackgrounds() {
       levels: { cards: groups.levels, emptyText: 'ما فيه خلفيات مستويات إلى الآن.' },
     };
     const selected = sets[state.bgFilter] ?? sets.sale;
+    const cards = query
+      ? selected.cards.filter((background) => matchesSearch(background.name, query))
+      : selected.cards;
 
-    if (selected.cards.length === 0) {
+    if (cards.length === 0) {
       grid.innerHTML = '';
       empty.hidden = false;
-      empty.textContent = selected.emptyText;
+      empty.textContent = query ? 'ما فيه خلفيات تطابق البحث.' : selected.emptyText;
       return;
     }
 
-    grid.innerHTML = selected.cards.map((background, index) => backgroundCard(background, index)).join('');
+    grid.innerHTML = cards.map((background, index) => backgroundCard(background, index)).join('');
     wireBackgroundCards();
     return;
   }
 
   const groups = backgroundGroups();
+  const store = query
+    ? groups.store.filter((background) => matchesSearch(background.name, query))
+    : groups.store;
+  const mine = query
+    ? groups.mine.filter((background) => matchesSearch(background.name, query))
+    : groups.mine;
+  const levels = query
+    ? groups.levels.filter((background) => matchesSearch(background.name, query))
+    : groups.levels;
+  const showAdd = canManage && !query;
   const html = [];
   let index = 0;
   let sections = 0;
 
   // Managers keep the add card at the start of the store section.
-  if (groups.store.length > 0 || canManage) {
-    html.push(backgroundSectionHead('خلفيات المتجر', groups.store.length));
-    if (canManage) html.push(addBackgroundCard(index++));
-    for (const background of groups.store) html.push(backgroundCard(background, index++));
+  if (store.length > 0 || showAdd) {
+    html.push(backgroundSectionHead('خلفيات المتجر', store.length));
+    if (showAdd) html.push(addBackgroundCard(index++));
+    for (const background of store) html.push(backgroundCard(background, index++));
     sections += 1;
   }
 
-  if (groups.mine.length > 0) {
-    html.push(backgroundSectionHead('خلفياتي', groups.mine.length));
-    for (const background of groups.mine) html.push(backgroundCard(background, index++));
+  if (mine.length > 0) {
+    html.push(backgroundSectionHead('خلفياتي', mine.length));
+    for (const background of mine) html.push(backgroundCard(background, index++));
     sections += 1;
   }
 
-  if (groups.levels.length > 0) {
-    html.push(backgroundSectionHead('خلفيات المستويات', groups.levels.length));
-    for (const background of groups.levels) html.push(backgroundCard(background, index++));
+  if (levels.length > 0) {
+    html.push(backgroundSectionHead('خلفيات المستويات', levels.length));
+    for (const background of levels) html.push(backgroundCard(background, index++));
     sections += 1;
   }
 
   if (sections === 0) {
     grid.innerHTML = '';
     empty.hidden = false;
-    empty.textContent = 'ما فيه خلفيات إلى الآن.';
+    empty.textContent = query ? 'ما فيه خلفيات تطابق البحث.' : 'ما فيه خلفيات إلى الآن.';
     return;
   }
 
@@ -1178,7 +1249,10 @@ function backgroundCard(background, index = 0) {
           : `المستوى ${format(background.level)}`;
   }
 
-  return `<button class="card rarity-${background.rarity}" data-bg="${escapeHtml(background.id)}"${staggerAttr(index)}>
+  const ribbon = cardRibbon(background.discount, backgroundFeatured(background));
+
+  return `<button class="card rarity-${background.rarity}${ribbon ? ' has-ribbon' : ''}" data-bg="${escapeHtml(background.id)}"${staggerAttr(index)}>
+    ${ribbon ? `<span class="ribbon" aria-hidden="true">${escapeHtml(ribbon)}</span>` : ''}
     <div class="art${background.art ? '' : ' has-glyph'}">
       ${background.art ? `<img src="${escapeHtml(background.art)}" alt="" loading="lazy" decoding="async">` : glyphMedallion('background')}
       <span class="rarity">${background.price > 0 ? 'تصميم من المتجر' : rarityLabel(background.rarity)}</span>
@@ -1218,7 +1292,10 @@ function characterCard(character, index = 0) {
       ? priceMarkup(character.price, character.basePrice, character.discount)
       : '<span class="price free">مجانية</span>';
 
-  return `<button class="card character-card rarity-${character.rarity}" data-character="${escapeHtml(character.id)}"${staggerAttr(index)}>
+  const ribbon = cardRibbon(character.discount, characterFeatured(character));
+
+  return `<button class="card character-card rarity-${character.rarity}${ribbon ? ' has-ribbon' : ''}" data-character="${escapeHtml(character.id)}"${staggerAttr(index)}>
+    ${ribbon ? `<span class="ribbon" aria-hidden="true">${escapeHtml(ribbon)}</span>` : ''}
     <div class="art portrait${character.art ? '' : ' has-glyph'}">
       ${character.art ? `<img src="${escapeHtml(character.art)}" alt="" loading="lazy" decoding="async">` : glyphMedallion('character')}
       <span class="rarity">شخصية</span>
@@ -1307,19 +1384,24 @@ function reserveCard(price, index = 0) {
 function renderCharacters() {
   const data = state.data;
   const reserve = data.reserve ?? {};
-  const list = data.characters ?? [];
+  const query = searchQuery();
+  const list = query
+    ? (data.characters ?? []).filter((character) => matchesSearch(character.name, query))
+    : data.characters ?? [];
   const grid = $('#grid');
   const empty = $('#empty');
   const cards = [];
 
-  if (data.canManage) {
+  if (data.canManage && !query) {
     cards.push(addCharacterCard(cards.length));
     cards.push(reserveSettingsCard(reserve, cards.length));
     if (reserve.pendingCount > 0) cards.push(reservationsCard(reserve.pendingCount, cards.length));
   }
 
-  if (reserve.hasPending) cards.push(myReservationCard(reserve.reservation, cards.length));
-  else if (reserve.enabled) cards.push(reserveCard(reserve.price, cards.length));
+  if (!query) {
+    if (reserve.hasPending) cards.push(myReservationCard(reserve.reservation, cards.length));
+    else if (reserve.enabled) cards.push(reserveCard(reserve.price, cards.length));
+  }
 
   const offset = cards.length;
   cards.push(...list.map((character, index) => characterCard(character, offset + index)));
@@ -1327,7 +1409,7 @@ function renderCharacters() {
   if (cards.length === 0) {
     grid.innerHTML = '';
     empty.hidden = false;
-    empty.textContent = 'ما فيه شخصيات إلى الآن.';
+    empty.textContent = query ? 'ما فيه شخصيات تطابق البحث.' : 'ما فيه شخصيات إلى الآن.';
     return;
   }
 
@@ -3152,6 +3234,20 @@ document.addEventListener('keydown', (event) => {
     closeSheet();
     closeBidSheet();
   }
+});
+
+const searchInputEl = $('#search-input');
+searchInputEl?.addEventListener('input', () => {
+  state.search = searchInputEl.value;
+  renderGrid();
+});
+$('#search-clear')?.addEventListener('click', () => {
+  state.search = '';
+  if (searchInputEl) {
+    searchInputEl.value = '';
+    searchInputEl.focus();
+  }
+  renderGrid();
 });
 
 $('#boot-retry').addEventListener('click', () => {

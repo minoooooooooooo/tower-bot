@@ -1153,6 +1153,93 @@ button {
   }
 }
 
+/* ── Local search (backgrounds & characters) ─────────────────────────────── */
+
+.search-bar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  margin: 0 0 var(--space-4);
+}
+
+.search-bar[hidden] {
+  display: none;
+}
+
+.search-input {
+  width: 100%;
+  min-height: 38px;
+  padding: 0 14px;
+  padding-inline-end: 40px;
+  border: 1px solid var(--c-border);
+  border-radius: var(--radius-pill);
+  background: linear-gradient(180deg, rgba(20, 29, 48, 0.82), rgba(14, 21, 36, 0.82));
+  color: var(--c-text);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.4;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  transition:
+    border-color var(--dur-fast) ease,
+    box-shadow var(--dur-fast) ease;
+}
+
+.search-input::placeholder {
+  color: var(--c-text-muted);
+}
+
+.search-input::-webkit-search-cancel-button,
+.search-input::-webkit-search-decoration {
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.search-input:focus {
+  outline: none;
+  border-color: var(--c-border-accent);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.05),
+    0 0 0 3px rgba(233, 185, 92, 0.14);
+}
+
+.search-clear {
+  position: absolute;
+  top: 50%;
+  inset-inline-end: 6px;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(245, 241, 232, 0.08);
+  color: var(--c-text-2);
+  font-size: 17px;
+  line-height: 1;
+  transform: translateY(-50%);
+  transition: background var(--dur-fast) ease, color var(--dur-fast) ease;
+}
+
+.search-clear:hover {
+  background: rgba(245, 241, 232, 0.16);
+  color: var(--c-text);
+}
+
+.search-clear[hidden] {
+  display: none;
+}
+
+@media (max-width: 480px) {
+  .search-bar {
+    margin-bottom: var(--space-3);
+  }
+
+  .search-input {
+    min-height: 35px;
+    font-size: 12.5px;
+  }
+}
+
 /* ── Background section headers ───────────────────────────────────────────── */
 
 .bg-group-head {
@@ -1624,6 +1711,36 @@ button {
   background: rgba(127, 183, 255, 0.14);
 }
 
+/* Diagonal brass corner ribbon for discounted / shelf-featured cards.
+   Sits on the top-left (inline-end) corner so the top-right rarity pill stays
+   clear; the owned/equipped badge drops below it when both are present. */
+.ribbon {
+  position: absolute;
+  top: 18px;
+  inset-inline-end: -38px;
+  z-index: 6;
+  width: 130px;
+  padding: 3px 0;
+  overflow: hidden;
+  background: linear-gradient(135deg, #f9df95, #d9a146 52%, #9b6a1f);
+  color: #241604;
+  font-size: 9px;
+  font-weight: 800;
+  line-height: 1.5;
+  letter-spacing: 0.01em;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.38);
+  transform: rotate(-45deg);
+  pointer-events: none;
+}
+
+.card.has-ribbon .badge {
+  top: auto;
+  bottom: 9px;
+}
+
 .card-body {
   display: flex;
   flex: 1;
@@ -1663,11 +1780,13 @@ button {
 
 /* Compact horizontal cards for icon-only عام and خدمات items. */
 .card.card-compact {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
+  display: flex;
+  flex-direction: row;
   align-items: center;
+  justify-content: space-between;
   gap: var(--space-3);
-  min-height: 108px;
+  min-width: 0;
+  min-height: 96px;
   padding: var(--space-3);
 }
 
@@ -1700,7 +1819,7 @@ button {
 
 .card-compact .compact-body {
   display: flex;
-  flex: 1;
+  flex: 1 1 auto;
   flex-direction: column;
   gap: 4px;
   min-width: 0;
@@ -1758,20 +1877,27 @@ button {
 }
 
 .card-compact .price-dock {
-  flex-direction: row;
-  flex-wrap: wrap;
+  flex: 0 1 auto;
+  flex-direction: column;
+  flex-wrap: nowrap;
   align-items: center;
-  justify-content: space-between;
-  gap: 4px 8px;
-  min-height: 36px;
-  padding-top: 2px;
+  justify-content: center;
+  gap: 4px;
+  min-width: 0;
+  max-width: 46%;
+  min-height: 0;
+  margin-top: 0;
+  padding-top: 0;
+  text-align: center;
 }
 
 .card-compact .price {
   flex: none;
+  max-width: 100%;
   min-height: 32px;
   padding: 4px 8px;
   font-size: 14px;
+  white-space: nowrap;
 }
 
 .card-compact .price .coin-icon {
@@ -1780,9 +1906,40 @@ button {
 }
 
 .card-compact .card-rent {
+  max-width: 100%;
   font-size: 10px;
-  line-height: 1.4;
-  text-align: start;
+  line-height: 1.35;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 400px) {
+  .card.card-compact {
+    gap: 8px;
+    min-height: 88px;
+    padding: 10px;
+  }
+
+  .card-compact .compact-art {
+    width: 54px;
+    height: 54px;
+    border-radius: 18px;
+  }
+
+  .card-compact .compact-art .glyph-medallion {
+    width: 42px;
+    border-radius: 14px;
+  }
+
+  .card-compact h3 {
+    font-size: 13px;
+  }
+
+  .card-compact .price {
+    min-height: 30px;
+    padding: 4px 7px;
+    font-size: 13px;
+  }
 }
 
 .card-foot {
