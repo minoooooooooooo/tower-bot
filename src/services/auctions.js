@@ -3,7 +3,7 @@ import { getDb } from '../lib/db.js';
 import { formatNumber } from '../lib/activity-format.js';
 import { embed } from '../lib/embeds.js';
 import { createLogger } from '../lib/logger.js';
-import { characterById, characterItemKey, ownedCharacterIds } from './character-store.js';
+import { characterArtUrl, characterById, characterItemKey, ownedCharacterIds } from './character-store.js';
 import { recordCoinTransaction } from './coin-ledger.js';
 import { repayCoinDebtInTransaction } from './coin-debt.js';
 import { setProfileTitle, settleProfile } from './profile-store.js';
@@ -1086,7 +1086,7 @@ export function lotArt(lot) {
   if (lot.lotType === 'character' && lot.characterId) {
     const character = characterById(lot.characterId);
 
-    if (character) return `/assets/characters/${character.id}.jpg`;
+    if (character) return characterArtUrl(character.id);
   }
 
   if (lot.lotType === 'catalog') {

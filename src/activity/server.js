@@ -29,6 +29,7 @@ import {
 } from '../services/store-access.js';
 import { STORE_UI_BRASS, storeUiName } from '../services/store-ui.js';
 import { getTicketTranscriptByToken } from '../services/ticket-store.js';
+import { customWallpaperGifForToken } from '../services/profile-backgrounds.js';
 
 const logger = createLogger('activity');
 
@@ -541,6 +542,18 @@ async function handleStatic(req, res, route, url = null) {
     const file = safeJoin(CHARACTER_ART_DIR, path.basename(route));
 
     if (file && existsSync(file)) return serveFile(req, res, file);
+    return false;
+  }
+
+  if (route.startsWith('/assets/custom-wallpaper/')) {
+    const parts = route.slice('/assets/custom-wallpaper/'.length).split('/');
+
+    if (parts.length === 3) {
+      const file = customWallpaperGifForToken(parts[0], parts[1], parts[2]);
+
+      if (file) return serveFile(req, res, file);
+    }
+
     return false;
   }
 

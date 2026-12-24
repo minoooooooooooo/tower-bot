@@ -136,21 +136,26 @@ export function readGifInfo(bytes) {
  * long-edge ceiling. A 480x308 upload stays 480x308; a 2400x1600 one becomes
  * 1280x822.
  */
-export function animatedRenderSize(sourceWidth, sourceHeight, { maxWidth = ANIMATED_MAX_WIDTH } = {}) {
+export function animatedRenderSize(
+  sourceWidth,
+  sourceHeight,
+  { maxWidth = ANIMATED_MAX_WIDTH, aspect = CARD_ASPECT } = {},
+) {
   if (!(sourceWidth > 0 && sourceHeight > 0)) return null;
 
+  const ratio = Number(aspect) > 0 ? Number(aspect) : CARD_ASPECT;
   const sourceAspect = sourceWidth / sourceHeight;
   let width;
   let height;
 
-  if (sourceAspect > CARD_ASPECT) {
-    // Wider than the card: keep the full height and crop the sides.
+  if (sourceAspect > ratio) {
+    // Wider than the slot: keep the full height and crop the sides.
     height = sourceHeight;
-    width = height * CARD_ASPECT;
+    width = height * ratio;
   } else {
-    // Taller than the card: keep the full width and crop top/bottom.
+    // Taller than the slot: keep the full width and crop top/bottom.
     width = sourceWidth;
-    height = width / CARD_ASPECT;
+    height = width / ratio;
   }
 
   const scale = Math.min(1, maxWidth / Math.max(width, height));
@@ -344,13 +349,19 @@ async function encodeAnimated(bytes, { width, height, maxFrames, maxDurationMs }
  * ceiling. If the encoded file still exceeds the byte cap, the width steps down
  * through `ANIMATED_STEP_WIDTHS`; only when even 800 px is too large does this
  * return `null` and leave the still first frame.
+ *
+ * `aspect` and `maxWidth` default to the profile card; other slots (such as
+ * the 225x350 character portrait) pass their own shape.
  */
-export async function normaliseAnimatedGif(bytes, { maxBytes = ANIMATED_MAX_BYTES } = {}) {
+export async function normaliseAnimatedGif(
+  bytes,
+  { maxBytes = ANIMATED_MAX_BYTES, maxWidth = ANIMATED_MAX_WIDTH, aspect = CARD_ASPECT } = {},
+) {
   const info = readGifInfo(bytes);
 
   if (!info || info.frames < 2) return null;
 
-  const base = animatedRenderSize(info.width, info.height);
+  const base = animatedRenderSize(info.width, info.height, { maxWidth, aspect });
 
   if (!base) return null;
 

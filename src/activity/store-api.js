@@ -12,6 +12,7 @@ import {
   WallpaperError,
   backgroundArtUrl,
   backgroundById,
+  customWallpaperGifUrl,
   customWallpaperPath,
   hasCustomWallpaper,
   isBackgroundUnlocked,
@@ -220,6 +221,10 @@ const PREVIEW_HEIGHT = Math.round((PREVIEW_WIDTH * 1200) / 1868);
  * full file, so the storefront ships a thumbnail instead of a public URL.
  */
 async function customPreview(guildId, userId) {
+  const animated = customWallpaperGifUrl(guildId, userId);
+
+  if (animated) return animated;
+
   const file = customWallpaperPath(guildId, userId);
   let info;
 

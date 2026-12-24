@@ -1,3 +1,4 @@
+import { createHmac, timingSafeEqual } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -575,7 +576,21 @@ function backgroundThumbFile(id) {
   return null;
 }
 
+/** The normalised animated copy of an admin background upload, if present. */
+function backgroundGifFile(id) {
+  const text = String(id ?? '').trim().toLowerCase();
+
+  if (!ID_PATTERN.test(text)) return null;
+
+  const file = path.join(DATA_ART_DIR, `${text}.gif`);
+  return existsSync(file) ? file : null;
+}
+
 export function backgroundArtUrl(id) {
+  const animated = backgroundGifFile(id);
+
+  if (animated) return `/assets/backgrounds/${path.basename(animated)}`;
+
   const thumb = backgroundThumbFile(id);
 
   if (thumb) return `/assets/backgrounds/${path.basename(thumb)}`;
@@ -732,6 +747,17 @@ export async function saveBackgroundArt(id, input) {
     );
   }
 
+  const wasGif = Buffer.isBuffer(input) && isGifBytes(input);
+  let animation = null;
+
+  if (wasGif) {
+    try {
+      animation = await normaliseAnimatedGif(input);
+    } catch (error) {
+      logger.warn(`Could not prepare animated art for background ${text}: ${error.message}`);
+    }
+  }
+
   const canvas = createCanvas(CARD_WIDTH, CARD_HEIGHT);
   const ctx = canvas.getContext('2d');
   const scale = Math.max(CARD_WIDTH / image.width, CARD_HEIGHT / image.height);
@@ -751,9 +777,13 @@ export async function saveBackgroundArt(id, input) {
   const encoded = canvas.toBuffer('image/jpeg', WALLPAPER_QUALITY);
   const file = path.join(DATA_ART_DIR, `${text}.jpg`);
   const thumbFile = path.join(DATA_ART_DIR, `${text}-thumb.jpg`);
+  const gifFile = path.join(DATA_ART_DIR, `${text}.gif`);
 
   await mkdir(DATA_ART_DIR, { recursive: true });
   await writeFile(file, encoded);
+
+  if (animation) await writeFile(gifFile, animation.buffer);
+  else await rm(gifFile, { force: true });
 
   const thumb = createCanvas(480, 270);
   const thumbCtx = thumb.getContext('2d');
@@ -771,6 +801,7 @@ export async function saveBackgroundArt(id, input) {
   await writeFile(thumbFile, thumb.toBuffer('image/jpeg', 78));
 
   // Keep one file per id, whichever extension the previous upload used.
+  // The `.gif` sibling is handled above so a static replacement clears it.
   for (const extension of ART_EXTENSIONS) {
     if (extension === 'jpg') continue;
     await rm(path.join(DATA_ART_DIR, `${text}.${extension}`), { force: true });
@@ -783,6 +814,8 @@ export async function saveBackgroundArt(id, input) {
     height: image.height,
     bytes: encoded.length,
     theme: themeFromImage(image),
+    animated: Boolean(animation),
+    wasGif,
   };
 }
 
@@ -793,6 +826,7 @@ export async function deleteBackgroundArt(id) {
     await rm(path.join(DATA_ART_DIR, `${text}.${extension}`), { force: true });
   }
 
+  await rm(path.join(DATA_ART_DIR, `${text}.gif`), { force: true });
   await rm(path.join(DATA_ART_DIR, `${text}-thumb.jpg`), { force: true });
 }
 
@@ -849,6 +883,48 @@ export function hasAnimatedWallpaper(guildId, userId) {
     return existsSync(customWallpaperGifPath(guildId, userId));
   } catch {
     return false;
+  }
+}
+
+/**
+ * A capability URL for the storefront's animated preview. The Activity cannot
+ * put an Authorization header on an `<img>`, and a member's wallpaper should not
+ * be a guessable public path, so the URL carries an HMAC of the guild and user.
+ */
+function customWallpaperGifToken(guildId, userId) {
+  const secret = config.activity?.clientSecret || config.token;
+  return createHmac('sha256', secret)
+    .update(`custom-wallpaper:${guildId}:${userId}`)
+    .digest('base64url');
+}
+
+export function customWallpaperGifUrl(guildId, userId) {
+  try {
+    if (!hasAnimatedWallpaper(guildId, userId)) return null;
+
+    const guild = safeSegment(guildId);
+    const user = safeSegment(userId);
+
+    return `/assets/custom-wallpaper/${guild}/${user}/${customWallpaperGifToken(guild, user)}`;
+  } catch {
+    return null;
+  }
+}
+
+/** Resolves a signed storefront preview URL back to the stored animated file. */
+export function customWallpaperGifForToken(guildId, userId, token) {
+  try {
+    const guild = safeSegment(String(guildId ?? ''));
+    const user = safeSegment(String(userId ?? ''));
+    const expected = Buffer.from(customWallpaperGifToken(guild, user));
+    const actual = Buffer.from(String(token ?? ''));
+
+    if (actual.length !== expected.length || !timingSafeEqual(actual, expected)) return null;
+
+    const file = customWallpaperGifPath(guild, user);
+    return existsSync(file) ? file : null;
+  } catch {
+    return null;
   }
 }
 

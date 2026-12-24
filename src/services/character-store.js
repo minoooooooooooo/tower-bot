@@ -9,6 +9,7 @@ import { recordCoinTransaction } from './coin-ledger.js';
 import { WallpaperError } from './profile-backgrounds.js';
 import { settleProfile } from './profile-store.js';
 import { guildPrice } from './price-models.js';
+import { isGifBytes, normaliseAnimatedGif } from './wallpaper-gif.js';
 
 const logger = createLogger('characters');
 
@@ -111,6 +112,15 @@ export function ownedCharacterIds(guildId, userId) {
 
 /* ── Artwork ──────────────────────────────────────────────────────────────── */
 
+function characterGifFile(id) {
+  const text = String(id ?? '').trim().toLowerCase();
+
+  if (!ID_PATTERN.test(text)) return null;
+
+  const file = path.join(ART_DIR, `${text}.gif`);
+  return existsSync(file) ? file : null;
+}
+
 export function characterArtFile(id) {
   const text = String(id ?? '').trim().toLowerCase();
 
@@ -121,6 +131,10 @@ export function characterArtFile(id) {
 }
 
 export function characterArtUrl(id) {
+  const animated = characterGifFile(id);
+
+  if (animated) return `/assets/characters/${path.basename(animated)}`;
+
   const file = characterArtFile(id);
   return file ? `/assets/characters/${path.basename(file)}` : null;
 }
@@ -222,6 +236,20 @@ export async function saveCharacterArt(id, input) {
     );
   }
 
+  const wasGif = Buffer.isBuffer(input) && isGifBytes(input);
+  let animation = null;
+
+  if (wasGif) {
+    try {
+      animation = await normaliseAnimatedGif(input, {
+        maxWidth: CHARACTER_HEIGHT,
+        aspect: CHARACTER_WIDTH / CHARACTER_HEIGHT,
+      });
+    } catch (error) {
+      logger.warn(`Could not prepare animated art for character ${text}: ${error.message}`);
+    }
+  }
+
   const canvas = createCanvas(CHARACTER_WIDTH, CHARACTER_HEIGHT);
   const ctx = canvas.getContext('2d');
   const scale = Math.max(CHARACTER_WIDTH / image.width, CHARACTER_HEIGHT / image.height);
@@ -240,21 +268,28 @@ export async function saveCharacterArt(id, input) {
 
   const encoded = canvas.toBuffer('image/jpeg', CHARACTER_QUALITY);
   const file = path.join(ART_DIR, `${text}.jpg`);
+  const gifFile = path.join(ART_DIR, `${text}.gif`);
 
   await mkdir(ART_DIR, { recursive: true });
   await writeFile(file, encoded);
+
+  if (animation) await writeFile(gifFile, animation.buffer);
+  else await rm(gifFile, { force: true });
 
   return {
     file,
     width: image.width,
     height: image.height,
     bytes: encoded.length,
+    animated: Boolean(animation),
+    wasGif,
   };
 }
 
 export async function deleteCharacterArt(id) {
   const text = String(id ?? '').trim().toLowerCase();
   await rm(path.join(ART_DIR, `${text}.jpg`), { force: true });
+  await rm(path.join(ART_DIR, `${text}.gif`), { force: true });
 }
 
 /* ── Admin edits ──────────────────────────────────────────────────────────── */
