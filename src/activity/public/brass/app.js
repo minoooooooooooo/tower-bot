@@ -465,7 +465,7 @@ function ticketStubHtml(item) {
       </span>
       <span class="ticket-stub-side">
         <span class="ticket-cta">
-          <span class="ticket-cta-label">اشترِ تذكرة ·</span>
+          <span class="ticket-cta-label">اشترِ تذكرة</span>
           <span class="ticket-cta-price">${coinSvg()}<span>${format(price)}</span></span>
         </span>
       </span>

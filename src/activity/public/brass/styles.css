@@ -992,7 +992,7 @@ button {
   gap: 9px;
   min-width: 0;
   padding-block: 11px;
-  padding-inline: 11px 9px;
+  padding-inline: 17px 9px;
 }
 
 .ticket-emblem {
@@ -1067,11 +1067,13 @@ button {
 .ticket-stub-side {
   position: relative;
   display: flex;
-  flex: 0 0 clamp(92px, 30%, 118px);
+  flex: 0 0 clamp(98px, 31%, 124px);
   align-items: center;
   justify-content: center;
   min-width: 0;
-  padding: 9px 7px;
+  padding-block: 9px;
+  padding-inline-start: 6px;
+  padding-inline-end: 17px;
 }
 
 .ticket-stub-side::before {
@@ -1088,11 +1090,11 @@ button {
 }
 
 .ticket-cta {
-  display: inline-flex;
-  flex-wrap: wrap;
+  display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 2px 4px;
+  gap: 2px;
   width: 100%;
   padding: 8px 6px;
   border: 1px solid rgba(255, 238, 190, 0.5);
@@ -1115,6 +1117,7 @@ button {
 .ticket-cta-price {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 3px;
   white-space: nowrap;
 }
@@ -1124,9 +1127,7 @@ button {
   height: 14px;
   flex: none;
   object-fit: contain;
-  filter:
-    drop-shadow(0 1px 1px rgba(37, 23, 4, 0.45))
-    drop-shadow(0 0 4px rgba(255, 236, 176, 0.35));
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.45));
 }
 
 .auction-ticket {
@@ -1156,14 +1157,14 @@ button {
   }
 
   .showcase-ticket .ticket-main {
-    gap: 7px;
+    gap: 5px;
     padding-block: 9px;
-    padding-inline: 8px 6px;
+    padding-inline: 15px 5px;
   }
 
   .showcase-ticket .ticket-emblem {
-    width: 38px;
-    height: 38px;
+    width: 36px;
+    height: 36px;
   }
 
   .showcase-ticket .ticket-tag {
@@ -1182,13 +1183,13 @@ button {
   }
 
   .showcase-ticket .ticket-stub-side {
-    flex-basis: 84px;
-    padding: 7px 5px;
+    flex-basis: 86px;
+    padding-block: 7px;
+    padding-inline-start: 4px;
+    padding-inline-end: 17px;
   }
 
   .showcase-ticket .ticket-cta {
-    flex-direction: column;
-    gap: 1px;
     padding: 6px 4px;
     border-radius: 8px;
     font-size: 9.5px;
@@ -1225,14 +1226,14 @@ button {
   }
 
   .auction.has-ticket .ticket-main {
-    gap: 7px;
+    gap: 5px;
     padding-block: 9px;
-    padding-inline: 8px 6px;
+    padding-inline: 15px 5px;
   }
 
   .auction.has-ticket .ticket-emblem {
-    width: 38px;
-    height: 38px;
+    width: 36px;
+    height: 36px;
   }
 
   .auction.has-ticket .ticket-tag {
@@ -1251,13 +1252,13 @@ button {
   }
 
   .auction.has-ticket .ticket-stub-side {
-    flex-basis: 84px;
-    padding: 7px 5px;
+    flex-basis: 86px;
+    padding-block: 7px;
+    padding-inline-start: 4px;
+    padding-inline-end: 17px;
   }
 
   .auction.has-ticket .ticket-cta {
-    flex-direction: column;
-    gap: 1px;
     padding: 6px 4px;
     border-radius: 8px;
     font-size: 9.5px;
@@ -1319,7 +1320,7 @@ button {
   .ticket-main {
     gap: 8px;
     padding-block: 10px;
-    padding-inline: 10px 8px;
+    padding-inline: 15px 8px;
   }
 
   .ticket-emblem {
@@ -1336,8 +1337,10 @@ button {
   }
 
   .ticket-stub-side {
-    flex-basis: 96px;
-    padding: 8px 6px;
+    flex-basis: 100px;
+    padding-block: 8px;
+    padding-inline-start: 6px;
+    padding-inline-end: 17px;
   }
 
   .ticket-cta {
