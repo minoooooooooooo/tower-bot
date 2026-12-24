@@ -9,6 +9,7 @@ const state = {
   guildId: null,
   data: null,
   filter: 'all',
+  bgFilter: 'all',
   image: null,
   imageName: null,
   backgroundImage: null,
@@ -52,6 +53,14 @@ const TABS = [
   { id: 'extras', label: 'خدمات' },
   { id: 'background', label: 'الخلفيات' },
   { id: 'character', label: 'الشخصيات' },
+];
+
+// Sub-filters for the backgrounds tab, in RTL order.
+const BG_FILTERS = [
+  { id: 'all', label: 'الكل' },
+  { id: 'sale', label: 'تخفيضات' },
+  { id: 'mine', label: 'خلفياتي' },
+  { id: 'levels', label: 'المستويات' },
 ];
 
 // The server sends rarity as a key; the card and the sheet show this label.
@@ -819,6 +828,8 @@ function renderGrid() {
   const compact = state.filter === 'all' || state.filter === 'extras';
   grid.classList.toggle('is-compact', compact);
 
+  renderBackgroundFilters();
+
   if (state.filter === 'background') {
     renderBackgrounds();
     return;
@@ -935,40 +946,171 @@ function itemCard(item, index = 0, compact = false) {
   </button>`;
 }
 
+function isDiscountedBackground(background) {
+  return Number(background.discount) > 0;
+}
+
+/** A paid design sold in the store (discounted or regular). */
+function isStoreBackground(background) {
+  return !background.custom && Number(background.price) > 0;
+}
+
+/** A free ladder design unlocked by level (tier 5 → 50). */
+function isLevelBackground(background) {
+  return !background.custom && background.id !== 'default' && Number(background.price) === 0;
+}
+
+/** Equipped, custom, or owned backgrounds. Locked ladder designs are not owned. */
+function isMineBackground(background) {
+  if (background.custom || background.selected) return true;
+  if (isLevelBackground(background)) return Boolean(background.unlocked);
+  return Boolean(background.owned || background.unlocked);
+}
+
+function backgroundGroups() {
+  const list = state.data?.backgrounds ?? [];
+  const store = list.filter(isStoreBackground);
+  const discounted = store.filter(isDiscountedBackground);
+  const regular = store.filter((background) => !isDiscountedBackground(background));
+  const mine = list.filter(isMineBackground);
+  const levels = list
+    .filter(isLevelBackground)
+    .sort((a, b) => Number(a.level) - Number(b.level) || String(a.name).localeCompare(String(b.name), 'ar'));
+
+  return {
+    list,
+    store: [...discounted, ...regular],
+    discounted,
+    regular,
+    mine,
+    levels,
+  };
+}
+
+function renderBackgroundFilters() {
+  const bar = $('#bg-filters');
+  if (!bar) return;
+
+  if (state.filter !== 'background') {
+    bar.hidden = true;
+    bar.innerHTML = '';
+    return;
+  }
+
+  const groups = backgroundGroups();
+  const counts = {
+    all: groups.list.length,
+    sale: groups.discounted.length,
+    mine: groups.mine.length,
+    levels: groups.levels.length,
+  };
+
+  // Discounts is only useful when something is actually on sale.
+  if (state.bgFilter === 'sale' && counts.sale === 0) state.bgFilter = 'all';
+  if (!BG_FILTERS.some((filter) => filter.id === state.bgFilter)) state.bgFilter = 'all';
+
+  bar.hidden = false;
+  bar.innerHTML = BG_FILTERS.filter((filter) => filter.id !== 'sale' || counts.sale > 0)
+    .map((filter) => {
+      const active = state.bgFilter === filter.id;
+
+      return `<button class="subfilter${active ? ' is-active' : ''}" type="button" role="tab" aria-selected="${active}" data-bg-filter="${filter.id}">${filter.label}<span class="subfilter-count">${format(counts[filter.id])}</span></button>`;
+    })
+    .join('');
+
+  for (const button of bar.querySelectorAll('[data-bg-filter]')) {
+    button.addEventListener('click', () => selectBackgroundFilter(button.dataset.bgFilter));
+  }
+}
+
+function selectBackgroundFilter(id) {
+  if (!id || id === state.bgFilter) return;
+
+  state.bgFilter = id;
+  renderBackgroundFilters();
+  renderBackgrounds();
+}
+
+function addBackgroundCard(index = 0) {
+  return `<button class="card add-card" id="add-background"${staggerAttr(index)}>
+    <div class="art has-glyph">${glyphMedallion('background')}</div>
+    <div class="card-body">
+      <h3>إضافة خلفية</h3>
+      <span class="card-meta">إدارة السيرفر</span>
+      <div class="price-dock">
+        <span class="price free">ارفع الصورة وحدّد السعر</span>
+      </div>
+    </div>
+  </button>`;
+}
+
+function backgroundSectionHead(title, count) {
+  return `<h2 class="bg-group-head"><span class="bg-group-title">${title}</span><span class="bg-group-count">${format(count)}</span></h2>`;
+}
+
 function renderBackgrounds() {
-  const list = state.data.backgrounds;
+  const list = state.data.backgrounds ?? [];
   const grid = $('#grid');
   const empty = $('#empty');
+  const canManage = Boolean(state.data.canManage);
 
-  if (list.length === 0 && !state.data.canManage) {
+  renderBackgroundFilters();
+  empty.hidden = true;
+
+  if (state.bgFilter !== 'all') {
+    const groups = backgroundGroups();
+    const sets = {
+      sale: { cards: groups.discounted, emptyText: 'ما فيه خلفيات عليها تخفيض الحين.' },
+      mine: { cards: groups.mine, emptyText: 'ما عندك خلفيات إلى الآن.' },
+      levels: { cards: groups.levels, emptyText: 'ما فيه خلفيات مستويات إلى الآن.' },
+    };
+    const selected = sets[state.bgFilter] ?? sets.sale;
+
+    if (selected.cards.length === 0) {
+      grid.innerHTML = '';
+      empty.hidden = false;
+      empty.textContent = selected.emptyText;
+      return;
+    }
+
+    grid.innerHTML = selected.cards.map((background, index) => backgroundCard(background, index)).join('');
+    wireBackgroundCards();
+    return;
+  }
+
+  const groups = backgroundGroups();
+  const html = [];
+  let index = 0;
+  let sections = 0;
+
+  // Managers keep the add card at the start of the store section.
+  if (groups.store.length > 0 || canManage) {
+    html.push(backgroundSectionHead('خلفيات المتجر', groups.store.length));
+    if (canManage) html.push(addBackgroundCard(index++));
+    for (const background of groups.store) html.push(backgroundCard(background, index++));
+    sections += 1;
+  }
+
+  if (groups.mine.length > 0) {
+    html.push(backgroundSectionHead('خلفياتي', groups.mine.length));
+    for (const background of groups.mine) html.push(backgroundCard(background, index++));
+    sections += 1;
+  }
+
+  if (groups.levels.length > 0) {
+    html.push(backgroundSectionHead('خلفيات المستويات', groups.levels.length));
+    for (const background of groups.levels) html.push(backgroundCard(background, index++));
+    sections += 1;
+  }
+
+  if (sections === 0) {
     grid.innerHTML = '';
     empty.hidden = false;
     empty.textContent = 'ما فيه خلفيات إلى الآن.';
     return;
   }
 
-  empty.hidden = true;
-  const canManage = Boolean(state.data.canManage);
-  const cards = [];
-
-  if (canManage) {
-    cards.push(`<button class="card add-card" id="add-background"${staggerAttr(0)}>
-        <div class="art has-glyph">${glyphMedallion('background')}</div>
-        <div class="card-body">
-          <h3>إضافة خلفية</h3>
-          <span class="card-meta">إدارة السيرفر</span>
-          <div class="price-dock">
-            <span class="price free">ارفع الصورة وحدّد السعر</span>
-          </div>
-        </div>
-      </button>`);
-  }
-
-  list.forEach((background, index) => {
-    cards.push(backgroundCard(background, index + (canManage ? 1 : 0)));
-  });
-
-  grid.innerHTML = cards.join('');
+  grid.innerHTML = html.join('');
   wireBackgroundCards();
   $('#add-background')?.addEventListener('click', openBackgroundCreator);
 }
