@@ -3123,6 +3123,9 @@ function demoData() {
 
 /* ── Wire up ──────────────────────────────────────────────────────────────── */
 
+// iOS WebKit only applies :active styles when a touchstart listener exists.
+document.addEventListener('touchstart', () => {}, { passive: true });
+
 for (const closer of document.querySelectorAll('[data-close]')) {
   closer.addEventListener('click', closeSheet);
 }
