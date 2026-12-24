@@ -2506,7 +2506,11 @@ async function saveCharacterAdmin({ action, id = null }) {
     }
 
     closeSheet();
-    toast(action === 'create' ? 'انضافت الشخصية.' : 'تحدّثت الشخصية.', 'good');
+    toast(
+      result.animationWarning ||
+        (action === 'create' ? 'انضافت الشخصية.' : 'تحدّثت الشخصية.'),
+      result.animationWarning ? 'error' : 'good',
+    );
     await loadStore();
   } catch (error) {
     setNote(error.message, 'error');

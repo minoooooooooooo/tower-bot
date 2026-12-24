@@ -1134,6 +1134,8 @@ export async function adminCharacter({
         character: created
           ? { id: created.id, name: created.name, price: created.price }
           : null,
+        animated: created?.animated ?? null,
+        animationWarning: created?.animationWarning ?? null,
       };
     }
 
@@ -1147,6 +1149,8 @@ export async function adminCharacter({
       return {
         ok: true,
         character: { id: updated.id, name: updated.name, price: updated.price },
+        animated: updated.animated ?? null,
+        animationWarning: updated.animationWarning ?? null,
       };
     }
 

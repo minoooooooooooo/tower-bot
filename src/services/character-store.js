@@ -9,7 +9,7 @@ import { recordCoinTransaction } from './coin-ledger.js';
 import { WallpaperError } from './profile-backgrounds.js';
 import { settleProfile } from './profile-store.js';
 import { guildPrice } from './price-models.js';
-import { isGifBytes, normaliseAnimatedGif } from './wallpaper-gif.js';
+import { ANIMATED_MAX_BYTES, isGifBytes, normaliseAnimatedGif } from './wallpaper-gif.js';
 
 const logger = createLogger('characters');
 
@@ -112,13 +112,54 @@ export function ownedCharacterIds(guildId, userId) {
 
 /* ── Artwork ──────────────────────────────────────────────────────────────── */
 
-function characterGifFile(id) {
+/**
+ * True for an animated WebP: a RIFF/WEBP container whose VP8X flags declare an
+ * animation (or that carries an ANIM chunk). `isGifBytes` only covers GIF87a and
+ * GIF89a, so an animated WebP has to be recognised by its own header.
+ */
+function isAnimatedWebpBytes(bytes) {
+  if (!bytes || bytes.length < 16) return false;
+
+  if (
+    bytes[0] !== 0x52 ||
+    bytes[1] !== 0x49 ||
+    bytes[2] !== 0x46 ||
+    bytes[3] !== 0x46 ||
+    bytes[8] !== 0x57 ||
+    bytes[9] !== 0x45 ||
+    bytes[10] !== 0x42 ||
+    bytes[11] !== 0x50
+  ) {
+    return false;
+  }
+
+  let offset = 12;
+
+  while (offset + 8 <= bytes.length) {
+    const id = bytes.toString('ascii', offset, offset + 4);
+    const size = bytes.readUInt32LE(offset + 4);
+
+    if (id === 'VP8X') return (bytes[offset + 8] & 0x02) === 0x02;
+    if (id === 'ANIM') return true;
+
+    offset += 8 + size + (size % 2);
+  }
+
+  return false;
+}
+
+function characterAnimatedFile(id) {
   const text = String(id ?? '').trim().toLowerCase();
 
   if (!ID_PATTERN.test(text)) return null;
 
-  const file = path.join(ART_DIR, `${text}.gif`);
-  return existsSync(file) ? file : null;
+  for (const extension of ['gif', 'webp']) {
+    const file = path.join(ART_DIR, `${text}.${extension}`);
+
+    if (existsSync(file)) return file;
+  }
+
+  return null;
 }
 
 export function characterArtFile(id) {
@@ -131,7 +172,7 @@ export function characterArtFile(id) {
 }
 
 export function characterArtUrl(id) {
-  const animated = characterGifFile(id);
+  const animated = characterAnimatedFile(id);
 
   if (animated) return `/assets/characters/${path.basename(animated)}`;
 
@@ -236,17 +277,40 @@ export async function saveCharacterArt(id, input) {
     );
   }
 
-  const wasGif = Buffer.isBuffer(input) && isGifBytes(input);
+  const raw = Buffer.isBuffer(input) ? input : null;
+  const wasGif = Boolean(raw && isGifBytes(raw));
+  const wasAnimatedWebp = !wasGif && Boolean(raw && isAnimatedWebpBytes(raw));
   let animation = null;
+  let animationExtension = null;
+  let animationWarning = null;
 
   if (wasGif) {
     try {
-      animation = await normaliseAnimatedGif(input, {
+      animation = await normaliseAnimatedGif(raw, {
         maxWidth: CHARACTER_HEIGHT,
         aspect: CHARACTER_WIDTH / CHARACTER_HEIGHT,
       });
     } catch (error) {
       logger.warn(`Could not prepare animated art for character ${text}: ${error.message}`);
+    }
+
+    if (animation) {
+      animationExtension = 'gif';
+    } else if (raw.length <= ANIMATED_MAX_BYTES) {
+      // The re-encode failed, but the upload is small enough to serve as-is.
+      animation = { buffer: raw };
+      animationExtension = 'gif';
+    } else {
+      animationWarning =
+        'انحفظت الشخصية، بس الصورة المتحركة أكبر من الحد فانحفظت كصورة ثابتة.';
+    }
+  } else if (wasAnimatedWebp) {
+    if (raw.length <= ANIMATED_MAX_BYTES) {
+      animation = { buffer: raw };
+      animationExtension = 'webp';
+    } else {
+      animationWarning =
+        'انحفظت الشخصية، بس الصورة المتحركة أكبر من الحد فانحفظت كصورة ثابتة.';
     }
   }
 
@@ -268,13 +332,21 @@ export async function saveCharacterArt(id, input) {
 
   const encoded = canvas.toBuffer('image/jpeg', CHARACTER_QUALITY);
   const file = path.join(ART_DIR, `${text}.jpg`);
-  const gifFile = path.join(ART_DIR, `${text}.gif`);
 
   await mkdir(ART_DIR, { recursive: true });
   await writeFile(file, encoded);
 
-  if (animation) await writeFile(gifFile, animation.buffer);
-  else await rm(gifFile, { force: true });
+  const animatedFile = animationExtension
+    ? path.join(ART_DIR, `${text}.${animationExtension}`)
+    : null;
+
+  if (animatedFile) await writeFile(animatedFile, animation.buffer);
+
+  // One file per id: drop any animated sibling with another extension.
+  for (const extension of ['gif', 'webp']) {
+    if (animatedFile && path.extname(animatedFile) === `.${extension}`) continue;
+    await rm(path.join(ART_DIR, `${text}.${extension}`), { force: true });
+  }
 
   return {
     file,
@@ -283,6 +355,7 @@ export async function saveCharacterArt(id, input) {
     bytes: encoded.length,
     animated: Boolean(animation),
     wasGif,
+    animationWarning,
   };
 }
 
@@ -290,6 +363,7 @@ export async function deleteCharacterArt(id) {
   const text = String(id ?? '').trim().toLowerCase();
   await rm(path.join(ART_DIR, `${text}.jpg`), { force: true });
   await rm(path.join(ART_DIR, `${text}.gif`), { force: true });
+  await rm(path.join(ART_DIR, `${text}.webp`), { force: true });
 }
 
 /* ── Admin edits ──────────────────────────────────────────────────────────── */
@@ -301,7 +375,7 @@ export async function createCharacter({ name, price = 100, image }) {
   if (!image) throw new WallpaperError('أرفق صورة للشخصية.', 'image');
 
   const id = uniqueId(clean);
-  await saveCharacterArt(id, image);
+  const saved = await saveCharacterArt(id, image);
 
   try {
     await writeManifest(withEntry({ id, name: clean, price: cleanPrice(price, 100) }));
@@ -312,7 +386,11 @@ export async function createCharacter({ name, price = 100, image }) {
   }
 
   logger.info(`Character "${id}" added from the Activity`);
-  return characterById(id);
+  return {
+    ...characterById(id),
+    animated: saved.animated,
+    animationWarning: saved.animationWarning,
+  };
 }
 
 export async function updateCharacter(id, { name, price, image }) {
@@ -338,13 +416,19 @@ export async function updateCharacter(id, { name, price, image }) {
 
   // Validate everything before touching the portrait, so a bad name cannot
   // leave new art behind while the catalogue keeps the old entry.
-  if (image) await saveCharacterArt(text, image);
+  let saved = null;
+
+  if (image) saved = await saveCharacterArt(text, image);
 
   await writeManifest(withEntry(next));
   reloadCharacters();
 
   logger.info(`Character "${text}" updated from the Activity`);
-  return characterById(text);
+  return {
+    ...characterById(text),
+    animated: saved ? saved.animated : null,
+    animationWarning: saved ? saved.animationWarning : null,
+  };
 }
 
 export async function deleteCharacter(id) {
