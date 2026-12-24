@@ -172,6 +172,12 @@ function glyph(type) {
       '<path d="M4 3h16a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1Zm1 13.2V19h14v-6.5l-3.8 3.4-3.6-3.6-6.6 3.9ZM8 6.2a2.2 2.2 0 1 1 0 4.4 2.2 2.2 0 0 1 0-4.4Z"/>',
     character:
       '<path d="M12 2.5a4.2 4.2 0 1 1 0 8.4 4.2 4.2 0 0 1 0-8.4Zm0 10.2c4.6 0 8.3 2.5 8.3 5.6V21H3.7v-2.7c0-3.1 3.7-5.6 8.3-5.6Z"/>',
+    nickname:
+      '<path d="M5 3h9.4a3 3 0 0 1 3 3v4.6l-2 2V7.2A1.2 1.2 0 0 0 14.2 6H5a1.2 1.2 0 0 0-1.2 1.2v9.6A1.2 1.2 0 0 0 5 18h4.7l2 2H5a3.2 3.2 0 0 1-3.2-3.2V6.2A3.2 3.2 0 0 1 5 3Z"/><path d="m20.4 8.6-9.5 9.5-3.6.8.8-3.6 9.5-9.5a2 2 0 0 1 2.8 2.8Zm-2.8-1.3-1.1 1.1 1.3 1.3 1.1-1.1-1.3-1.3Z"/>',
+    voice:
+      '<path d="M12 2.4a3.2 3.2 0 0 1 3.2 3.2v5.6a3.2 3.2 0 0 1-6.4 0V5.6A3.2 3.2 0 0 1 12 2.4Z"/><path d="M5.7 10.8h2v.7a4.3 4.3 0 0 0 8.6 0v-.7h2v.7a6.3 6.3 0 0 1-5.3 6.2v2.9h3.4v2H7.6v-2H11v-2.9a6.3 6.3 0 0 1-5.3-6.2v-.7Z"/>',
+    lottery:
+      '<path fill-rule="evenodd" d="M4.2 5h15.6A1.7 1.7 0 0 1 21.5 6.7v3.2a2.1 2.1 0 0 0 0 4.2v3.2a1.7 1.7 0 0 1-1.7 1.7H4.2a1.7 1.7 0 0 1-1.7-1.7v-3.2a2.1 2.1 0 0 0 0-4.2V6.7A1.7 1.7 0 0 1 4.2 5Zm4 3.6v1.5h1.5V8.6H8.2Zm0 3.4v1.5h1.5V12H8.2Zm0 3.4v1.5h1.5v-1.5H8.2Zm5.2-5.3.9 2 2.2.3-1.6 1.5.4 2.2-2-1-2 1 .4-2.2-1.6-1.5 2.2-.3.9-2Z"/>',
   };
 
   return `${open}${defs}${shapes[type] ?? shapes.background}</svg>`;
@@ -410,6 +416,61 @@ function timeLeft(endsAt) {
 
 const SHOWCASE_RARITY = { legendary: 3, epic: 2, rare: 1, common: 0 };
 
+function lotteryTicketItem() {
+  return (
+    (state.data?.items ?? []).find(
+      (item) => item && (item.type === 'lottery' || item.key === 'lottery-ticket'),
+    ) ?? null
+  );
+}
+
+function ticketStubHtml(item) {
+  const price = Number(item.price) || 0;
+
+  return `<button type="button" class="ticket-stub" data-ticket-buy aria-label="شراء تذكرة يانصيب">
+    <span class="ticket-surface">
+      <span class="ticket-main">
+        <span class="ticket-emblem" aria-hidden="true">
+          <svg viewBox="0 0 48 48" fill="none">
+            <defs>
+              <linearGradient id="ticket-emblem-gold" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0" stop-color="#fbe7b4"/>
+                <stop offset="0.5" stop-color="#e9b95c"/>
+                <stop offset="1" stop-color="#b77d28"/>
+              </linearGradient>
+            </defs>
+            <circle cx="24" cy="24" r="22" fill="rgba(8, 14, 28, 0.55)" stroke="rgba(247, 214, 143, 0.42)" stroke-width="1.2"/>
+            <path d="M12 16.5h24a2 2 0 0 1 2 2v4a2.5 2.5 0 0 0 0 5v4a2 2 0 0 1-2 2H12a2 2 0 0 1-2-2v-4a2.5 2.5 0 0 0 0-5v-4a2 2 0 0 1 2-2Z" fill="url(#ticket-emblem-gold)"/>
+            <path d="M19.5 17v14" stroke="#131c30" stroke-width="1.3" stroke-dasharray="2 2"/>
+            <path d="m29.2 19.2 1.5 3 3.3.48-2.4 2.33.57 3.29-2.97-1.56-2.97 1.56.57-3.29-2.4-2.33 3.3-.48 1.5-3Z" fill="#131c30"/>
+          </svg>
+        </span>
+        <span class="ticket-copy">
+          <span class="ticket-tags">
+            <span class="ticket-tag">سحب</span>
+            <span class="ticket-tag ticket-tag-luck">حظ</span>
+          </span>
+          <strong class="ticket-title">تذكرة يانصيب</strong>
+          <span class="ticket-sub">جرّب حظك في السحب القادم</span>
+        </span>
+      </span>
+      <span class="ticket-stub-side">
+        <span class="ticket-cta">اشترِ تذكرة · ${format(price)}</span>
+      </span>
+    </span>
+  </button>`;
+}
+
+function wireTicketStub(section) {
+  const button = section.querySelector('[data-ticket-buy]');
+  if (!button) return;
+
+  button.addEventListener('click', () => {
+    const item = lotteryTicketItem();
+    if (item) openItemSheet(item);
+  });
+}
+
 function showcaseCandidates() {
   const data = state.data;
   if (!data) return [];
@@ -458,8 +519,9 @@ function showcasePrice(item, kind) {
  */
 function renderShowcase(section) {
   const picks = showcaseCandidates();
+  const ticket = lotteryTicketItem();
 
-  if (picks.length === 0) {
+  if (picks.length === 0 && !ticket) {
     section.hidden = true;
     section.innerHTML = '';
     section.classList.remove('showcase');
@@ -473,7 +535,10 @@ function renderShowcase(section) {
       <span class="showcase-kicker">مختارات المتجر</span>
       <span class="showcase-spark" aria-hidden="true">✦</span>
     </div>
-    <div class="showcase-grid">
+    ${ticket ? ticketStubHtml(ticket) : ''}
+    ${
+      picks.length > 0
+        ? `<div class="showcase-grid">
       ${picks
         .map(({ kind, item }) => {
           const rarity = item.rarity ?? 'common';
@@ -495,8 +560,12 @@ function renderShowcase(section) {
           </article>`;
         })
         .join('')}
-    </div>
+    </div>`
+        : ''
+    }
   `;
+
+  wireTicketStub(section);
 
   for (const button of section.querySelectorAll('.showcase-preview')) {
     button.addEventListener('click', () => {
@@ -541,6 +610,7 @@ function renderAuction() {
     ? `${format(auction.currentBid)} كوينز${auction.bidderName ? ` · ${escapeHtml(auction.bidderName)}` : ''}`
     : 'ما فيه مزايدة بعد';
   const mine = auction.mine ? `<span class="auction-mine">مزايدتك محجوزة: ${format(auction.mine)}</span>` : '';
+  const ticket = lotteryTicketItem();
 
   section.hidden = false;
   section.innerHTML = `
@@ -557,9 +627,11 @@ function renderAuction() {
       </div>
     </div>
     <button id="auction-bid" class="primary">زايد</button>
+    ${ticket ? `<div class="auction-ticket">${ticketStubHtml(ticket)}</div>` : ''}
   `;
 
   $('#auction-bid').addEventListener('click', () => openBidSheet(auction));
+  wireTicketStub(section);
 
   const tick = () => {
     const node = document.getElementById('auction-countdown');
