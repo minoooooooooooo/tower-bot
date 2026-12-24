@@ -65,9 +65,7 @@ commands. Deploying needs `PANEL_PASSWORD=...` added to the server's `.env`
 (public, branch `main`). Pushed 2026-10-31 with Git 2.56.0 + `gh` browser auth; no
 token lives in the repo or in any local config.
 
-**Deploying is `git push` + panel Restart.** The egg's startup command runs
-`git pull` when `.git` exists and `AUTO_UPDATE=1`; verified end to end on
-2026-10-31 (`a40e925..1d65c0d  main -> origin/main` printed in the console).
+**Deploying is `git push` + panel Restart + Developer Portal URL mapping refresh.** The egg's startup command runs `git pull` when `.git` exists and `AUTO_UPDATE=1`; verified end to end on 2026-10-31 (`a40e925..1d65c0d  main -> origin/main` printed in the console). Every restart changes the Cloudflare quick-tunnel hostname, so after the restart copy the new `[tunnel] Store activity public URL` from the console into the portal's URL mapping — the checklist with the exact links is in `AGENTS.md` ("After every update — mandatory deploy").
 
 The birthday package now includes automatic greeting messages with a
 configurable channel, template placeholders (`{user}`, `{age}`, …) and an

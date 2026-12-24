@@ -194,6 +194,24 @@ the console before changing anything blindly.
 
 ---
 
+## After every update — restart and refresh the Activity URL (mandatory)
+
+This is the standing post-update flow (also in `AGENTS.md`). Do it after every
+push, without waiting for the user to ask:
+
+| Step | Link / action |
+|---|---|
+| 1. Push | `git push origin main` (only after committing the update; never commit `.env` or `data/`). Wispbyte pulls on start. |
+| 2. Restart | Built-in browser (already logged in) → <https://wispbyte.com/client/servers/10e3e7fb/console>. Press **Start** if Offline, **Restart** if Online. A rewarded-ad prompt may appear; click through/Cancel and wait ~15–20 s. |
+| 3. Read the new URL | Console line `[tunnel] Store activity public URL: https://<name>.trycloudflare.com` (also in `data/tunnel-url.txt`). The hostname changes on every restart. |
+| 4. Verify | `GET https://<host>/healthz` and `GET https://<host>/.proxy/healthz` → `200 {"ok":true,"activity":true}`. A brand-new name can need 1–2 min of DNS. |
+| 5. Update the portal | <https://discord.com/developers/applications/1558788065873371138/embedded/url-mappings> → Root Mapping `/` → **Target** = hostname **without `https://`** → **Save Changes** → confirm "All your edits have been carefully recorded." → reload and verify it persisted. |
+
+The portal route is `embedded/url-mappings` (not `activities/...`). The Wispbyte
+server id is `10e3e7fb`; Application ID is `1558788065873371138`. Check the panel's
+disk meter while there — on 2026-12-24 it was at 100% (1,021 MB / 1 GB) with three
+old `archive-*.tar.gz` files (~745 MB) in the server root.
+
 ## Step 7 — Start and verify
 
 Press **Start**, then read the console. A healthy boot looks like:
