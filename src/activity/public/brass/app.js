@@ -35,6 +35,18 @@ const GENERAL_TYPES = new Set(['xp', 'behavior', 'title', 'role', 'emoji']);
 // Services that are not a cosmetic of their own kind share one tab.
 const EXTRA_TYPES = new Set(['nickname', 'voice', 'lottery']);
 
+// Motion respects the member's reduced-motion preference everywhere.
+const REDUCED_MOTION = window.matchMedia('(prefers-reduced-motion: reduce)');
+
+// Card entrance stagger: 35ms per card, capped after the first 12 cards.
+const STAGGER_STEP = 35;
+const STAGGER_CAP = 12;
+
+function staggerAttr(index) {
+  const delay = Math.min(Math.max(0, index), STAGGER_CAP - 1) * STAGGER_STEP;
+  return ` style="--stagger: ${delay}ms"`;
+}
+
 const TABS = [
   { id: 'all', label: 'عام' },
   { id: 'extras', label: 'خدمات' },
@@ -167,6 +179,13 @@ function showApp() {
   $('#app').hidden = false;
   // A retry after a failed load can leave the page scrolled mid-way.
   window.scrollTo(0, 0);
+
+  if (state.data) {
+    requestAnimationFrame(() => {
+      syncTabMask();
+      positionTabIndicator(false);
+    });
+  }
 }
 
 let toastTimer;
@@ -355,6 +374,112 @@ function timeLeft(endsAt) {
   return `${minutes}د`;
 }
 
+const SHOWCASE_RARITY = { legendary: 3, epic: 2, rare: 1, common: 0 };
+
+function showcaseCandidates() {
+  const data = state.data;
+  if (!data) return [];
+
+  const pool = [];
+
+  for (const background of data.backgrounds ?? []) {
+    if (!background || background.custom || !background.art) continue;
+    pool.push({ kind: 'background', item: background });
+  }
+
+  for (const character of data.characters ?? []) {
+    if (!character || !character.art) continue;
+    pool.push({ kind: 'character', item: character });
+  }
+
+  return pool
+    .map((entry) => {
+      const price = Number(entry.item.price) || 0;
+      const rarity = SHOWCASE_RARITY[entry.item.rarity] ?? 0;
+      const score = rarity * 10 + (entry.item.owned ? 0 : 2) + (price > 0 ? 1 : 0);
+      return { ...entry, score };
+    })
+    .sort(
+      (a, b) =>
+        b.score - a.score ||
+        (Number(b.item.price) || 0) - (Number(a.item.price) || 0),
+    )
+    .slice(0, 2);
+}
+
+function showcasePrice(item, kind) {
+  if ((Number(item.price) || 0) > 0) {
+    return priceMarkup(item.price, item.basePrice, item.discount);
+  }
+
+  if (kind === 'character') return '<span class="price free">مجانية</span>';
+  if (item.id === 'default') return '<span class="price free">متاحة دائمًا</span>';
+
+  return `<span class="price">المستوى ${format(item.level)}</span>`;
+}
+
+/**
+ * When no live auction is running, the auction slot becomes a curated
+ * storefront spotlight built from real artwork already in the catalogue.
+ */
+function renderShowcase(section) {
+  const picks = showcaseCandidates();
+
+  if (picks.length === 0) {
+    section.hidden = true;
+    section.innerHTML = '';
+    section.classList.remove('showcase');
+    return;
+  }
+
+  section.hidden = false;
+  section.classList.add('showcase');
+  section.innerHTML = `
+    <div class="showcase-head">
+      <span class="showcase-kicker">مختارات المتجر</span>
+      <span class="showcase-spark" aria-hidden="true">✦</span>
+    </div>
+    <div class="showcase-grid">
+      ${picks
+        .map(({ kind, item }) => {
+          const rarity = item.rarity ?? 'common';
+          const art = escapeHtml(item.art);
+          const id = escapeHtml(item.id);
+
+          return `<article class="showcase-item rarity-${rarity}" style="--rarity: var(--${rarity})">
+            <div class="showcase-art">
+              <img src="${art}" alt="" loading="lazy" decoding="async">
+            </div>
+            <div class="showcase-info">
+              <span class="rarity rarity-inline">${rarityLabel(rarity)}</span>
+              <h3>${escapeHtml(item.name)}</h3>
+              <div class="showcase-foot">
+                ${showcasePrice(item, kind)}
+                <button type="button" class="showcase-preview" data-showcase-kind="${kind}" data-showcase-id="${id}">معاينة</button>
+              </div>
+            </div>
+          </article>`;
+        })
+        .join('')}
+    </div>
+  `;
+
+  for (const button of section.querySelectorAll('.showcase-preview')) {
+    button.addEventListener('click', () => {
+      const kind = button.dataset.showcaseKind;
+      const id = button.dataset.showcaseId;
+
+      if (kind === 'background') {
+        const background = state.data.backgrounds?.find((entry) => entry.id === id);
+        if (background) openBackgroundSheet(background);
+      } else if (kind === 'character') {
+        const character = state.data.characters?.find((entry) => entry.id === id);
+        if (character) openCharacterSheet(character);
+      }
+    });
+  }
+}
+
 /**
  * The live lot sits above the tabs. It is a banner, not a tab, because only one
  * lot exists at a time and it disappears on its own when the clock ends.
@@ -369,10 +494,11 @@ function renderAuction() {
   }
 
   if (!auction) {
-    section.hidden = true;
-    section.innerHTML = '';
+    renderShowcase(section);
     return;
   }
+
+  section.classList.remove('showcase');
 
   const art = auction.art
     ? `<div class="auction-art" style="background-image:url('${escapeHtml(auction.art)}')"></div>`
@@ -434,6 +560,79 @@ const bidEls = {
   note: $('#bid-note'),
 };
 
+/* ── Sheet transitions ───────────────────────────────────────────────────── */
+
+const overlayClosers = new WeakMap();
+
+function cancelOverlayClose(root) {
+  const pending = overlayClosers.get(root);
+  if (!pending) return;
+
+  clearTimeout(pending.timer);
+  pending.card.removeEventListener('transitionend', pending.onEnd);
+  overlayClosers.delete(root);
+}
+
+function openOverlay(root) {
+  cancelOverlayClose(root);
+  root.classList.remove('is-closing');
+
+  const wasHidden = root.hidden;
+  root.hidden = false;
+
+  if (wasHidden) {
+    root.classList.remove('is-open');
+    // Force a layout read so the closed state is painted before transitioning.
+    void root.offsetWidth;
+  }
+
+  if (REDUCED_MOTION.matches) {
+    root.classList.add('is-open');
+    return;
+  }
+
+  requestAnimationFrame(() => {
+    if (!root.hidden && !root.classList.contains('is-closing')) root.classList.add('is-open');
+  });
+}
+
+function closeOverlay(root) {
+  if (!root.hidden) {
+    cancelOverlayClose(root);
+    root.classList.remove('is-open');
+    root.classList.add('is-closing');
+
+    const card = root.querySelector('.sheet-card');
+    const finish = () => {
+      cancelOverlayClose(root);
+      root.hidden = true;
+      root.classList.remove('is-closing');
+    };
+
+    if (!card || REDUCED_MOTION.matches) {
+      finish();
+      return;
+    }
+
+    let done = false;
+    const onEnd = (event) => {
+      if (event.target !== card) return;
+      if (event.propertyName !== 'transform' && event.propertyName !== 'opacity') return;
+      if (done) return;
+      done = true;
+      finish();
+    };
+    const timer = setTimeout(() => {
+      if (done) return;
+      done = true;
+      finish();
+    }, 420);
+
+    overlayClosers.set(root, { timer, onEnd, card });
+    card.addEventListener('transitionend', onEnd);
+  }
+}
+
 function setBidNote(text, kind = '') {
   bidEls.note.textContent = text;
   bidEls.note.className = `sheet-note ${kind}`.trim();
@@ -449,16 +648,16 @@ function openBidSheet(auction) {
   bidEls.amount.value = String(auction.minNext);
   bidEls.action.textContent = 'احجز المزايدة';
   bidEls.action.disabled = false;
-  bidEls.root.hidden = false;
   setBidNote(
     'المبلغ ينخصم من رصيدك الحين كضمان، ويرجع كامل إذا زاد عليك أحد. ' +
       'ما تقدر تسحب مزايدتك بعد التأكيد.',
   );
+  openOverlay(bidEls.root);
   bidEls.amount.focus?.();
 }
 
 function closeBidSheet() {
-  bidEls.root.hidden = true;
+  closeOverlay(bidEls.root);
   state.bid = null;
   state.busy = false;
 }
@@ -542,22 +741,63 @@ function renderTabs() {
 
   if (!visible.some((tab) => tab.id === state.filter)) state.filter = 'all';
 
-  $('#tabs').innerHTML = visible
-    .map(
-      (tab) =>
-        `<button class="tab ${state.filter === tab.id ? 'active' : ''}" data-tab="${tab.id}">${tab.label}<span class="tab-count">${format(counts[tab.id] ?? 0)}</span></button>`,
-    )
-    .join('');
+  const rail = $('#tabs');
 
-  for (const button of document.querySelectorAll('[data-tab]')) {
-    button.addEventListener('click', () => {
-      state.filter = button.dataset.tab;
-      renderTabs();
-      renderGrid();
-    });
+  rail.innerHTML =
+    '<span class="tab-indicator" aria-hidden="true"></span>' +
+    visible
+      .map(
+        (tab) =>
+          `<button class="tab ${state.filter === tab.id ? 'active' : ''}" data-tab="${tab.id}">${tab.label}<span class="tab-count">${format(counts[tab.id] ?? 0)}</span></button>`,
+      )
+      .join('');
+
+  for (const button of rail.querySelectorAll('[data-tab]')) {
+    button.addEventListener('click', () => selectTab(button.dataset.tab));
   }
 
   syncTabMask();
+  positionTabIndicator(false);
+}
+
+function selectTab(id) {
+  if (!id || id === state.filter) return;
+
+  state.filter = id;
+
+  const rail = $('#tabs');
+  if (rail) {
+    for (const button of rail.querySelectorAll('[data-tab]')) {
+      button.classList.toggle('active', button.dataset.tab === id);
+    }
+  }
+
+  positionTabIndicator(true);
+  renderGrid();
+}
+
+function positionTabIndicator(animate = true) {
+  const rail = $('#tabs');
+  if (!rail) return;
+
+  const indicator = rail.querySelector('.tab-indicator');
+  const active = rail.querySelector('.tab.active');
+
+  if (!indicator) return;
+
+  if (!active) {
+    indicator.style.opacity = '0';
+    return;
+  }
+
+  indicator.classList.toggle('is-snap', !animate);
+  indicator.style.opacity = '1';
+  indicator.style.width = `${active.offsetWidth}px`;
+  indicator.style.transform = `translate3d(${active.offsetLeft}px, 0, 0)`;
+
+  if (!animate) {
+    requestAnimationFrame(() => indicator.classList.remove('is-snap'));
+  }
 }
 
 function syncTabMask() {
@@ -569,18 +809,24 @@ function syncTabMask() {
 }
 
 function renderGrid() {
+  if (state.filter === 'character') {
+    if (!state.data.canManage && (state.data.characters?.length ?? 0) === 0) {
+      state.filter = 'all';
+    }
+  }
+
+  const grid = $('#grid');
+  const compact = state.filter === 'all' || state.filter === 'extras';
+  grid.classList.toggle('is-compact', compact);
+
   if (state.filter === 'background') {
     renderBackgrounds();
     return;
   }
 
   if (state.filter === 'character') {
-    if (!state.data.canManage && (state.data.characters?.length ?? 0) === 0) {
-      state.filter = 'all';
-    } else {
-      renderCharacters();
-      return;
-    }
+    renderCharacters();
+    return;
   }
 
   const list = state.data.items.filter(
@@ -592,7 +838,6 @@ function renderGrid() {
           ? EXTRA_TYPES.has(item.type)
           : item.type === state.filter),
   );
-  const grid = $('#grid');
   const empty = $('#empty');
 
   if (list.length === 0) {
@@ -603,7 +848,7 @@ function renderGrid() {
   }
 
   empty.hidden = true;
-  grid.innerHTML = list.map(itemCard).join('');
+  grid.innerHTML = list.map((item, index) => itemCard(item, index, compact)).join('');
   wireItemCards();
 }
 
@@ -634,7 +879,7 @@ function rentMarkup(item) {
   return `<span class="card-rent">إيجار ${rentPeriod(item.rentDays)} · ${format(item.rentPrice)} كوينز</span>`;
 }
 
-function itemCard(item) {
+function itemCard(item, index = 0, compact = false) {
   const badge = item.rental
     ? '<span class="badge rented">مستأجر</span>'
     : item.atLimit
@@ -648,8 +893,32 @@ function itemCard(item) {
   const price = rentOnly
     ? `<span class="price"><small>إيجار ${rentPeriod(item.rentDays)}</small>${coinSvg()}<span>${format(item.rentPrice)}</span></span>`
     : priceMarkup(item.price, item.basePrice, item.discount);
+  const rent = rentOnly && !item.rental ? '' : rentMarkup(item);
 
-  return `<button class="card rarity-${item.rarity}" data-item="${escapeHtml(item.key)}">
+  if (compact && !item.art) {
+    const meta = itemMeta(item);
+    const badgeMarkup = badge ? badge.replace('class="badge', 'class="badge badge-inline') : '';
+
+    return `<button class="card card-compact rarity-${item.rarity}" data-item="${escapeHtml(item.key)}"${staggerAttr(index)}>
+      <span class="compact-art" aria-hidden="true">${glyphMedallion(item.type)}</span>
+      <span class="compact-body">
+        <span class="compact-title-row">
+          <h3>${escapeHtml(item.name)}</h3>
+          ${badgeMarkup}
+        </span>
+        <span class="compact-meta-row">
+          <span class="rarity rarity-inline">${rarityLabel(item.rarity)}</span>
+          ${meta ? `<span class="card-meta">${escapeHtml(meta)}</span>` : ''}
+        </span>
+        <span class="price-dock compact-dock">
+          ${price}
+          ${rent}
+        </span>
+      </span>
+    </button>`;
+  }
+
+  return `<button class="card rarity-${item.rarity}" data-item="${escapeHtml(item.key)}"${staggerAttr(index)}>
     <div class="art${item.art ? '' : ' has-glyph'}">
       ${item.art ? `<img src="${escapeHtml(item.art)}" alt="" loading="lazy" decoding="async">` : glyphMedallion(item.type)}
       <span class="rarity">${rarityLabel(item.rarity)}</span>
@@ -658,8 +927,10 @@ function itemCard(item) {
     <div class="card-body">
       <h3>${escapeHtml(item.name)}</h3>
       <span class="card-meta">${escapeHtml(itemMeta(item))}</span>
-      ${price}
-      ${rentOnly && !item.rental ? '' : rentMarkup(item)}
+      <div class="price-dock">
+        ${price}
+        ${rent}
+      </div>
     </div>
   </button>`;
 }
@@ -677,23 +948,32 @@ function renderBackgrounds() {
   }
 
   empty.hidden = true;
-  const addCard = state.data.canManage
-    ? `<button class="card add-card" id="add-background">
+  const canManage = Boolean(state.data.canManage);
+  const cards = [];
+
+  if (canManage) {
+    cards.push(`<button class="card add-card" id="add-background"${staggerAttr(0)}>
         <div class="art has-glyph">${glyphMedallion('background')}</div>
         <div class="card-body">
           <h3>إضافة خلفية</h3>
           <span class="card-meta">إدارة السيرفر</span>
-          <span class="price free">ارفع الصورة وحدّد السعر</span>
+          <div class="price-dock">
+            <span class="price free">ارفع الصورة وحدّد السعر</span>
+          </div>
         </div>
-      </button>`
-    : '';
+      </button>`);
+  }
 
-  grid.innerHTML = addCard + list.map(backgroundCard).join('');
+  list.forEach((background, index) => {
+    cards.push(backgroundCard(background, index + (canManage ? 1 : 0)));
+  });
+
+  grid.innerHTML = cards.join('');
   wireBackgroundCards();
   $('#add-background')?.addEventListener('click', openBackgroundCreator);
 }
 
-function backgroundCard(background) {
+function backgroundCard(background, index = 0) {
   let badge;
   let price;
   let meta;
@@ -740,7 +1020,7 @@ function backgroundCard(background) {
           : `المستوى ${format(background.level)}`;
   }
 
-  return `<button class="card rarity-${background.rarity}" data-bg="${escapeHtml(background.id)}">
+  return `<button class="card rarity-${background.rarity}" data-bg="${escapeHtml(background.id)}"${staggerAttr(index)}>
     <div class="art${background.art ? '' : ' has-glyph'}">
       ${background.art ? `<img src="${escapeHtml(background.art)}" alt="" loading="lazy" decoding="async">` : glyphMedallion('background')}
       <span class="rarity">${background.price > 0 ? 'تصميم من المتجر' : rarityLabel(background.rarity)}</span>
@@ -749,8 +1029,10 @@ function backgroundCard(background) {
     <div class="card-body">
       <h3>${escapeHtml(background.name)}</h3>
       <span class="card-meta">${escapeHtml(meta)}</span>
-      ${price}
-      ${rent}
+      <div class="price-dock">
+        ${price}
+        ${rent}
+      </div>
     </div>
   </button>`;
 }
@@ -766,7 +1048,7 @@ function wireItemCards() {
 
 /* ── Characters ───────────────────────────────────────────────────────────── */
 
-function characterCard(character) {
+function characterCard(character, index = 0) {
   const badge = character.owned
     ? '<span class="badge owned">مملوكة</span>'
     : character.price === 0
@@ -778,7 +1060,7 @@ function characterCard(character) {
       ? priceMarkup(character.price, character.basePrice, character.discount)
       : '<span class="price free">مجانية</span>';
 
-  return `<button class="card character-card rarity-${character.rarity}" data-character="${escapeHtml(character.id)}">
+  return `<button class="card character-card rarity-${character.rarity}" data-character="${escapeHtml(character.id)}"${staggerAttr(index)}>
     <div class="art portrait${character.art ? '' : ' has-glyph'}">
       ${character.art ? `<img src="${escapeHtml(character.art)}" alt="" loading="lazy" decoding="async">` : glyphMedallion('character')}
       <span class="rarity">شخصية</span>
@@ -787,46 +1069,54 @@ function characterCard(character) {
     <div class="card-body">
       <h3>${escapeHtml(character.name)}</h3>
       <span class="card-meta">للجمع</span>
-      ${price}
+      <div class="price-dock">
+        ${price}
+      </div>
     </div>
   </button>`;
 }
 
-function addCharacterCard() {
-  return `<button class="card add-card" id="add-character">
+function addCharacterCard(index = 0) {
+  return `<button class="card add-card" id="add-character"${staggerAttr(index)}>
     <div class="art portrait has-glyph">${glyphMedallion('character')}</div>
     <div class="card-body">
       <h3>إضافة شخصية</h3>
       <span class="card-meta">إدارة السيرفر</span>
-      <span class="price free">الصورة والسعر</span>
+      <div class="price-dock">
+        <span class="price free">الصورة والسعر</span>
+      </div>
     </div>
   </button>`;
 }
 
-function reserveSettingsCard(reserve) {
-  return `<button class="card add-card" id="reserve-settings">
+function reserveSettingsCard(reserve, index = 0) {
+  return `<button class="card add-card" id="reserve-settings"${staggerAttr(index)}>
     <div class="art portrait has-glyph">${glyphMedallion('character')}</div>
     <div class="card-body">
       <h3>إعدادات الحجز</h3>
       <span class="card-meta">إدارة السيرفر · ${reserve.enabled ? 'ظاهر' : 'مخفي'}</span>
-      <span class="price free">${reserve.price > 0 ? `${format(reserve.price)} كوينز` : 'مجاني'}</span>
+      <div class="price-dock">
+        <span class="price free">${reserve.price > 0 ? `${format(reserve.price)} كوينز` : 'مجاني'}</span>
+      </div>
     </div>
   </button>`;
 }
 
-function reservationsCard(count) {
-  return `<button class="card add-card" id="character-reservations">
+function reservationsCard(count, index = 0) {
+  return `<button class="card add-card" id="character-reservations"${staggerAttr(index)}>
     <div class="art portrait has-glyph">${glyphMedallion('character')}</div>
     <div class="card-body">
       <h3>الحجوزات</h3>
       <span class="card-meta">إدارة السيرفر</span>
-      <span class="price free">${format(count)} معلّق</span>
+      <div class="price-dock">
+        <span class="price free">${format(count)} معلّق</span>
+      </div>
     </div>
   </button>`;
 }
 
-function myReservationCard(reservation) {
-  return `<button class="card character-card rarity-epic" id="character-my-reservation">
+function myReservationCard(reservation, index = 0) {
+  return `<button class="card character-card rarity-epic" id="character-my-reservation"${staggerAttr(index)}>
     <div class="art portrait has-glyph">${glyphMedallion('character')}
       <span class="rarity">حجز</span>
       <span class="badge equipped">معلّق</span>
@@ -834,20 +1124,24 @@ function myReservationCard(reservation) {
     <div class="card-body">
       <h3>${escapeHtml(reservation.name)}</h3>
       <span class="card-meta">حجزك</span>
-      <span class="price free">اضغط لتغيير الاسم</span>
+      <div class="price-dock">
+        <span class="price free">اضغط لتغيير الاسم</span>
+      </div>
     </div>
   </button>`;
 }
 
-function reserveCard(price) {
-  return `<button class="card character-card rarity-rare" id="character-reserve">
+function reserveCard(price, index = 0) {
+  return `<button class="card character-card rarity-rare" id="character-reserve"${staggerAttr(index)}>
     <div class="art portrait has-glyph">${glyphMedallion('character')}
       <span class="rarity">حجز</span>
     </div>
     <div class="card-body">
       <h3>احجز شخصيتك</h3>
       <span class="card-meta">اختر اسم</span>
-      <span class="price ${price > 0 ? '' : 'free'}">${price > 0 ? `${coinSvg()}<span>${format(price)}</span>` : 'مجاني'}</span>
+      <div class="price-dock">
+        <span class="price ${price > 0 ? '' : 'free'}">${price > 0 ? `${coinSvg()}<span>${format(price)}</span>` : 'مجاني'}</span>
+      </div>
     </div>
   </button>`;
 }
@@ -861,14 +1155,16 @@ function renderCharacters() {
   const cards = [];
 
   if (data.canManage) {
-    cards.push(addCharacterCard(), reserveSettingsCard(reserve));
-    if (reserve.pendingCount > 0) cards.push(reservationsCard(reserve.pendingCount));
+    cards.push(addCharacterCard(cards.length));
+    cards.push(reserveSettingsCard(reserve, cards.length));
+    if (reserve.pendingCount > 0) cards.push(reservationsCard(reserve.pendingCount, cards.length));
   }
 
-  if (reserve.hasPending) cards.push(myReservationCard(reserve.reservation));
-  else if (reserve.enabled) cards.push(reserveCard(reserve.price));
+  if (reserve.hasPending) cards.push(myReservationCard(reserve.reservation, cards.length));
+  else if (reserve.enabled) cards.push(reserveCard(reserve.price, cards.length));
 
-  cards.push(...list.map(characterCard));
+  const offset = cards.length;
+  cards.push(...list.map((character, index) => characterCard(character, offset + index)));
 
   if (cards.length === 0) {
     grid.innerHTML = '';
@@ -937,11 +1233,11 @@ function openSheet(item, kind) {
   sheetEls.summary.textContent = item.summary ?? '';
   sheetEls.controls.innerHTML = '';
   sheetEls.admin.innerHTML = '';
-  sheetEls.root.hidden = false;
+  openOverlay(sheetEls.root);
 }
 
 function closeSheet() {
-  sheetEls.root.hidden = true;
+  closeOverlay(sheetEls.root);
   state.sheet = null;
   state.image = null;
   state.imageName = null;
@@ -2697,6 +2993,21 @@ $('#boot-retry').addEventListener('click', () => {
   location.reload();
 });
 
-window.addEventListener('resize', syncTabMask);
+window.addEventListener('resize', () => {
+  syncTabMask();
+  positionTabIndicator(false);
+});
+
+if ('ResizeObserver' in window) {
+  const tabsRail = $('#tabs');
+  if (tabsRail) {
+    new ResizeObserver(() => {
+      syncTabMask();
+      positionTabIndicator(false);
+    }).observe(tabsRail);
+  }
+}
+
+document.fonts?.ready?.then(() => positionTabIndicator(false)).catch(() => {});
 
 boot();
