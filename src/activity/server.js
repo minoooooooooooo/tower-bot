@@ -27,6 +27,7 @@ import {
   STORE_COMING_SOON_TITLE,
   storeOpenFor,
 } from '../services/store-access.js';
+import { STORE_UI_BRASS, storeUiName } from '../services/store-ui.js';
 import { getTicketTranscriptByToken } from '../services/ticket-store.js';
 
 const logger = createLogger('activity');
@@ -516,7 +517,7 @@ function handleTranscriptPage(req, res, route) {
   res.end(req.method === 'HEAD' ? undefined : row.html);
 }
 
-async function handleStatic(req, res, route) {
+async function handleStatic(req, res, route, url = null) {
   if (req.method !== 'GET' && req.method !== 'HEAD') return false;
 
   if (route === '/assets/coin.png') {
@@ -544,12 +545,13 @@ async function handleStatic(req, res, route) {
   }
 
   // The Brass Vault shell lives in public/brass/. Serving it at /brass/ keeps
-  // its relative styles.css, app.js and ../assets URLs resolving correctly.
-  if (route === '/brass/') {
+  // the demo path and direct links working; it is also served at / when the
+  // guild's Activity entry point picks the Brass shell.
+  if (route === '/brass/' || (route === '/' && storeUiName(url?.searchParams.get('guild_id')) === STORE_UI_BRASS)) {
     const brass = path.join(PUBLIC_DIR, 'brass', 'index.html');
 
     if (existsSync(brass)) return serveFile(req, res, brass);
-    return false;
+    if (route === '/brass/') return false;
   }
 
   const relative = route === '/' ? 'index.html' : route.replace(/^\/+/, '');
@@ -612,7 +614,7 @@ async function handle(req, res, client) {
     return;
   }
 
-  if (await handleStatic(req, res, route)) return;
+  if (await handleStatic(req, res, route, url)) return;
 
   sendJson(res, 404, { ok: false, reason: 'not_found' });
 }

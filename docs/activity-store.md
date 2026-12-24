@@ -201,11 +201,16 @@ command:
 /store-ui off
 ```
 
-`GET /api/store` now includes `ui: "classic" | "brass"`. The classic boot script
-only hands off to `/brass/` when the server's flag is `brass`; turning it off
-restores the classic UI with no other change. Under Discord's proxy the folder
-is reached as `/.proxy/brass/`, and `/brass/` is served by
-`src/activity/server.js`.
+`GET /api/store` now includes `ui: "classic" | "brass"`. `src/activity/server.js`
+picks the shell on the root `/` request from its `guild_id` query param
+(`storeUiName`), so a Brass guild starts in the Brass shell with one SDK
+handshake. The classic boot script still has its `/brass/` hand-off only as a
+fallback; the previous always-redirect flow re-navigated the activity iframe and
+could leave `sdk.ready()` pending on mobile (Discord only sends READY once per
+iframe instance). The Brass shell uses absolute `/brass/...` and `/assets/...`
+paths so it resolves the same at `/` and at `/brass/`; turning the flag off
+restores the classic UI with no other change. `/brass/` is still served by
+`src/activity/server.js` for demos and direct links.
 
 ### Store on/off switch (`/store-toggle`)
 

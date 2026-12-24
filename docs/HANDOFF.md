@@ -351,6 +351,16 @@ script performs the one explicit hand-off to `${base}/brass/` only when
 Turning the flag off returns the classic UI unchanged. The Brass `?demo=1` page
 is `/brass/?demo=1`.
 
+**Mobile Activity fix (2026-12-24).** Mobile clients only issue the Embedded App
+SDK `READY` handshake once per iframe, so redirecting from the classic shell to
+`/brass/` with `location.replace()` left Brass stuck on `نتصل بديسكورد…`.
+`src/activity/server.js` now serves the Brass shell directly on `/` when the
+request's `guild_id` maps to `store_ui = brass` in `store_settings` (classic and
+unknown guilds still get the classic shell). Brass `index.html` uses absolute
+`/brass/...` and `/assets/...` URLs so the same document works at `/` and
+`/brass/`, and `brass/app.js` now times out a stuck `sdk.ready()` after 20s with
+a retry message instead of spinning forever. Classic files are untouched.
+
 **Brass Vault polish and store switch (added 2026-12-24).** Brass Vault's tabs
 are now four: `عام` (combined `xp`, `behavior`, `title`, `role`, `emoji`), `خدمات`
 (`nickname`, `voice`, `lottery`), `الخلفيات`, and `الشخصيات` (still hidden when

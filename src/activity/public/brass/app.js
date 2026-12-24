@@ -240,6 +240,18 @@ async function api(path, { method = 'GET', body, auth = true } = {}) {
 
 /* ── Boot ─────────────────────────────────────────────────────────────────── */
 
+/** Fails a stuck promise (e.g. a silent SDK handshake) with a retryable error. */
+function withTimeout(promise, ms, message) {
+  let timer;
+
+  return Promise.race([
+    promise,
+    new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error(message)), ms);
+    }),
+  ]).finally(() => clearTimeout(timer));
+}
+
 async function boot() {
   $('#boot-retry').hidden = true;
 
@@ -260,7 +272,11 @@ async function boot() {
     }
 
     const sdk = new DiscordSDK(config.client_id);
-    await sdk.ready();
+    await withTimeout(
+      sdk.ready(),
+      20_000,
+      'ديسكورد ما رد على الاتصال. سكّر المتجر وافتحه من جديد.',
+    );
 
     setBoot('نتأكد من حسابك…');
     const { code } = await sdk.commands.authorize({
