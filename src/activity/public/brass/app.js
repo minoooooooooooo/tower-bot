@@ -21,6 +21,7 @@ const state = {
   bid: null,
   auctionTimer: null,
   auctionClosing: false,
+  ticketFeatured: false,
   demo: false,
   busy: false,
 };
@@ -356,8 +357,8 @@ function render() {
   $('#user-name').textContent = data.user.name;
   $('#user-level').textContent = `المستوى ${format(data.level)}`;
 
-  renderTabs();
   renderAuction();
+  renderTabs();
   renderRotationNote();
   renderGrid();
 }
@@ -424,6 +425,14 @@ function lotteryTicketItem() {
   );
 }
 
+function featuredExtrasItems() {
+  const ticket = state.ticketFeatured ? lotteryTicketItem() : null;
+
+  return (state.data?.items ?? []).filter(
+    (item) => item && EXTRA_TYPES.has(item.type) && item !== ticket,
+  );
+}
+
 function ticketStubHtml(item) {
   const price = Number(item.price) || 0;
 
@@ -455,7 +464,10 @@ function ticketStubHtml(item) {
         </span>
       </span>
       <span class="ticket-stub-side">
-        <span class="ticket-cta">اشترِ تذكرة · ${format(price)}</span>
+        <span class="ticket-cta">
+          <span class="ticket-cta-label">اشترِ تذكرة ·</span>
+          <span class="ticket-cta-price">${coinSvg()}<span>${format(price)}</span></span>
+        </span>
       </span>
     </span>
   </button>`;
@@ -520,25 +532,27 @@ function showcasePrice(item, kind) {
 function renderShowcase(section) {
   const picks = showcaseCandidates();
   const ticket = lotteryTicketItem();
+  const count = picks.length + (ticket ? 1 : 0);
+
+  state.ticketFeatured = Boolean(ticket);
 
   if (picks.length === 0 && !ticket) {
     section.hidden = true;
     section.innerHTML = '';
-    section.classList.remove('showcase');
+    section.classList.remove('showcase', 'has-ticket');
     return;
   }
 
   section.hidden = false;
   section.classList.add('showcase');
+  section.classList.remove('has-ticket');
   section.innerHTML = `
     <div class="showcase-head">
       <span class="showcase-kicker">مختارات المتجر</span>
       <span class="showcase-spark" aria-hidden="true">✦</span>
     </div>
-    ${ticket ? ticketStubHtml(ticket) : ''}
-    ${
-      picks.length > 0
-        ? `<div class="showcase-grid">
+    <div class="showcase-grid" data-count="${count}">
+      ${ticket ? `<div class="showcase-ticket">${ticketStubHtml(ticket)}</div>` : ''}
       ${picks
         .map(({ kind, item }) => {
           const rarity = item.rarity ?? 'common';
@@ -560,9 +574,7 @@ function renderShowcase(section) {
           </article>`;
         })
         .join('')}
-    </div>`
-        : ''
-    }
+    </div>
   `;
 
   wireTicketStub(section);
@@ -612,6 +624,8 @@ function renderAuction() {
   const mine = auction.mine ? `<span class="auction-mine">مزايدتك محجوزة: ${format(auction.mine)}</span>` : '';
   const ticket = lotteryTicketItem();
 
+  state.ticketFeatured = Boolean(ticket);
+  section.classList.toggle('has-ticket', Boolean(ticket));
   section.hidden = false;
   section.innerHTML = `
     ${art}
@@ -831,7 +845,7 @@ function renderTabs() {
   const charactersVisible = manager || characterCount > 0;
   const counts = {
     all: data.items.filter((item) => GENERAL_TYPES.has(item.type)).length,
-    extras: data.items.filter((item) => EXTRA_TYPES.has(item.type)).length,
+    extras: featuredExtrasItems().length,
     background: data.backgrounds.length,
     character: charactersVisible
       ? characterCount +
@@ -956,15 +970,16 @@ function renderGrid() {
     return;
   }
 
-  const list = state.data.items.filter(
-    (item) =>
-      item.type !== 'background' &&
-      (state.filter === 'all'
-        ? GENERAL_TYPES.has(item.type)
-        : state.filter === 'extras'
-          ? EXTRA_TYPES.has(item.type)
-          : item.type === state.filter),
-  );
+  const list =
+    state.filter === 'extras'
+      ? featuredExtrasItems()
+      : state.data.items.filter(
+          (item) =>
+            item.type !== 'background' &&
+            (state.filter === 'all'
+              ? GENERAL_TYPES.has(item.type)
+              : item.type === state.filter),
+        );
   const empty = $('#empty');
 
   if (list.length === 0) {

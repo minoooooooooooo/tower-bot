@@ -752,8 +752,35 @@ button {
 
 .showcase-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+  align-items: stretch;
   gap: var(--space-2);
+}
+
+.showcase-grid[data-count="1"] {
+  grid-template-columns: minmax(0, 420px);
+  justify-content: center;
+}
+
+.showcase-grid[data-count="3"] {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.showcase-ticket {
+  display: flex;
+  min-width: 0;
+}
+
+.showcase-ticket .ticket-stub {
+  display: flex;
+  flex: 1 1 auto;
+  height: auto;
+  margin: 0;
+}
+
+.showcase-ticket .ticket-surface {
+  flex: 1 1 auto;
+  width: 100%;
 }
 
 .showcase-item {
@@ -886,7 +913,7 @@ button {
 /* ── Golden ticket stub (lottery feature) ─────────────────────────────────── */
 
 .ticket-stub {
-  --ticket-notch: 11px;
+  --ticket-notch: 10px;
   position: relative;
   display: block;
   width: 100%;
@@ -934,7 +961,7 @@ button {
   display: flex;
   align-items: stretch;
   min-width: 0;
-  min-height: 94px;
+  min-height: 92px;
   margin: 1px;
   overflow: hidden;
   border-radius: 17px;
@@ -962,18 +989,18 @@ button {
   display: flex;
   flex: 1 1 auto;
   align-items: center;
-  gap: 10px;
+  gap: 9px;
   min-width: 0;
-  padding-block: 12px;
-  padding-inline: 12px 10px;
+  padding-block: 11px;
+  padding-inline: 11px 9px;
 }
 
 .ticket-emblem {
   display: grid;
   place-items: center;
   flex: none;
-  width: 50px;
-  height: 50px;
+  width: 46px;
+  height: 46px;
   filter: drop-shadow(0 4px 12px rgba(233, 185, 92, 0.28));
 }
 
@@ -1019,7 +1046,7 @@ button {
   max-width: 100%;
   overflow: hidden;
   color: #fff8e7;
-  font-size: 15px;
+  font-size: 14.5px;
   font-weight: 800;
   line-height: 1.3;
   text-overflow: ellipsis;
@@ -1040,11 +1067,11 @@ button {
 .ticket-stub-side {
   position: relative;
   display: flex;
-  flex: 0 0 clamp(98px, 31%, 126px);
+  flex: 0 0 clamp(92px, 30%, 118px);
   align-items: center;
   justify-content: center;
   min-width: 0;
-  padding: 10px 8px;
+  padding: 9px 7px;
 }
 
 .ticket-stub-side::before {
@@ -1062,8 +1089,10 @@ button {
 
 .ticket-cta {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: center;
+  gap: 2px 4px;
   width: 100%;
   padding: 8px 6px;
   border: 1px solid rgba(255, 238, 190, 0.5);
@@ -1079,13 +1108,172 @@ button {
     0 4px 12px rgba(0, 0, 0, 0.25);
 }
 
+.ticket-cta-label {
+  white-space: nowrap;
+}
+
+.ticket-cta-price {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  white-space: nowrap;
+}
+
+.ticket-cta .coin-icon {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  object-fit: contain;
+  filter:
+    drop-shadow(0 1px 1px rgba(37, 23, 4, 0.45))
+    drop-shadow(0 0 4px rgba(255, 236, 176, 0.35));
+}
+
 .auction-ticket {
   grid-column: 1 / -1;
+  display: flex;
   min-width: 0;
 }
 
 .auction-ticket .ticket-stub {
-  margin-bottom: 0;
+  display: flex;
+  flex: 1 1 auto;
+  margin: 0;
+}
+
+.auction-ticket .ticket-surface {
+  flex: 1 1 auto;
+  width: 100%;
+}
+
+@media (min-width: 769px) and (max-width: 980px) {
+  .showcase-ticket .ticket-stub {
+    --ticket-notch: 9px;
+  }
+
+  .showcase-ticket .ticket-surface {
+    min-height: 88px;
+  }
+
+  .showcase-ticket .ticket-main {
+    gap: 7px;
+    padding-block: 9px;
+    padding-inline: 8px 6px;
+  }
+
+  .showcase-ticket .ticket-emblem {
+    width: 38px;
+    height: 38px;
+  }
+
+  .showcase-ticket .ticket-tag {
+    height: 15px;
+    padding-inline: 5px;
+    font-size: 8px;
+  }
+
+  .showcase-ticket .ticket-title {
+    font-size: 12.5px;
+  }
+
+  .showcase-ticket .ticket-sub {
+    font-size: 9.5px;
+    line-height: 1.35;
+  }
+
+  .showcase-ticket .ticket-stub-side {
+    flex-basis: 84px;
+    padding: 7px 5px;
+  }
+
+  .showcase-ticket .ticket-cta {
+    flex-direction: column;
+    gap: 1px;
+    padding: 6px 4px;
+    border-radius: 8px;
+    font-size: 9.5px;
+  }
+
+  .showcase-ticket .ticket-cta .coin-icon {
+    width: 12px;
+    height: 12px;
+  }
+}
+
+@media (min-width: 800px) {
+  .auction.has-ticket {
+    grid-template-columns: 104px minmax(0, 1fr) auto clamp(258px, 24vw, 316px);
+  }
+
+  .auction.has-ticket .auction-art {
+    width: 104px;
+    height: 78px;
+  }
+
+  .auction.has-ticket .auction-ticket {
+    grid-column: auto;
+    align-self: stretch;
+  }
+
+  .auction.has-ticket .ticket-stub {
+    --ticket-notch: 9px;
+    height: 100%;
+  }
+
+  .auction.has-ticket .ticket-surface {
+    min-height: 88px;
+  }
+
+  .auction.has-ticket .ticket-main {
+    gap: 7px;
+    padding-block: 9px;
+    padding-inline: 8px 6px;
+  }
+
+  .auction.has-ticket .ticket-emblem {
+    width: 38px;
+    height: 38px;
+  }
+
+  .auction.has-ticket .ticket-tag {
+    height: 15px;
+    padding-inline: 5px;
+    font-size: 8px;
+  }
+
+  .auction.has-ticket .ticket-title {
+    font-size: 12.5px;
+  }
+
+  .auction.has-ticket .ticket-sub {
+    font-size: 9.5px;
+    line-height: 1.35;
+  }
+
+  .auction.has-ticket .ticket-stub-side {
+    flex-basis: 84px;
+    padding: 7px 5px;
+  }
+
+  .auction.has-ticket .ticket-cta {
+    flex-direction: column;
+    gap: 1px;
+    padding: 6px 4px;
+    border-radius: 8px;
+    font-size: 9.5px;
+  }
+
+  .auction.has-ticket .ticket-cta .coin-icon {
+    width: 12px;
+    height: 12px;
+  }
+}
+
+@media (min-width: 769px) and (max-width: 799px) {
+  .auction.has-ticket .auction-ticket {
+    display: grid;
+    grid-template-columns: minmax(0, 380px);
+  }
 }
 
 @media (hover: hover) {
@@ -1200,6 +1388,34 @@ button {
 
   .showcase-head {
     margin-bottom: 6px;
+  }
+}
+
+@media (max-width: 768px) {
+  .showcase-grid,
+  .showcase-grid[data-count="1"],
+  .showcase-grid[data-count="3"] {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    justify-content: stretch;
+    gap: var(--space-2);
+    padding-bottom: 0;
+    overflow: visible;
+    scroll-snap-type: none;
+  }
+
+  .showcase-grid > .showcase-ticket,
+  .showcase-grid > .showcase-item {
+    grid-column: auto;
+    flex: none;
+    width: 100%;
+    scroll-snap-align: none;
+    scroll-snap-stop: normal;
+  }
+
+  .showcase-ticket .ticket-stub,
+  .auction-ticket .ticket-stub {
+    margin: 0;
   }
 }
 
