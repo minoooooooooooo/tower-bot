@@ -1136,6 +1136,7 @@ Also available:
 - `Dockerfile` — Node 24 Alpine, non-root, production deps only
 - `docker-compose.yml` — `restart: always`, log rotation, memory cap, no exposed ports
 - `package.bat` / `scripts/package.ps1` — builds `dist/bot.zip` with only the files any host needs (works for panels *and* VMs)
+- `scripts/render-guides.mjs` — regenerates the six explainer cards in `assets/guides/guide-*.png` (`node scripts/render-guides.mjs`). Update the copy there when economy numbers or commands change
 
 Whichever host you pick, the deployment is the same zip plus six environment variables, so moving takes minutes. Avoid free hosts whose web services sleep on idle — a sleeping process cannot hold a Discord gateway connection.
 
