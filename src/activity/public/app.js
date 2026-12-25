@@ -869,7 +869,7 @@ function renderCharacters() {
 
   if (data.canManage) {
     cards.push(addCharacterCard(), reserveSettingsCard(reserve));
-    if (reserve.pendingCount > 0) cards.push(reservationsCard(reserve.pendingCount));
+    cards.push(reservationsCard(reserve.pendingCount ?? 0));
   }
 
   if (reserve.hasPending) cards.push(myReservationCard(reserve.reservation));
