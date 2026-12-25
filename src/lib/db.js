@@ -618,6 +618,29 @@ const SCHEMA = `
     updated_at     INTEGER NOT NULL
   );
 
+  -- Per-guild overrides for the rentable rooms (hours, featured flag, channel
+  -- and access-role mapping). Price and enabled reuse store_items.
+  CREATE TABLE IF NOT EXISTS room_rental_settings (
+    guild_id   TEXT    NOT NULL,
+    room_key   TEXT    NOT NULL,
+    hours      INTEGER,
+    featured   INTEGER,
+    channels   TEXT,
+    updated_at INTEGER NOT NULL,
+    PRIMARY KEY (guild_id, room_key)
+  );
+
+  -- Auto-created access roles for rental rooms, so a second rental reuses the
+  -- same role instead of creating a new one.
+  CREATE TABLE IF NOT EXISTS room_access_roles (
+    guild_id   TEXT    NOT NULL,
+    room_key   TEXT    NOT NULL,
+    channel_id TEXT    NOT NULL,
+    role_id    TEXT    NOT NULL,
+    updated_at INTEGER NOT NULL,
+    PRIMARY KEY (guild_id, room_key, channel_id)
+  );
+
   -- Friday rotations: a staff-defined bundle of catalogue items sold at a
   -- discount for one week. Items live as JSON because a rotation is read and
   -- written as one unit; the state row records which bundle is live and until

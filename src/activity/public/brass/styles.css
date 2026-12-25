@@ -3384,3 +3384,54 @@ button {
     transform: none !important;
   }
 }
+
+/* -- Rentable rooms ------------------------------------------------------- */
+.card.room-card {
+  --rarity: var(--c-accent);
+}
+
+.card.room-featured {
+  border-color: rgba(255, 209, 102, 0.72);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    inset 0 0 46px rgba(255, 209, 102, 0.1),
+    var(--shadow-card),
+    0 0 0 1px rgba(255, 209, 102, 0.4),
+    0 0 30px rgba(255, 190, 70, 0.3);
+}
+
+@media (hover: hover) {
+  .card.room-featured:hover {
+    border-color: var(--c-accent-hi, #ffe9a8);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.14),
+      inset 0 0 50px rgba(255, 209, 102, 0.14),
+      var(--shadow-lift),
+      0 0 0 1px rgba(255, 209, 102, 0.62),
+      0 0 42px rgba(255, 190, 70, 0.4);
+  }
+}
+
+.card.room-featured .art {
+  background:
+    radial-gradient(112% 92% at 50% 24%, rgba(255, 209, 102, 0.42), transparent 64%),
+    linear-gradient(180deg, #2a2418, var(--c-bg-soft));
+}
+
+.room-ribbon {
+  position: absolute;
+  top: 10px;
+  inset-inline-start: 10px;
+  z-index: 6;
+  padding: 4px 13px;
+  border-radius: 999px;
+  background: linear-gradient(145deg, #fff3cf, var(--c-accent) 45%, var(--c-accent-lo));
+  color: #2a1a00;
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  box-shadow:
+    0 2px 12px rgba(255, 190, 70, 0.6),
+    inset 0 1px 0 rgba(255, 255, 255, 0.7);
+  pointer-events: none;
+}

@@ -26,6 +26,7 @@ const STORE_TYPE_LABELS = {
   nickname: 'اسم',
   voice: 'صوتية',
   lottery: 'يانصيب',
+  room: 'روم',
   character: 'شخصية',
 };
 
@@ -346,7 +347,9 @@ async function renderStore() {
     return;
   }
 
-  const { items, model } = data;
+  const { items, model, channels = [] } = data;
+  const rooms = items.filter((item) => item.type === 'room');
+  const channelName = new Map(channels.map((channel) => [channel.id, channel.name]));
 
   target.innerHTML = `
     <div class="card">
@@ -426,6 +429,61 @@ async function renderStore() {
         </table>
       </div>
     </div>
+    ${
+      rooms.length
+        ? `<div class="card">
+      <h2>تأجير الرومات (${rooms.length})</h2>
+      <p class="muted">المدة بالساعات، و«مميز» يضيف الشريط الذهبي. القنوات اكتب أرقامها مفصولة بفاصلة (ترتيبها ثابت لكل روم).</p>
+      <datalist id="room-channel-list">
+        ${channels.map((channel) => `<option value="${esc(channel.id)}">${esc(channel.name)}</option>`).join('')}
+      </datalist>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>الروم</th>
+              <th>المدة (ساعات)</th>
+              <th>مميز</th>
+              <th>القنوات</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody>
+            ${rooms
+              .map(
+                (item) => `
+              <tr data-room="${esc(item.key)}">
+                <td>
+                  <div>${esc(item.name)}</div>
+                  <div class="muted">${esc(item.key)}</div>
+                </td>
+                <td>
+                  <input type="number" min="1" max="720" class="room-hours" placeholder="${item.rentHours ?? 24}" value="${item.hoursOverridden ? item.rentHours : ''}" />
+                </td>
+                <td>
+                  <select class="room-featured">
+                    <option value="" ${!item.featuredOverridden ? 'selected' : ''}>افتراضي</option>
+                    <option value="1" ${item.featuredOverridden && item.featured ? 'selected' : ''}>مميز</option>
+                    <option value="0" ${item.featuredOverridden && !item.featured ? 'selected' : ''}>عادي</option>
+                  </select>
+                </td>
+                <td>
+                  <input type="text" class="room-channels" list="room-channel-list" value="${esc((item.channels ?? []).map((entry) => entry.channelId).join(', '))}" />
+                  <div class="muted">${esc((item.channels ?? []).map((entry) => channelName.get(entry.channelId) ?? entry.channelId).join(' · '))}</div>
+                </td>
+                <td>
+                  <button class="small save-room">حفظ</button>
+                  <button class="small secondary reset-room">استعادة</button>
+                </td>
+              </tr>`,
+              )
+              .join('')}
+          </tbody>
+        </table>
+      </div>
+    </div>`
+        : ''
+    }
   `;
 
   document.getElementById('model-apply').addEventListener('click', async () => {
@@ -477,6 +535,41 @@ async function renderStore() {
       const result = await api('/api/panel/store/item', { method: 'POST', body });
       if (!result.ok) return toast(errorText(result), 'bad');
       toast(`انحفظ ${row.querySelector('td div').textContent}.`);
+      renderStore();
+    });
+  });
+
+  target.querySelectorAll('.save-room').forEach((button) => {
+    button.addEventListener('click', async () => {
+      const row = button.closest('tr');
+      const hoursInput = row.querySelector('.room-hours');
+      const featuredSelect = row.querySelector('.room-featured');
+      const channelsInput = row.querySelector('.room-channels');
+
+      const result = await api('/api/panel/store/item', {
+        method: 'POST',
+        body: {
+          key: row.dataset.room,
+          hours: hoursInput.value === '' ? null : Number(hoursInput.value),
+          featured: featuredSelect.value === '' ? null : featuredSelect.value === '1',
+          channels: channelsInput.value.trim() || null,
+        },
+      });
+      if (!result.ok) return toast(errorText(result), 'bad');
+      toast('انحفظت إعدادات الروم.');
+      renderStore();
+    });
+  });
+
+  target.querySelectorAll('.reset-room').forEach((button) => {
+    button.addEventListener('click', async () => {
+      const row = button.closest('tr');
+      const result = await api('/api/panel/store/item', {
+        method: 'POST',
+        body: { key: row.dataset.room, hours: null, featured: null, channels: null },
+      });
+      if (!result.ok) return toast(errorText(result), 'bad');
+      toast('رجع الروم للافتراضي.');
       renderStore();
     });
   });

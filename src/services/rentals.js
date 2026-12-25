@@ -3,6 +3,7 @@ import { createLogger } from '../lib/logger.js';
 import { logRentalReminder } from './economy-log.js';
 import { setProfileTitle } from './profile-store.js';
 import { baseStoreItem } from './store-catalog.js';
+import { revokeRoomAccess } from './room-rentals.js';
 
 /**
  * Rentals: the recurring sink.
@@ -19,7 +20,7 @@ import { baseStoreItem } from './store-catalog.js';
 
 const logger = createLogger('rentals');
 
-export const RENTAL_TYPES = new Set(['background', 'title', 'role', 'emoji', 'voice']);
+export const RENTAL_TYPES = new Set(['background', 'title', 'role', 'emoji', 'voice', 'room']);
 
 /** Cosmetics turn over weekly; the emoji slot is a 30-day commitment. */
 export const RENTAL_DAYS = {
@@ -43,11 +44,23 @@ export function rentable(item) {
 
 /** Permanent-only items (XP, behaviour, …) cannot be rented. */
 export function rentOnly(item) {
-  return Boolean(item) && item.type === 'role';
+  return Boolean(item) && (item.type === 'role' || item.type === 'room');
 }
 
 export function rentDays(item) {
   return RENTAL_DAYS[item?.type] ?? 30;
+}
+
+/** Rent period in hours for rooms (rooms are rented by the hour, not by the week). */
+export function rentHours(item) {
+  return Math.max(1, Math.trunc(Number(item?.rentHours) || 24));
+}
+
+/** Rental period in milliseconds; rooms use hours, everything else whole days. */
+export function rentDurationMs(item, { monthly = false } = {}) {
+  if (item?.type === 'room') return rentHours(item) * 3_600_000;
+
+  return rentDays(item) * 86_400_000 * (monthly ? 4 : 1);
 }
 
 /**
@@ -63,6 +76,9 @@ export function rentPrice(item) {
 
   if (Number.isFinite(override) && override > 0) return Math.trunc(override);
 
+  // A room's listed price is its rental price for one period.
+  if (item.type === 'room') return Math.max(1, Math.trunc(Number(item.price) || 0));
+
   const base = Math.max(1, Number(item.price) || 0);
   const divisor = rentDays(item) === 7 ? WEEKLY_DIVISOR : MONTHLY_DIVISOR;
 
@@ -73,6 +89,9 @@ export function renewalPrice(item) {
   const price = rentPrice(item);
 
   if (price === null) return null;
+
+  // Room renewals cost the same as a fresh rental (no weekly loyalty discount).
+  if (item?.type === 'room') return price;
 
   return Math.max(1, Math.ceil(price * RENEWAL_DISCOUNT));
 }
@@ -170,9 +189,13 @@ export function memberHasRental(guildId, userId, now = Date.now()) {
  * Starts or extends a rental. Renewing adds the period to the current deadline
  * (stacking, per the store's rule) instead of restarting the clock.
  */
-export function grantRental({ guildId, userId, itemKey, purchaseId, detail, days, now = Date.now() }) {
+export function grantRental({ guildId, userId, itemKey, purchaseId, detail, days, durationMs, now = Date.now() }) {
   const db = getDb();
-  const period = Math.max(1, Math.trunc(Number(days) || 7)) * 86_400_000;
+  const customMs = Number(durationMs);
+  const period =
+    Number.isFinite(customMs) && customMs > 0
+      ? Math.max(60_000, Math.trunc(customMs))
+      : Math.max(1, Math.trunc(Number(days) || 7)) * 86_400_000;
   const current = rentalFor(guildId, userId, itemKey);
   const base = current && current.status === 'active' ? Math.max(current.expiresAt, now) : now;
   const expiresAt = base + period;
@@ -368,6 +391,11 @@ async function revoke(client, rental) {
         break;
       }
 
+      case 'room': {
+        await revokeRoomAccess({ guild, guildId, userId, itemKey, detail });
+        break;
+      }
+
       default:
         break;
     }
@@ -410,6 +438,11 @@ const REMINDER_STAGES = [
   { key: '12h', beforeMs: 12 * 60 * 60 * 1000, text: 'باقي **12 ساعة**' },
 ];
 
+const ROOM_REMINDER_STAGES = [
+  { key: '1h', beforeMs: 60 * 60 * 1000, text: 'باقي **ساعة**' },
+  { key: '10m', beforeMs: 10 * 60 * 1000, text: 'باقي **10 دقائق**' },
+];
+
 /**
  * DMs a reminder once per stage. A closed DM is skipped silently: the rental
  * still expires, and `/store owned` is the authoritative view.
@@ -428,7 +461,9 @@ export async function sendRentalReminders(client, now = Date.now()) {
 
   for (const rental of rows) {
     const remaining = rental.expiresAt - now;
-    const stage = REMINDER_STAGES.find(
+    const isRoom = rental.detail?.type === 'room';
+    const stages = isRoom ? ROOM_REMINDER_STAGES : REMINDER_STAGES;
+    const stage = stages.find(
       (entry) => remaining <= entry.beforeMs && !rental.reminders?.[entry.key],
     );
 
@@ -448,7 +483,13 @@ export async function sendRentalReminders(client, now = Date.now()) {
 
     if (!dmSent && !logPosted) continue;
 
-    const reminders = { ...rental.reminders, [stage.key]: now };
+    const reminders = { ...rental.reminders };
+
+    // Mark every stage already reached as done, so coming back online late
+    // sends one reminder instead of a burst of older ones.
+    for (const entry of stages) {
+      if (remaining <= entry.beforeMs) reminders[entry.key] = now;
+    }
 
     getDb()
       .prepare(
@@ -465,15 +506,21 @@ async function remind(client, rental, stage) {
     if (!user) return false;
 
     const name = rental.detail.name || rental.itemKey;
-    const until = new Date(rental.expiresAt).toLocaleDateString('ar', {
+    const until = new Date(rental.expiresAt).toLocaleString('ar', {
       day: 'numeric',
       month: 'long',
+      hour: 'numeric',
+      minute: '2-digit',
     });
+    const renewHint =
+      rental.detail.type === 'room'
+        ? 'جدده من المتجر (افتحه من زر **افتح المتجر** في `/store`).'
+        : 'جدده من `/store owned` قبل ما ينشال.';
 
     await user.send(
       `⏳ **إيجارك ينتهي قريبًا**\n` +
         `**${name}** — ${stage.text} (ينتهي ${until}).\n` +
-        `جدده من \`/store owned\` قبل ما ينشال.`,
+        renewHint,
     );
 
     return true;

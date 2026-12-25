@@ -9,17 +9,20 @@ import { logPurchase } from './economy-log.js';
 import {
   grantRental,
   rentDays,
+  rentDurationMs,
   rentPrice,
   rentable,
   rentalFor,
   renewalPrice,
   syncRentalRole,
 } from './rentals.js';
+import { ensureRoomAccess } from './room-rentals.js';
 import { rotationQuote, activeShelf, isItemVisible } from './store-rotation.js';
 import { pricePercent, scalePrice } from './price-models.js';
 import {
   MAX_EMOJI_BYTES,
   EMOJI_NAME_PATTERN,
+  applyRoomOverrides,
   backgroundIdFromKey,
   baseStoreItems,
 } from './store-catalog.js';
@@ -80,7 +83,8 @@ export function storeCatalog(guildId) {
   // manual override is a deliberate number and is left alone.
   const percent = pricePercent(guildId);
 
-  return baseStoreItems().map((item) => {
+  return baseStoreItems().map((base) => {
+    const item = applyRoomOverrides(guildId, base);
     const row = overrideRow(guildId, item.key);
     const modelPrice = scalePrice(item.price, percent);
 
@@ -450,6 +454,9 @@ async function deliver({ item, guild, guildId, userId, member, name, color, atta
       return { tickets: quantity, ...status };
     }
 
+    case 'room':
+      return ensureRoomAccess({ guild, guildId, userId, member, item });
+
     default:
       throw new Error('No delivery handler for item type "' + item.type + '".');
   }
@@ -573,9 +580,10 @@ export async function buyStoreItem({
   if (!item.enabled) return { ok: false, reason: 'disabled', item };
   if (item.price < 0) return { ok: false, reason: 'unpriced', item };
 
-  // The custom role is rent-only by design; everything else defaults to a
-  // permanent purchase and opts into rent with `mode`.
-  const rentalMode = item.type === 'role' || mode === 'rent' || mode === 'rent-month';
+  // The custom role and rooms are rent-only by design; everything else
+  // defaults to a permanent purchase and opts into rent with `mode`.
+  const rentalMode =
+    item.type === 'role' || item.type === 'room' || mode === 'rent' || mode === 'rent-month';
   // A month of a weekly rental: four weeks for the price of three and a half.
   const monthly = rentalMode && mode === 'rent-month' && rentDays(item) === 7;
 
@@ -642,6 +650,7 @@ export async function buyStoreItem({
   const discountPercent = quote.percent;
   const discountAmount = Math.max(0, listPrice - totalPrice);
   const rentalDays = rentalMode ? rentDays(item) * (monthly ? 4 : 1) : 0;
+  const rentalDurationMs = rentalMode ? rentDurationMs(item, { monthly }) : null;
 
   // A renewal extends the same entitlement, so it never trips the limit.
   // Buying a one-per-member item for good while renting it converts the
@@ -862,23 +871,49 @@ export async function buyStoreItem({
     return { ok: false, reason: 'database', item };
   }
 
-  let detail;
+  let detail = renewal ? liveRental.detail : undefined;
 
   try {
-    detail = renewal
-      ? liveRental.detail
-      : await deliver({
-          item,
-          guild,
-          guildId: id,
-          userId,
-          member,
-          name: item.type === 'role' ? roleName : item.type === 'emoji' ? emojiName : title,
-          color,
-          attachment,
-          quantity: qty,
-          paid: totalPrice,
-        });
+    if (renewal && item.type === 'room') {
+      // Renewing keeps the same deadline stack, but makes sure the member still
+      // holds the access roles (they may have lost one in the meantime).
+      const fresh = await deliver({
+        item,
+        guild,
+        guildId: id,
+        userId,
+        member,
+        name: null,
+        color: null,
+        attachment: null,
+        quantity: 1,
+        paid: totalPrice,
+      });
+      detail = {
+        ...liveRental.detail,
+        ...fresh,
+        roleIds: [...new Set([...(liveRental.detail.roleIds ?? []), ...(fresh.roleIds ?? [])])],
+        channelIds: [
+          ...new Set([...(liveRental.detail.channelIds ?? []), ...(fresh.channelIds ?? [])]),
+        ],
+        addedRoleIds: [
+          ...new Set([...(liveRental.detail.addedRoleIds ?? []), ...(fresh.addedRoleIds ?? [])]),
+        ],
+      };
+    } else if (!renewal) {
+      detail = await deliver({
+        item,
+        guild,
+        guildId: id,
+        userId,
+        member,
+        name: item.type === 'role' ? roleName : item.type === 'emoji' ? emojiName : title,
+        color,
+        attachment,
+        quantity: qty,
+        paid: totalPrice,
+      });
+    }
   } catch (error) {
     logger.warn(`Delivery failed for ${item.key} to ${userId}: ${error?.message ?? error}`);
 
@@ -910,6 +945,7 @@ export async function buyStoreItem({
         purchaseId,
         detail,
         days: rentalDays,
+        durationMs: rentalDurationMs,
       });
 
       expiresAt = granted.expiresAt;
@@ -975,6 +1011,7 @@ export async function buyStoreItem({
     renewal,
     renewed,
     rentalDays,
+    rentalHours: item.type === 'room' ? Math.round(rentalDurationMs / 3_600_000) : undefined,
     expiresAt,
     detail: detail ?? {},
   };

@@ -302,6 +302,7 @@ function rentShape(item, percent) {
       rentable: false,
       rentOnly: false,
       rentDays: 0,
+      rentHours: null,
       rentPrice: null,
       rentBasePrice: null,
       renewalPrice: null,
@@ -312,6 +313,7 @@ function rentShape(item, percent) {
     rentable: true,
     rentOnly: rentOnly(item),
     rentDays: rentDays(item),
+    rentHours: item.type === 'room' ? Math.max(1, Math.trunc(Number(item.rentHours) || 24)) : null,
     rentPrice: applyDiscount(rent, percent),
     rentBasePrice: rent,
     renewalPrice: applyDiscount(renewalPrice(item), percent),
@@ -346,6 +348,9 @@ function shapeItem(item, counts, { rentals = new Map(), shelf = null } = {}) {
     theme: item.backgroundId ? (backgroundById(item.backgroundId)?.theme ?? null) : null,
     ...rent,
     rental: rentalState(rentals.get(item.key)),
+    // Room-only display fields: the gold featured flag and channel count.
+    featured: Boolean(item.featured),
+    channelCount: Array.isArray(item.channels) ? item.channels.length : 0,
   };
 }
 

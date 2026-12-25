@@ -1,3 +1,4 @@
+import { getDb } from '../lib/db.js';
 import { BACKGROUNDS } from './profile-backgrounds.js';
 
 /**
@@ -29,6 +30,7 @@ export const STORE_TYPE_LABELS = {
   nickname: 'اسمك في السيرفر',
   voice: 'غرفة صوتية خاصة',
   lottery: 'اليانصيب',
+  room: 'تأجير الرومات',
 };
 
 /** Discord's limit for one emoji upload. */
@@ -112,6 +114,178 @@ export const STORE_ITEMS = [
   },
 ];
 
+/**
+ * Rentable text rooms. Each entry owns one or more channels; the renter gets
+ * the matching access role(s) for the duration and keeps view-only access.
+ * The channel and role ids are the defaults for this server and can be changed
+ * from the admin panel (stored in room_rental_settings).
+ */
+export const ROOM_ITEMS = [
+  {
+    key: 'room:lure',
+    type: 'room',
+    name: 'لور البرج',
+    price: 25,
+    rentHours: 5,
+    featured: true,
+    limit: 0,
+    summary: 'وصول لروم لور البرج لمدة 5 ساعات (مشاهدة فقط).',
+    channels: [{ channelId: '1583974908952584394', roleId: null }],
+  },
+  {
+    key: 'room:capsule',
+    type: 'room',
+    name: 'الكبسولة',
+    price: 20,
+    rentHours: 4,
+    featured: false,
+    limit: 0,
+    summary: 'وصول لروم الكبسولة لمدة 4 ساعات (مشاهدة فقط).',
+    channels: [{ channelId: '1578188224172396606', roleId: null }],
+  },
+  {
+    key: 'room:corner',
+    type: 'room',
+    name: 'ركن البرج',
+    price: 20,
+    rentHours: 2,
+    featured: false,
+    limit: 0,
+    summary: 'وصول لروم ركن البرج لمدة ساعتين (مشاهدة فقط).',
+    channels: [{ channelId: '1585003828023922788', roleId: null }],
+  },
+  {
+    key: 'room:reactions',
+    type: 'room',
+    name: 'مستودع الرياكشنات',
+    price: 15,
+    rentHours: 24,
+    featured: false,
+    limit: 0,
+    summary: 'وصول لروم مستودع الرياكشنات لمدة يوم (مشاهدة فقط).',
+    channels: [{ channelId: '1585063617982767174', roleId: null }],
+  },
+  {
+    key: 'room:bank-goblin',
+    type: 'room',
+    name: 'البنك والمارد',
+    price: 10,
+    rentHours: 24,
+    featured: false,
+    limit: 0,
+    summary: 'وصول لروم البنك والمارد لمدة يوم (مشاهدة فقط).',
+    channels: [
+      { channelId: '1558741476798894170', roleId: null },
+      { channelId: '1558741555920240701', roleId: '1585374542585397279' },
+    ],
+  },
+];
+
+export function roomStoreItems() {
+  return ROOM_ITEMS.map((room) => ({ ...room, needs: [] }));
+}
+
+function parseRoomChannels(text) {
+  if (!text) return null;
+
+  try {
+    const parsed = JSON.parse(text);
+    if (!Array.isArray(parsed)) return null;
+
+    const channels = parsed
+      .map((entry) => ({
+        channelId: String(entry?.channelId ?? '').trim(),
+        roleId: entry?.roleId ? String(entry.roleId).trim() : null,
+      }))
+      .filter((entry) => /^\d{5,25}$/.test(entry.channelId));
+
+    return channels.length ? channels : null;
+  } catch {
+    return null;
+  }
+}
+
+export function roomOverrideRow(guildId, key) {
+  if (!guildId) return null;
+
+  return (
+    getDb()
+      .prepare('SELECT * FROM room_rental_settings WHERE guild_id = ? AND room_key = ?')
+      .get(guildId, key) ?? null
+  );
+}
+
+/** Merges a guild's room overrides (hours, featured, channels) into the item. */
+export function applyRoomOverrides(guildId, item) {
+  if (!item || item.type !== 'room') return item;
+
+  const row = roomOverrideRow(guildId, item.key);
+
+  if (!row) return item;
+
+  const channels = parseRoomChannels(row.channels);
+
+  return {
+    ...item,
+    rentHours:
+      row.hours !== null && row.hours !== undefined
+        ? Math.max(1, Math.trunc(Number(row.hours) || 1))
+        : item.rentHours,
+    featured:
+      row.featured !== null && row.featured !== undefined
+        ? row.featured !== 0
+        : Boolean(item.featured),
+    channels: channels ?? item.channels,
+    hoursOverridden: row.hours !== null && row.hours !== undefined,
+    featuredOverridden: row.featured !== null && row.featured !== undefined,
+    channelsOverridden: Boolean(channels),
+  };
+}
+
+export function setRoomRentalOverride(guildId, key, patch = {}) {
+  const current = roomOverrideRow(guildId, key);
+  const hours =
+    'hours' in patch
+      ? patch.hours === null || patch.hours === undefined || patch.hours === ''
+        ? null
+        : Math.min(720, Math.max(1, Math.trunc(Number(patch.hours) || 1)))
+      : (current?.hours ?? null);
+  const featured =
+    'featured' in patch
+      ? patch.featured === null || patch.featured === undefined
+        ? null
+        : patch.featured
+          ? 1
+          : 0
+      : (current?.featured ?? null);
+  const channels =
+    'channels' in patch
+      ? patch.channels === null || patch.channels === undefined
+        ? null
+        : JSON.stringify(patch.channels)
+      : (current?.channels ?? null);
+
+  getDb()
+    .prepare(
+      `INSERT INTO room_rental_settings (guild_id, room_key, hours, featured, channels, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?)
+       ON CONFLICT (guild_id, room_key) DO UPDATE SET
+         hours = excluded.hours,
+         featured = excluded.featured,
+         channels = excluded.channels,
+         updated_at = excluded.updated_at`,
+    )
+    .run(guildId, key, hours, featured, channels, Date.now());
+
+  return roomOverrideRow(guildId, key);
+}
+
+export function clearRoomRentalOverride(guildId, key) {
+  getDb()
+    .prepare('DELETE FROM room_rental_settings WHERE guild_id = ? AND room_key = ?')
+    .run(guildId, key);
+}
+
 /** Store key for a design that has a price in `backgrounds.json`. */
 export function designItemKey(backgroundId) {
   return `design:${backgroundId}`;
@@ -146,7 +320,7 @@ export function backgroundStoreItems() {
 
 /** Every item the code knows about, before guild overrides. */
 export function baseStoreItems() {
-  return [...STORE_ITEMS, ...backgroundStoreItems()];
+  return [...roomStoreItems(), ...STORE_ITEMS, ...backgroundStoreItems()];
 }
 
 export function baseStoreItem(key) {

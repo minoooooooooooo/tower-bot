@@ -27,6 +27,20 @@ tab. Everything in it was validated before the merge — 165 files pass
 `node --check`, the load test prints `LOAD OK`, and the rotation (63), economy
 (23), rental (13) and hub (8) suites pass on a fresh temp database.
 
+**Room rentals (added 2026-12-25).** Five rentable text rooms live in
+`src/services/store-catalog.js` (`ROOM_ITEMS`, type `room`): لور البرج
+(`room:lure`, 25 coins / 5h, featured), الكبسولة (`room:capsule`, 20 / 4h),
+ركن البرج (`room:corner`, 20 / 2h), مستودع الرياكشنات (`room:reactions`,
+15 / 24h), البنك والمارد (`room:bank-goblin`, 10 / 24h, two channels).
+Rooms are rent-only and sold through the Activity storefront (classic and
+brass, services tab); لور البرج shows a gold ribbon/glow. Delivery lives in
+`src/services/room-rentals.js`: it grants view-only channel access roles
+(configured role id or auto-created `وصول <channel>` and remembered in
+`room_access_roles`) and expiry removes only the roles it added. Per-guild
+hours/featured/channels overrides live in `room_rental_settings` and are
+editable in the panel Store tab; price/enabled reuse `store_items`. The
+rental scheduler now ticks every 5 minutes for hour-based rooms.
+
 **Admin control panel (added 2026-12-19).** The existing Activity HTTP server
 (`src/activity/server.js`) now also serves `GET /admin` from
 `src/activity/public/admin.{html,css,js}` — a password-protected staff panel on

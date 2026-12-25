@@ -41,6 +41,7 @@ const ALWAYS_VISIBLE_TYPES = new Set([
   'nickname',
   'voice',
   'lottery',
+  'room',
 ]);
 
 export const DEFAULT_ROTATION_SETTINGS = {

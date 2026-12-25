@@ -239,15 +239,22 @@ function listPage(ctx, page, pages) {
     if (!rentable(item)) return '';
 
     const rent = rentPrice(item);
-    const label = item.type === 'role' ? 'إيجار فقط' : `إيجار ${rentDays(item)} يوم`;
+    const label =
+      item.type === 'role'
+        ? 'إيجار فقط'
+        : item.type === 'room'
+          ? `إيجار ${item.rentHours} ساعة`
+          : `إيجار ${rentDays(item)} يوم`;
 
     return ` · ${label} ${formatNumber(rent)} كوينز`;
   };
 
-  // The role has no permanent price any more, so showing 120 next to its
-  // 5-coin rent would only confuse the staff member reading the list.
+  // The role and rooms have no permanent price, so showing a permanent number
+  // next to their rent would only confuse the staff member reading the list.
   const priceLabel = (item) =>
-    item.type === 'role' ? rentText(item).replace(/^ · /, '') : `${priceText(item)}${rentText(item)}`;
+    item.type === 'role' || item.type === 'room'
+      ? rentText(item).replace(/^ · /, '')
+      : `${priceText(item)}${rentText(item)}`;
 
   const plainField = (item) => {
     const sold = sales.get(item.key);

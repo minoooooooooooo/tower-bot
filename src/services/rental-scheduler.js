@@ -9,7 +9,7 @@ import { expireDueRentals, sendRentalReminders } from './rentals.js';
 
 const logger = createLogger('rental-scheduler');
 
-export const TICK_MS = 60 * 60 * 1000;
+export const TICK_MS = 5 * 60 * 1000;
 
 export function startRentalScheduler(client) {
   let busy = false;

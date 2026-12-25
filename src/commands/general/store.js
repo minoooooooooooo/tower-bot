@@ -38,7 +38,7 @@ import {
 } from '../../services/store.js';
 import { STORE_TYPE_LABELS } from '../../services/store-catalog.js';
 
-const TYPE_ORDER = ['background', 'xp', 'behavior', 'title', 'nickname', 'role', 'emoji', 'voice', 'lottery'];
+const TYPE_ORDER = ['background', 'xp', 'behavior', 'title', 'nickname', 'role', 'emoji', 'voice', 'lottery', 'room'];
 
 function ephemeral(payload) {
   return { ...payload, flags: MessageFlags.Ephemeral };
@@ -87,7 +87,13 @@ function needsText(item) {
   return parts.length ? ` · يحتاج ${parts.join(' + ')}` : '';
 }
 
-function periodLabel(days) {
+function periodLabel(item) {
+  if (item.type === 'room') {
+    const hours = Math.max(1, Math.trunc(Number(item.rentHours) || 24));
+    return hours === 24 ? 'يوم' : `${hours} ساعة`;
+  }
+
+  const days = rentDays(item);
   return days === 7 ? '7 أيام' : `${days} يومًا`;
 }
 
@@ -107,12 +113,12 @@ function itemLine(item, owned, shelf) {
   const rent = rentable(item) ? rentPrice(item) : null;
   const percent = shelfDiscount(shelf, item.key);
   const price =
-    item.type === 'role'
-      ? `إيجار ${periodLabel(rentDays(item))} ${priceLabel(rent, percent)} عملة`
+    item.type === 'role' || item.type === 'room'
+      ? `إيجار ${periodLabel(item)} ${priceLabel(rent, percent)} عملة`
       : `${priceLabel(item.price, percent)} عملة${stack}${limit}` +
         (rent === null
           ? ''
-          : ` · إيجار ${periodLabel(rentDays(item))} ${priceLabel(rent, percent)} عملة`);
+          : ` · إيجار ${periodLabel(item)} ${priceLabel(rent, percent)} عملة`);
 
   return (
     `${mark} \`${item.key}\` — **${item.name}** · ${price}` +
@@ -130,7 +136,7 @@ function backgroundLine(item, owned, shelf) {
     `${bought ? '✅' : '•'} ${name} · ${priceLabel(item.price, percent)}` +
     (rent === null
       ? ''
-      : ` · إيجار ${periodLabel(rentDays(item))} ${priceLabel(rent, percent)} عملة`)
+      : ` · إيجار ${periodLabel(item)} ${priceLabel(rent, percent)} عملة`)
   );
 }
 

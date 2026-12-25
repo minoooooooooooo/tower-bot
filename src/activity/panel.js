@@ -80,6 +80,10 @@ import {
   storeCatalog,
 } from '../services/store.js';
 import {
+  clearRoomRentalOverride,
+  setRoomRentalOverride,
+} from '../services/store-catalog.js';
+import {
   closeTicketChannel,
   reopenTicketChannel,
   saveTicketTranscript,
@@ -364,9 +368,17 @@ function storeItemView(item) {
     stackable: Boolean(item.stackable),
     rentable: Boolean(item.rentable),
     rentDays: item.rentDays ?? null,
+    rentHours: item.type === 'room' ? (item.rentHours ?? null) : null,
     rentPrice: item.rentPrice ?? null,
     rentPriceOverridden: Boolean(item.rentPriceOverridden),
     limit: item.limit ?? 0,
+    featured: Boolean(item.featured),
+    featuredOverridden: Boolean(item.featuredOverridden),
+    hoursOverridden: Boolean(item.hoursOverridden),
+    channelsOverridden: Boolean(item.channelsOverridden),
+    channels: Array.isArray(item.channels)
+      ? item.channels.map((entry) => ({ channelId: entry.channelId, roleId: entry.roleId ?? null }))
+      : null,
   };
 }
 
@@ -551,6 +563,8 @@ function handleStoreGet(client, res) {
     ok: true,
     items: storeCatalog(guild.id).map(storeItemView),
     model: { ...priceModelState(guild.id), names: PRICE_MODEL_NAMES },
+    channels: textChannels(guild),
+    roles: roles(guild),
   });
 }
 
@@ -598,6 +612,64 @@ async function handleStoreItem(req, res, client) {
     clearStoreOverride(guild.id, key);
   } else {
     setStoreOverride(guild.id, key, patch);
+  }
+
+  if (item.type === 'room') {
+    const roomPatch = {};
+
+    if ('hours' in body) {
+      if (body.hours === null || body.hours === '') roomPatch.hours = null;
+      else {
+        const hours = Math.trunc(Number(body.hours));
+        if (!Number.isFinite(hours) || hours < 1 || hours > 720) {
+          return sendJson(res, 400, { ok: false, reason: 'hours' });
+        }
+        roomPatch.hours = hours;
+      }
+    }
+
+    if ('featured' in body) {
+      roomPatch.featured = body.featured === null || body.featured === undefined ? null : Boolean(body.featured);
+    }
+
+    if ('channels' in body) {
+      if (body.channels === null || body.channels === undefined || body.channels === '') {
+        roomPatch.channels = null;
+      } else {
+        const raw = Array.isArray(body.channels)
+          ? body.channels
+          : String(body.channels).split(/[\s,]+/);
+        const ids = [...new Set(raw.map((entry) => String(entry).trim()).filter(Boolean))];
+
+        if (!ids.length || ids.length > 5 || ids.some((id) => !channelExists(guild, id))) {
+          return sendJson(res, 400, { ok: false, reason: 'channels' });
+        }
+
+        const previous = new Map(
+          (Array.isArray(item.channels) ? item.channels : []).map((entry) => [
+            String(entry.channelId),
+            entry.roleId ?? null,
+          ]),
+        );
+
+        roomPatch.channels = ids.map((channelId) => ({
+          channelId,
+          roleId: previous.get(channelId) ?? null,
+        }));
+      }
+    }
+
+    const roomKeys = Object.keys(roomPatch);
+
+    if (roomKeys.length) {
+      const roomCleared = roomKeys.every((field) => roomPatch[field] === null);
+
+      if (roomCleared) {
+        clearRoomRentalOverride(guild.id, key);
+      } else {
+        setRoomRentalOverride(guild.id, key, roomPatch);
+      }
+    }
   }
 
   const updated = storeCatalog(guild.id).find((entry) => entry.key === key);

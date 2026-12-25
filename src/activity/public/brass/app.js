@@ -36,7 +36,7 @@ const MONTHLY_RENT_FACTOR = 3.5;
 const GENERAL_TYPES = new Set(['xp', 'behavior', 'title', 'role', 'emoji']);
 
 // Services that are not a cosmetic of their own kind share one tab.
-const EXTRA_TYPES = new Set(['nickname', 'voice', 'lottery']);
+const EXTRA_TYPES = new Set(['nickname', 'voice', 'lottery', 'room']);
 
 // Motion respects the member's reduced-motion preference everywhere.
 const REDUCED_MOTION = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -114,8 +114,17 @@ function format(value) {
   return `\u2066${new Intl.NumberFormat('en-US').format(Number(value) || 0)}\u2069`;
 }
 
-/** Rent periods are days in the data; members read weeks and months. */
-function rentPeriod(days) {
+/** Rent periods are days in the data, or hours for rooms; members read them in words. */
+function rentPeriod(days, hours = null) {
+  const hourCount = Number(hours) || 0;
+
+  if (hourCount > 0) {
+    if (hourCount === 1) return 'ساعة';
+    if (hourCount === 2) return 'ساعتين';
+    if (hourCount === 24) return 'يوم';
+    return `${format(hourCount)} ${hourCount >= 3 && hourCount <= 10 ? 'ساعات' : 'ساعة'}`;
+  }
+
   const count = Number(days) || 0;
 
   if (count === 7) return 'أسبوع';
@@ -179,6 +188,7 @@ function glyph(type) {
       '<path d="M12 2.4a3.2 3.2 0 0 1 3.2 3.2v5.6a3.2 3.2 0 0 1-6.4 0V5.6A3.2 3.2 0 0 1 12 2.4Z"/><path d="M5.7 10.8h2v.7a4.3 4.3 0 0 0 8.6 0v-.7h2v.7a6.3 6.3 0 0 1-5.3 6.2v2.9h3.4v2H7.6v-2H11v-2.9a6.3 6.3 0 0 1-5.3-6.2v-.7Z"/>',
     lottery:
       '<path fill-rule="evenodd" d="M4.2 5h15.6A1.7 1.7 0 0 1 21.5 6.7v3.2a2.1 2.1 0 0 0 0 4.2v3.2a1.7 1.7 0 0 1-1.7 1.7H4.2a1.7 1.7 0 0 1-1.7-1.7v-3.2a2.1 2.1 0 0 0 0-4.2V6.7A1.7 1.7 0 0 1 4.2 5Zm4 3.6v1.5h1.5V8.6H8.2Zm0 3.4v1.5h1.5V12H8.2Zm0 3.4v1.5h1.5v-1.5H8.2Zm5.2-5.3.9 2 2.2.3-1.6 1.5.4 2.2-2-1-2 1 .4-2.2-1.6-1.5 2.2-.3.9-2Z"/>',
+    room: '<path d="M5 3h14a1 1 0 0 1 1 1v17h-6v-5h-4v5H4V4a1 1 0 0 1 1-1Zm3 4v2h2V7H8Zm4 0v2h2V7h-2ZM8 11v2h2v-2H8Zm4 0v2h2v-2h-2Z"/>',
   };
 
   return `${open}${defs}${shapes[type] ?? shapes.background}</svg>`;
@@ -1047,7 +1057,7 @@ function rentMarkup(item) {
   // Permanently owned (or already unlocked by level): renting it is refused.
   if (item.owned || item.unlocked || item.ownedCount > 0) return '';
 
-  return `<span class="card-rent">إيجار ${rentPeriod(item.rentDays)} · ${format(item.rentPrice)} كوينز</span>`;
+  return `<span class="card-rent">إيجار ${rentPeriod(item.rentDays, item.rentHours)} · ${format(item.rentPrice)} كوينز</span>`;
 }
 
 function itemCard(item, index = 0, compact = false) {
@@ -1059,14 +1069,19 @@ function itemCard(item, index = 0, compact = false) {
         ? `<span class="badge owned">×${format(item.ownedCount)}</span>`
         : '';
 
-  // A rent-only item (the custom role) has no permanent price to show.
+  // A rent-only item (the custom role, rooms) has no permanent price to show.
   const rentOnly = Boolean(item.rentOnly && item.rentPrice !== null);
   const price = rentOnly
-    ? `<span class="price"><small>إيجار ${rentPeriod(item.rentDays)}</small>${coinSvg()}<span>${format(item.rentPrice)}</span></span>`
+    ? `<span class="price"><small>إيجار ${rentPeriod(item.rentDays, item.rentHours)}</small>${coinSvg()}<span>${format(item.rentPrice)}</span></span>`
     : priceMarkup(item.price, item.basePrice, item.discount);
   const rent = rentOnly && !item.rental ? '' : rentMarkup(item);
+  const featuredRoom = item.type === 'room' && item.featured;
+  const roomClass = item.type === 'room' ? ` room-card${featuredRoom ? ' room-featured' : ''}` : '';
+  const roomRibbon = featuredRoom ? '<span class="room-ribbon">مميز</span>' : '';
+  const meta = itemMeta(item) || (item.type === 'room' ? `مشاهدة فقط · ${format(item.channelCount || 1)} روم` : '');
 
-  if (compact && !item.art) {
+  // Rooms always use the full card so the featured gold ribbon reads clearly.
+  if (compact && !item.art && item.type !== 'room') {
     const meta = itemMeta(item);
     const badgeMarkup = badge ? badge.replace('class="badge', 'class="badge badge-inline') : '';
 
@@ -1089,7 +1104,8 @@ function itemCard(item, index = 0, compact = false) {
     </button>`;
   }
 
-  return `<button class="card rarity-${item.rarity}" data-item="${escapeHtml(item.key)}"${staggerAttr(index)}>
+  return `<button class="card rarity-${item.rarity}${roomClass}" data-item="${escapeHtml(item.key)}"${staggerAttr(index)}>
+    ${roomRibbon}
     <div class="art${item.art ? '' : ' has-glyph'}">
       ${item.art ? `<img src="${escapeHtml(item.art)}" alt="" loading="lazy" decoding="async">` : glyphMedallion(item.type)}
       <span class="rarity">${rarityLabel(item.rarity)}</span>
@@ -1097,7 +1113,7 @@ function itemCard(item, index = 0, compact = false) {
     </div>
     <div class="card-body">
       <h3>${escapeHtml(item.name)}</h3>
-      <span class="card-meta">${escapeHtml(itemMeta(item))}</span>
+      <span class="card-meta">${escapeHtml(meta)}</span>
       <div class="price-dock">
         ${price}
         ${rent}
@@ -1642,7 +1658,7 @@ function openItemSheet(item) {
       mode === 'rent-month'
         ? `${item.rental ? 'تجديد' : 'إيجار'} شهر · ${format(total)} كوينز`
         : mode === 'rent'
-          ? `${item.rental ? 'تجديد' : 'إيجار'} ${rentPeriod(item.rentDays)} · ${format(total)} كوينز`
+          ? `${item.rental ? 'تجديد' : 'إيجار'} ${rentPeriod(item.rentDays, item.rentHours)} · ${format(total)} كوينز`
           : count > 1
             ? `شراء ${count} · ${format(total)} كوينز`
             : `شراء · ${format(total)} كوينز`;
@@ -1659,7 +1675,7 @@ function openItemSheet(item) {
       : `<button type="button" class="mode-pill" data-mode="permanent">دائم · ${format(item.price)}</button>`;
     const rentPill = `<button type="button" class="mode-pill" data-mode="rent">${
       item.rental ? 'تجديد' : 'إيجار'
-    } ${rentPeriod(item.rentDays)} · ${format(item.rental ? item.renewalPrice : item.rentPrice)}</button>`;
+    } ${rentPeriod(item.rentDays, item.rentHours)} · ${format(item.rental ? item.renewalPrice : item.rentPrice)}</button>`;
     const monthPill =
       item.rentDays === 7
         ? `<button type="button" class="mode-pill" data-mode="rent-month">${item.rental ? 'تجديد' : 'إيجار'} شهر · ${format(monthlyRent())}</button>`
@@ -1691,6 +1707,13 @@ function openItemSheet(item) {
     sheetEls.controls.insertAdjacentHTML(
       'beforeend',
       `<span class="card-meta">إيجارك شغّال لين ${dateLabel(item.rental.expiresAt)}.</span>`,
+    );
+  }
+
+  if (item.type === 'room') {
+    sheetEls.controls.insertAdjacentHTML(
+      'beforeend',
+      '<span class="card-meta">وصول للروم للمشاهدة فقط، وينشال تلقائيًا عند انتهاء المدة.</span>',
     );
   }
 
