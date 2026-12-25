@@ -166,18 +166,26 @@ export const ROOM_ITEMS = [
     channels: [{ channelId: '1585063617982767174', roleId: null }],
   },
   {
-    key: 'room:bank-goblin',
+    key: 'room:bank',
     type: 'room',
-    name: 'البنك والمارد',
+    name: 'البنك',
     price: 10,
     rentHours: 24,
     featured: false,
     limit: 0,
-    summary: 'وصول لروم البنك والمارد لمدة يوم (مشاهدة فقط).',
-    channels: [
-      { channelId: '1558741476798894170', roleId: null },
-      { channelId: '1558741555920240701', roleId: '1585374542585397279' },
-    ],
+    summary: 'وصول لروم البنك لمدة يوم (مشاهدة فقط).',
+    channels: [{ channelId: '1558741476798894170', roleId: null }],
+  },
+  {
+    key: 'room:goblin',
+    type: 'room',
+    name: 'المارد',
+    price: 10,
+    rentHours: 24,
+    featured: false,
+    limit: 0,
+    summary: 'وصول لروم المارد لمدة يوم (مشاهدة فقط).',
+    channels: [{ channelId: '1558741555920240701', roleId: '1585374542585397279' }],
   },
 ];
 

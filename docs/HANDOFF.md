@@ -27,11 +27,12 @@ tab. Everything in it was validated before the merge — 165 files pass
 `node --check`, the load test prints `LOAD OK`, and the rotation (63), economy
 (23), rental (13) and hub (8) suites pass on a fresh temp database.
 
-**Room rentals (added 2026-12-25).** Five rentable text rooms live in
+**Room rentals (added 2026-12-25).** Six rentable text rooms live in
 `src/services/store-catalog.js` (`ROOM_ITEMS`, type `room`): لور البرج
 (`room:lure`, 25 coins / 5h, featured), الكبسولة (`room:capsule`, 20 / 4h),
 ركن البرج (`room:corner`, 20 / 2h), مستودع الرياكشنات (`room:reactions`,
-15 / 24h), البنك والمارد (`room:bank-goblin`, 10 / 24h, two channels).
+15 / 24h), البنك (`room:bank`, 10 / 24h) and المارد (`room:goblin`,
+10 / 24h — reuses the existing `مارد` role).
 Rooms are rent-only and sold through the Activity storefront (classic and
 brass, services tab); لور البرج shows a gold ribbon/glow. Delivery lives in
 `src/services/room-rentals.js`: it grants view-only channel access roles
