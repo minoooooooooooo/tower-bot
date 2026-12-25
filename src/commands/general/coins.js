@@ -43,10 +43,7 @@ function usage(ctx) {
 }
 
 export default {
-  // The slash version lives in the /محفظة hub (src/commands/hub); this file
-  // keeps the prefix command and the handlers the hub runs.
-  hub: 'محفظة',
-  slashData: new SlashCommandBuilder()
+  data: new SlashCommandBuilder()
     .setName('coins')
     .setDescription('اعرض رصيد العملات أو أرسل عملات لعضو')
     .setContexts(InteractionContextType.Guild)
@@ -65,7 +62,7 @@ export default {
     ),
 
   name: 'coins',
-  aliases: ['coin', 'balance', 'wallet'],
+  aliases: ['coin', 'balance', 'wallet', 'محفظة', 'محفظه', 'فلوس', 'عملات'],
   description: 'اعرض رصيد العملات أو أرسل عملات لعضو',
   category: 'Profile',
   usage: 'coins [@member] [amount]',

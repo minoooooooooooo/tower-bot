@@ -79,7 +79,13 @@ Both run `src/boot.js`, which checks the Node version before loading the bot and
 | `/emojibackfill [start\|status\|cancel]` | `:-importemojis`, `:-emojihistory` | Import older messages into the emoji stats (owner-only) |
 | `/avatar [user]` | `:-av`, `:-pfp` | Show a member's global and per-server avatar |
 | `/profile [user]` | `:-card`, `:-profilecard` | Generated profile card: status, role and point panels |
-| `/محفظة [إجراء]` | `:-coins`, `:-coin`, `:-balance`, `:-wallet`, `:-coin-log`, `:-spending` | Member economy hub: balance, transfer (5% burned fee), daily reward, weekly missions, income, ledger, spending and the guide images |
+| `/coins [user] [amount]` | `:-coins`, `:-coin`, `:-balance`, `:-wallet`, `:-محفظة` | Balance and transfer (5% burned fee) |
+| `/daily` | `:-daily`, `:-يومية` | Claim the daily streak reward |
+| `/missions` | `:-missions`, `:-مهام` | This week's three missions and the reward if the week ended now |
+| `/income` | `:-income`, `:-دخل` | Income by source over the last 30 days |
+| `/coin-log [user] [type] [global] [page]` | `:-coin-log`, `:-coins-log`, `:-coin-history`, `:-ledger`, `:-bank-log` | Recent coin movement; `global:true` / `all` shows the whole server |
+| `/spending [user] [period] [page]` | `:-spending`, `:-spend`, `:-spent` | What a member spent, with the purchases, transfers and fees behind it |
+| `/guide` | `:-guide`, `:-شرح` | The explainer images for earning and transferring |
 | `/economy [action]` | `:-economy`, `:-econ`, `:-اقتصاد`, `:-econ-admin`, `:-coins-config` | Staff economy hub: report, channels, price models, transfer limits, earning settings, event prizes, guide images and the older store actions. Command and option names are English; replies and reports are Arabic (Manage Server, grantable with `/perm grant`) |
 | `/store [browse\|owned]` | `:-shop` | Read-only catalogue with the weekly Friday shelf plus **افتح المتجر**; all buying happens in the Store Activity |
 | `/store-config <subcommand>` | `:-store-admin`, `:-shop-config` | Prices, rentals, the Friday shelf (mode, slots, discounts, categories, overrides) and member purchases (Manage Server, grantable) |
@@ -172,18 +178,18 @@ Coins are paid once per level: reaching level `L` means `10 × (L − 1)` coins 
 
 ### Spending coins
 
-`/محفظة` (prefix `:-coins`, aliases `:-coin`, `:-balance`, `:-wallet`) reads:
+`/coins` (prefix `:-coins`, aliases `:-coin`, `:-balance`, `:-wallet`, `:-محفظة`, `:-فلوس`, `:-عملات`) reads:
 
 | Form | Result |
 |---|---|
-| `/محفظة` or `:-coins` | Your own balance |
-| `/محفظة إجراء:الرصيد عضو:@member` or `:-coins @member` | That member's balance |
-| `/محفظة إجراء:تحويل عضو:@member مبلغ:50` or `:-coins @member 50` | Send 50 coins to that member |
-| `/محفظة إجراء:اليومية` or `:-محفظة اليومية` | Claim the daily reward and see the streak |
-| `/محفظة إجراء:المهام` | This week's three missions and the reward if the week ended now |
-| `/محفظة إجراء:الدخل` | Income by source over the last 30 days |
-| `/محفظة إجراء:المصروف` or `:-spending` | What you spent, with the purchases, transfers and fees behind it |
-| `/محفظة إجراء:الشرح` | The explainer images for earning and transferring |
+| `/coins` or `:-coins` | Your own balance |
+| `/coins user:@member` or `:-coins @member` | That member's balance |
+| `/coins user:@member amount:50` or `:-coins @member 50` | Send 50 coins to that member |
+| `/daily` or `:-daily` (alias `:-يومية`) | Claim the daily reward and see the streak |
+| `/missions` or `:-missions` (alias `:-مهام`) | This week's three missions and the reward if the week ended now |
+| `/income` or `:-income` (alias `:-دخل`) | Income by source over the last 30 days |
+| `/spending` or `:-spending` (alias `:-spend`) | What you spent, with the purchases, transfers and fees behind it |
+| `/guide` or `:-guide` (alias `:-شرح`) | The explainer images for earning and transferring |
 
 A transfer is atomic: the sender's balance is checked first (the amount plus the fee), so an amount larger than the balance changes nothing. The sender pays a **5% burned fee** rounded down — transfers under 20 coins are free — and it is written as its own `transfer_fee` ledger row, so it shows up in the log and in `المصروف` but reaches nobody. The command refuses bots, yourself and members who have left the server. Every transfer is logged with the sender, the recipient and the amount.
 
@@ -191,7 +197,7 @@ Coin transfers are on by default. `/economy action:transfers state:off` (prefix 
 
 ### Coin log
 
-`/محفظة إجراء:السجل` (prefix `:-coin-log`, aliases `:-coins-log`, `:-coin-history`, `:-ledger`, `:-bank-log`) shows recent coin movement for you, or for another member if you have **Manage Server**:
+`/coin-log` (prefix `:-coin-log`, aliases `:-coins-log`, `:-coin-history`, `:-ledger`, `:-bank-log`) shows recent coin movement for you, or for another member if you have **Manage Server**:
 
 ```
 :-coin-log
@@ -203,7 +209,7 @@ Coin transfers are on by default. `/economy action:transfers state:off` (prefix 
 
 Each line is a signed amount, the kind of movement, a short detail, the balance after it and when it happened. Types are **Level reward**, **Opening balance**, **Transfer in/out**, **Transfer fee**, the income kinds (daily, activity, weekly prize, mission, birthday, behaviour, event, lottery), **Purchase**, **Refund**, **Admin added/removed** and **Adjustment**; the `type` filter narrows the list to one group (`المكافآت والدخل` covers every income kind). There are eight records per page. The personal embed shows the current balance plus the filtered in/out totals.
 
-With **Manage Server**, `/economy action:ledger` (prefix `all`) switches to the **server-wide** log: one list of every member’s movement, with that member mentioned on each line and the guild’s filtered In / Out totals and member count. `/محفظة إجراء:السجل عضو:@member` stays the focused view. The server-wide view does not invent opening balances for members who have never opened their own log; those rows appear when each member first checks their history.
+With **Manage Server**, `/economy action:ledger` (prefix `all`) switches to the **server-wide** log: one list of every member’s movement, with that member mentioned on each line and the guild’s filtered In / Out totals and member count. `/coin-log user:@member` stays the focused view. The server-wide view does not invent opening balances for members who have never opened their own log; those rows appear when each member first checks their history.
 
 The ledger is written in the same database transaction as the coin update, so a transfer, purchase or refund cannot commit without its history row. A member who already had coins before the ledger is given a one-time **Opening balance** entry at their current balance, rather than inventing backdated income. Staff coin changes from `/profile-edit` record the acting admin.
 
@@ -992,11 +998,14 @@ src/
       botinfo.js
       alias.js          admin-defined words that run a command
       profile.js        generated profile card (PNG attachment)
-      coins.js          balance + transfer (prefix; /محفظة)
-      coin-log.js       coin movement history (prefix; /محفظة)
-      spending.js       spending totals + history (prefix; /محفظة)
+      coins.js          balance + transfer
+      coin-log.js       coin movement history
+      spending.js       spending totals + history
+      daily.js          daily streak reward
+      missions.js       weekly missions
+      income.js         income by source (30 days)
+      guide.js          explainer images
     hub/
-      wallet.js         /محفظة — member economy hub
       economy-admin.js  /economy — staff economy hub
     community/
       birthday.js       birthday registry + automatic role

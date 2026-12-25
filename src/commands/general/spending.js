@@ -312,10 +312,7 @@ async function runSpending(ctx, client) {
 }
 
 export default {
-  // The slash version lives in the /محفظة hub (src/commands/hub); this file
-  // keeps the prefix command and the handlers the hub runs.
-  hub: 'محفظة',
-  slashData: new SlashCommandBuilder()
+  data: new SlashCommandBuilder()
     .setName('spending')
     .setDescription('اعرض إجمالي مصروفات عضو وسجل صرفه')
     .setContexts(InteractionContextType.Guild)

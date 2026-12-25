@@ -1,5 +1,5 @@
 /**
- * Runs an existing command from a hub command (/اقتصاد, /محفظة). The hub has
+ * Runs an existing command from a hub command (/economy). The hub has
  * one "action" choice plus a shared set of Arabic options; the delegate sees a
  * context whose subcommand and option getters answer with the names the
  * original command expects, so its handlers run unchanged.

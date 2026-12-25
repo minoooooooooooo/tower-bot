@@ -5,7 +5,7 @@ OpenCode session can resume without the original conversation.
 
 ## Status
 
-The bot is **built and running locally** from `start.bat`. Sixty-four commands are
+The bot is **built and running locally** from `start.bat`. Sixty-seven commands are
 implemented: `/ping`, `/help`, `/botinfo`, `/color`, `/colors`, `/birthday`, `/welcome`,
 `/clear`, `/top`, `/rank`, `/topchannels`, `/compare`, `/serverstats`, `/topemojis`, `/summary`, `/watch`,
 `/glossary`, `/autoreport`, `/alias`, the profile lookup and moderation packages, the
@@ -14,9 +14,10 @@ generated profile cards (`/profile`, `/profile-edit`, `/background`), `/rank`, t
 (`/exile-setup`, `/exile-role`, `/exile`, `/exile-release`, `/exile-list`, `/exile-log`), the
 graveyard package (`/graveyard-setup`, `/graveyard-list`, `/graveyard-revive`), the
 quiz package (`/quiz`), the
-economy package (`/محفظة`, `/economy`, `/store`, `/store-config` — the old
-`coins`/`coin-log`/`spending`/`coins-config` files keep their prefix commands
-only; `/economy` is the staff hub with English command/option names and Arabic
+economy package (`/coins`, `/daily`, `/missions`, `/income`, `/coin-log`,
+`/spending`, `/guide`, `/economy`, `/store`, `/store-config` — the `/محفظة` hub
+was removed 2026-12-25 and each of its actions is its own slash command again;
+`/economy` is the staff hub with English command/option names and Arabic
 replies/reports, and its handlers live in `moderation/_economy.js`), the
 auction package (`/auction`), and the Activity store toggles (`/store-ui`, `/store-toggle`).
 
@@ -97,7 +98,7 @@ first attempt. Current state (boot 10:29 UTC): Node **26.12.1**, `Logged in as
 slash commands registered instantly in "𝗧𝗵𝗲 𝗧𝗼𝘄𝗲𝗿 v2". The process now loads
 **59 commands / 8 events** (birthday, welcome, clear, lock/unlock, colors, color, activity,
 emoji stats, profile lookups and cards, backgrounds, nicknames, roles, moderation, summary, watch,
-glossary, autoreport, alias, tickets, the six exile commands, and the `/محفظة` + `/اقتصاد` hubs). The profile cards add `@napi-rs/canvas`, so the panel
+glossary, autoreport, alias, tickets, the six exile commands, and the `/economy` hub). The profile cards add `@napi-rs/canvas`, so the panel
 must run an install on the next restart before `/profile` can import.
 
 The profile card's status panel also reads **live presence**, so the bot now
@@ -140,10 +141,10 @@ points included). `/profile-edit` gained a `coins` option (prefix field `coins`
 or `coin`) that works like the other points, and `/profile` (COINS panel) and
 `/rank` (per-row coins) display the balance.
 
-**Coin transfers (added 2026-11-17).** `/محفظة إجراء:الرصيد|تحويل` is the slash
-surface (`/coins` and its prefix aliases `coin`, `balance`, `wallet` still work)
-and reads the caller's balance, another member's balance, or sends coins
-(`/محفظة إجراء:تحويل عضو:@member مبلغ:50`, `:-coins @member 50`). A transfer
+**Coin transfers (added 2026-11-17).** `/coins [user] [amount]` is the slash
+surface (prefix aliases `coin`, `balance`, `wallet`, `محفظة`, `محفظه`, `فلوس`,
+`عملات`) and reads the caller's balance, another member's balance, or sends
+coins (`/coins user:@member amount:50`, `:-coins @member 50`). A transfer
 also burns a 5% fee (`transfer_fee`). The balance view and a
 transfer both run `ensureCoinBackfill` + `settleProfile` first, so the shown
 number includes a level the member just reached. Transfers go through
@@ -535,12 +536,12 @@ pagers.
 
 Two slash commands replace most of the economy slash commands; the old files keep their prefix commands and handlers and are marked `hub:` so the registry skips their slash registration. `/store-config` keeps its own slash command because its rotation settings are richer than the hub's shared options.
 
-- `/محفظة إجراء:…` (members): الرصيد، تحويل، اليومية، المهام، الدخل، السجل، المصروف، الشرح. Runs `coins`, `coin-log` and `spending` through `src/lib/command-hub.js`. Prefix: `:-محفظة`.
+- Member side is now one command per action (2026-12-25; the `/محفظة` hub was removed): `/coins` (balance, transfer; also the prefix aliases `محفظة`, `محفظه`, `فلوس`, `عملات`), `/daily` (prefix `:-daily`, alias `:-يومية`), `/missions` (`:-مهام`), `/income` (`:-دخل`), `/coin-log` (`:-coin-log`), `/spending` (`:-spending`), `/guide` (`:-شرح`). All are registered slash commands again (`data` instead of `slashData` + `hub:`), and `src/commands/hub/wallet.js` was deleted. `commands.js` / `coin-log.js` / `spending.js` keep their handlers.
 - `/economy action:…` (ManageGuild): report, channels, price models, server ledger, transfer limits, earning settings, event prizes, guide images, and all `store-config` actions (25 choices; `سحب-رف` and the newer rotation settings are prefix or `/store-config` only). Command and option names are English to match the other slash commands; descriptions, choices, replies, embeds, logs, announcements and the monthly card stay Arabic. Prefix: `:-economy`, plus the old `:-اقتصاد` alias. Handlers live in `moderation/_economy.js` and the hub delegates through `command-hub.js`.
 - Earnings (`src/services/earnings.js`, ticked by `earnings-scheduler.js` every 10 min): daily 1→3 with streak, activity income (1 per 20 messages / 30 voice minutes, 3+3 per day, today's bucket only so /backfill mints nothing), weekly top 3 (30/20/10) and missions (10 each + 10 bonus) paid on Friday, birthday 50, good behaviour 15/month (first run only snapshots), event prizes 10/25/50 within a 300/month budget. Accounts under 30 days earn nothing from these. Every payout has a claim row in `economy_rewards`, so ticks and restarts never pay twice; the first weekly settlement only marks the week.
 - New store items (`store-catalog.js`): `nickname` (25, the bot sets the member's server nickname; needs Manage Nicknames, fails for the owner and higher roles and refunds), `voice-room` (200 or 17/week, a voice channel the owner manages inside an auto-created "الغرف الخاصة" category, deleted when the rental lapses), `lottery-ticket` (10, stackable; `services/lottery.js` draws one ticket each Friday for 80% of the week's ticket value, 20% stays burned; prize ledger type `lottery`). The Activity shows them under a "خدمات" tab.
 - Fixed: rental expiry never revoked anything because `revoke()` switched on `detail.type`, which deliveries never stored. It now reads the type from the item key.
-- Guide images: `assets/guides/guide-*.png`, attached by `/محفظة إجراء:الشرح` and `/economy action:guides`.
+- Guide images: `assets/guides/guide-*.png`, attached by `/guide` (`:-شرح`) and `/economy action:guides`.
 - Price models (`src/services/price-models.js`): one guild-wide multiplier over every price in code and in a manifest, including rent and characters. Defaults are 100/125/150/200%, editable from 50% to 500%; a manual `/store-config price` or `rent` override is never scaled. `/economy action:prices` shows and switches the active model, and `action:price-model` retunes one. `storeCatalog` applies the model once, so the shop, Activity, rents and rotation quotes all read the same number.
 
 
@@ -568,8 +569,7 @@ Two slash commands replace most of the economy slash commands; the old files kee
 | `/unlock [#channel]` | - | Restore the permissions saved by `/lock` |
 | `/avatar [user]` | `av`, `pfp` | Global + per-server avatar |
 | `/profile [user]` | `card`, `profilecard` | Generated PNG card: title, coins, rank, level, points, XP |
-| `/محفظة [إجراء]` | `wallet` prefix alias | Member hub: balance, transfer, daily, missions, income, ledger, spending, guide. Runs `coins`, `coin-log` and `spending` |
-| `/coin-log …` (prefix) | `coins-log`, `coin-history`, `coinlog`, `ledger` | Recent signed coin movement through `/محفظة`; `global:true` / `all` shows the whole server |
+| `/coin-log …` (prefix) | `coins-log`, `coin-history`, `coinlog`, `ledger` | Recent signed coin movement (now a slash command too); `global:true` / `all` shows the whole server |
 | `/coin-remove [@member \| id] [page] [confirm]` | `coin-delete`, `coin-purge` | Owner-only: paged list of admin adjustments, member filter, typed confirmation before delete |
 | `/coins-config …` (prefix) | `coin-config`, `coinsconfig` | Turn coin transfers on/off through `/economy` (Manage Server, grantable) |
 | `/store [browse\|owned]` | `shop` | Read-only catalogue with the weekly shelf; buying happens in the Activity |
@@ -1574,7 +1574,7 @@ The operator wants the bot to eventually show only 8 items, hide the rest, and p
 - [ ] Test the clock: `/auction close` (early close), `/auction cancel` (refund), a reserve above the top bid, and a bid inside the last 10 minutes (the card should show the extension). Restart the bot mid-lot and confirm the scheduler finishes a settlement and still closes the lot exactly once.
 - [ ] Open the Store Activity during a live lot: the gold banner should show the countdown and the top bid; press **زايد**, enter a number, and confirm the balance, the banner and the bid-channel announcement all update.
 - [ ] After the auction passes, push and **panel Restart**; the new tables are created by `applyMigrations` on the first boot.
-- [ ] Try `/محفظة إجراء:المصروف` (prefix `:-spending`) as yourself and confirm it matches the purchase/transfer lines in `:-coin-log`; try `فترة:آخر 7 أيام` and the pager. Then check another member as a manager and confirm a non-manager is refused. A member with a refund should show the return subtracted from the total, not added to it.
+- [ ] Try `/spending` (prefix `:-spending`) as yourself and confirm it matches the purchase/transfer lines in `:-coin-log`; try `period:7d` and the pager. Then check another member as a manager and confirm a non-manager is refused. A member with a refund should show the return subtracted from the total, not added to it. Also verify `/daily`, `/missions`, `/income`, `/guide` and the prefix forms (`:-محفظة`, `:-يومية`, `:-دخل`, `:-مهام`, `:-شرح`) after the `/محفظة` hub was removed.
 
 ### Arabic conversion batches
 
