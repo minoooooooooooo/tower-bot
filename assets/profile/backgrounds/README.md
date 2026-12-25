@@ -7,9 +7,9 @@ this folder as `tier-05.jpg` … and `tier-50.png`, and every tier is set to
 `"artMode": "wallpaper"`.
 
 The bundled manifest now holds **11 free designs** (كلاسيكي plus the ten tiers)
-and **50 shop designs** (`bg-01-sakura-dusk` … `bg-50-pearl-sea`). All 50 use
+and **182 shop designs** (`bg-01-sakura-dusk` … `bg-182-dreamcatcher`). All 182 use
 `artMode: "wallpaper"`, a generated `theme` from their palette, and a price from
-60 to 360 coins. Paid designs are sold as `design:<id>`; they never auto-equip
+50 to 325 coins. Paid designs are sold as `design:<id>`; they never auto-equip
 and require a purchase even at level 99.
 
 ## The two art modes

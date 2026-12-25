@@ -726,6 +726,1590 @@
         "to": "#d3e8ed",
         "accent": "#cba16e"
       }
+    },
+    {
+      "id": "bg-51-flat-dawn",
+      "name": "شروق مسطّح",
+      "level": 1,
+      "price": 200,
+      "artMode": "wallpaper",
+      "theme": {
+        "from": "#3c5b72",
+        "to": "#cce1d4",
+        "accent": "#c8aa54"
+      }
+    },
+    {
+      "id": "bg-52-neon-gold",
+      "name": "نيون ذهبي",
+      "level": 1,
+      "price": 325,
+      "artMode": "wallpaper",
+      "theme": {
+        "from": "#510701",
+        "to": "#ffb533",
+        "accent": "#d69000"
+      }
+    },
+    {
+      "id": "bg-53-pixel-olive",
+      "name": "بكسل زيتوني",
+      "level": 1,
+      "price": 125,
+      "artMode": "wallpaper",
+      "theme": {
+        "from": "#6c6c42",
+        "to": "#d8d7a9",
+        "accent": "#b7af57"
+      }
+    },
+    {
+      "id": "bg-54-sepia-engraving",
+      "name": "نقش عتيق",
+      "level": 1,
+      "price": 125,
+      "artMode": "wallpaper",
+      "theme": {
+        "from": "#392319",
+        "to": "#b89a7a",
+        "accent": "#ad6a29"
+      }
+    },
+    {
+      "id": "bg-55-galaxy-spiral",
+      "name": "دوّامة المجرّة",
+      "level": 1,
+      "price": 200,
+      "artMode": "wallpaper",
+      "theme": {
+        "from": "#141c41",
+        "to": "#9585c1",
+        "accent": "#4e54b3"
+      }
+    },
+    {
+      "id": "bg-56-starry-swirl",
+      "name": "ليل متحوّل",
+      "level": 1,
+      "price": 200,
+      "artMode": "wallpaper",
+      "theme": {
+        "from": "#1b3456",
+        "to": "#9cb6a9",
+        "accent": "#43839c"
+      }
+    },
+    {
+      "id": "bg-57-lunar-vortex",
+      "name": "دوّامة قمرية",
+      "level": 1,
+      "price": 125,
+      "artMode": "wallpaper",
+      "theme": {
+        "from": "#111a40",
+        "to": "#777dc5",
+        "accent": "#505cbd"
+      }
+    },
+    {
+      "id": "bg-58-line-art",
+      "name": "رسم خطّي",
+      "level": 1,
+      "price": 125,
+      "artMode": "wallpaper",
+      "theme": {
+        "from": "#645049",
+        "to": "#f0cdbb",
+        "accent": "#ea8652"
+      }
+    },
+    {
+      "id": "bg-59-lowpoly-gold",
+      "name": "مثلثات ذهبية",
+      "level": 1,
+      "price": 125,
+      "artMode": "wallpaper",
+      "theme": {
+        "from": "#4b260e",
+        "to": "#cca366",
+        "accent": "#dc8414"
+      }
+    },
+    {
+      "id": "bg-60-pastel-ink",
+      "name": "حبر وردي",
+      "level": 1,
+      "price": 125,
+      "artMode": "wallpaper",
+      "theme": {
+        "from": "#52426c",
+        "to": "#e7d5e6",
+        "accent": "#ae70c2"
+      }
+    },
+    {
+      "id": "bg-61-neon-crimson",
+      "name": "نيون قرمزي",
+      "level": 1,
+      "price": 125,
+      "artMode": "wallpaper",
+      "theme": {
+        "from": "#222330",
+        "to": "#a48ea1",
+        "accent": "#964054"
+      }
+    },
+    {
+      "id": "bg-62-pixel-blue",
+      "name": "بكسل أزرق",
+      "level": 1,
+      "price": 125,
+      "artMode": "wallpaper",
+      "theme": {
+        "from": "#1c2e4b",
+        "to": "#99a191",
+        "accent": "#3b749b"
+      }
+    },
+    {
+      "id": "bg-63-ink-cyan",
+      "name": "حبر سماوي",
+      "level": 1,
+      "price": 125,
+      "artMode": "wallpaper",
+      "theme": {
+        "from": "#0f1643",
+        "to": "#6b92c7",
+        "accent": "#1c80ba"
+      }
+    },
+    {
+      "id": "bg-64-neon-ash",
+      "name": "نيون رمادي",
+      "level": 1,
+      "price": 50,
+      "artMode": "wallpaper",
+      "theme": {
+        "from": "#2f2327",
+        "to": "#a3918f",
+        "accent": "#966240"
+      }
+    },
+    {
+      "id": "bg-65-pixel-amber",
+      "name": "بكسل برتقالي",
+      "level": 1,
+      "price": 200,
+      "artMode": "wallpaper",
+      "theme": {
+        "from": "#261141",
+        "to": "#c4856e",
+        "accent": "#c76e2e"
+      }
+    },
+    {
+      "id": "bg-66-riso-print",
+      "name": "حبر مزدوج",
+      "level": 1,
+      "price": 125,
+      "artMode": "wallpaper",
+      "theme": {
+        "from": "#3b2a3e",
+        "to": "#a497a7",
+        "accent": "#bd4340"
+      }
+    },
+    {
+      "id": "bg-67-watercolor-rainbow",
+      "name": "ألوان مائية",
+      "level": 1,
+      "price": 200,
+      "artMode": "wallpaper",
+      "theme": {
+        "from": "#43576b",
+        "to": "#ead6b2",
+        "accent": "#c8ab74"
+      }
+    },
+    {
+      "id": "bg-68-lowpoly-moon",
+      "name": "قمر رمادي",
+      "level": 1,
+      "price": 50,
+      "artMode": "wallpaper",
+      "theme": {
+        "from": "#2b2727",
+        "to": "#9e9494",
+        "accent": "#964040"
+      }
+    },
+    {
+      "id": "bg-69-rose-dawn",
+      "name": "شفق وردي",
+      "level": 1,
+      "price": 200,
+      "artMode": "wallpaper",
+      "theme": {
+        "from": "#6a435b",
+        "to": "#f3d4ce",
+        "accent": "#d87664"
+      }
+    },
+    {
+      "id": "bg-70-blue-crescent",
+      "name": "هلال أزرق",
+      "level": 1,
+      "price": 200,
+      "artMode": "wallpaper",
+      "theme": {
+        "from": "#0e1f44",
+        "to": "#6e92c4",
+        "accent": "#2864b6"
+      }
+    },
+    {
+      "id": "bg-71-emerald-aurora",
+      "name": "شفق زمردي",
+      "level": 1,
+      "price": 200,
+      "artMode": "wallpaper",
+      "theme": {
+        "from": "#13373f",
+        "to": "#6fc2c3",
+        "accent": "#2baab5"
+      }
+    },
+    {
+      "id": "bg-72-crimson-storm",
+      "name": "عاصفة حمراء",
+      "level": 1,
+      "price": 200,
+      "artMode": "wallpaper",
+      "theme": {
+        "from": "#470b0d",
+        "to": "#e16a51",
+        "accent": "#f93c1a"
+      }
+    },
+    {
+      "id": "bg-73-violet-eclipse",
+      "name": "كسوف بنفسجي",
+      "level": 1,
+      "price": 125,
+      "artMode": "wallpaper",
+      "theme": {
+        "from": "#1f173b",
+        "to": "#9780b2",
+        "accent": "#8747a5"
+      }
+    },
+    {
+      "id": "bg-74-lavender-moon",
+      "name": "قمر اللافندر",
+      "level": 1,
+      "price": 125,
+      "artMode": "wallpaper",
+      "theme": {
+        "from": "#15153d",
+        "to": "#8179c7",
+        "accent": "#7259c0"
+      }
+    },
+    {
+      "id": "bg-75-blue-storm",
+      "name": "عاصفة زرقاء",
+      "level": 1,
+      "price": 125,
+      "artMode": "wallpaper",
+      "theme": {
+        "from": "#112541",
+        "to": "#729bc0",
+        "accent": "#316ca7"
+      }
+    },
+    {
+      "id": "bg-76-lightning-sky",
+      "name": "برق وسماء",
+      "level": 1,
+      "price": 50,
+      "artMode": "wallpaper",
+      "theme": {
+        "from": "#1f2632",
+        "to": "#8595ad",
+        "accent": "#4d6bb3"
+      }
+    },
+    {
+      "id": "bg-77-pale-mist",
+      "name": "ضباب باهت",
+      "level": 1,
+      "price": 50,
+      "artMode": "wallpaper",
+      "theme": {
+        "from": "#3c535a",
+        "to": "#abc7cc",
+        "accent": "#49a4aa"
+      }
+    },
+    {
+      "id": "bg-78-blue-night",
+      "name": "ليل أزرق",
+      "level": 1,
+      "price": 125,
+      "artMode": "wallpaper",
+      "theme": {
+        "from": "#1a2e54",
+        "to": "#a1c1e3",
+        "accent": "#3166b6"
+      }
+    },
+    {
+      "id": "bg-79-white-birds",
+      "name": "فجر أبيض",
+      "level": 1,
+      "price": 50,
+      "artMode": "wallpaper",
+      "theme": {
+        "from": "#4b6259",
+        "to": "#e1e8d9",
+        "accent": "#55b6a1"
+      }
+    },
+    {
+      "id": "bg-80-sky-rainbow",
+      "name": "قوس السماء",
+      "level": 1,
+      "price": 125,
+      "artMode": "wallpaper",
+      "theme": {
+        "from": "#405c6d",
+        "to": "#d1e7ef",
+        "accent": "#2480c3"
+      }
+    },
+    {
+      "id": "bg-81-golden-clouds",
+      "name": "سحاب ذهبي",
+      "level": 1,
+      "price": 200,
+      "artMode": "wallpaper",
+      "theme": {
+        "from": "#895324",
+        "to": "#f9cc85",
+        "accent": "#d9791e"
+      }
+    },
+    {
+      "id": "bg-82-autumn-dust",
+      "name": "غبار الخريف",
+      "level": 1,
+      "price": 50,
+      "artMode": "wallpaper",
+      "theme": {
+        "from": "#392218",
+        "to": "#c19271",
+        "accent": "#d57125"
+      }
+    },
+    {
+      "id": "bg-83-fire-sunset",
+      "name": "لهب الغروب",
+      "level": 1,
+      "price": 325,
+      "artMode": "wallpaper",
+      "theme": {
+        "from": "#4f1203",
+        "to": "#f6a43c",
+        "accent": "#ff7d03"
+      }
+    },
+    {
+      "id": "bg-84-emerald-wave",
+      "name": "موج زمردي",
+      "level": 1,
+      "price": 200,
+      "artMode": "wallpaper",
+      "theme": {
+        "from": "#143e24",
+        "to": "#79bc76",
+        "accent": "#4cb24c"
+      }
+    },
+    {
+      "id": "bg-85-purple-stars",
+      "name": "سماء مرصّعة",
+      "level": 1,
+      "price": 125,
+      "artMode": "wallpaper",
+      "theme": {
+        "from": "#2e1839",
+        "to": "#b57d9c",
+        "accent": "#9a427a"
+      }
+    },
+    {
+      "id": "bg-86-teal-sun",
+      "name": "شمس فيروزية",
+      "level": 1,
+      "price": 325,
+      "artMode": "wallpaper",
+      "theme": {
+        "from": "#0c3d45",
+        "to": "#6bc7c0",
+        "accent": "#13b9c3"
+      }
+    },
+    {
+      "id": "bg-87-moonlit-water",
+      "name": "قمر على الماء",
+      "level": 1,
+      "price": 125,
+      "artMode": "wallpaper",
+      "theme": {
+        "from": "#4d4568",
+        "to": "#dfd4e7",
+        "accent": "#4957aa"
+      }
+    },
+    {
+      "id": "bg-88-twin-sunset",
+      "name": "غروبان",
+      "level": 1,
+      "price": 200,
+      "artMode": "wallpaper",
+      "theme": {
+        "from": "#5e1f0a",
+        "to": "#e6864c",
+        "accent": "#e0581a"
+      }
+    },
+    {
+      "id": "bg-89-saturn-night",
+      "name": "ليل زحل",
+      "level": 1,
+      "price": 125,
+      "artMode": "wallpaper",
+      "theme": {
+        "from": "#18143e",
+        "to": "#867fb3",
+        "accent": "#8c439d"
+      }
+    },
+    {
+      "id": "bg-90-emerald-moon",
+      "name": "قمر زمردي",
+      "level": 1,
+      "price": 125,
+      "artMode": "wallpaper",
+      "theme": {
+        "from": "#16353b",
+        "to": "#72c1b9",
+        "accent": "#44bbaf"
+      }
+    },
+    {
+      "id": "bg-91-stormy-night",
+      "name": "ليل عاصف",
+      "level": 1,
+      "price": 125,
+      "artMode": "wallpaper",
+      "theme": {
+        "from": "#13213f",
+        "to": "#7591be",
+        "accent": "#3b5c9b"
+      }
+    },
+    {
+      "id": "bg-92-violet-moon",
+      "name": "قمر بنفسجي",
+      "level": 1,
+      "price": 200,
+      "artMode": "wallpaper",
+      "theme": {
+        "from": "#25164d",
+        "to": "#af98d9",
+        "accent": "#5a31b9"
+      }
+    },
+    {
+      "id": "bg-93-turquoise-glow",
+      "name": "فيروزي متوهج",
+      "level": 1,
+      "price": 325,
+      "artMode": "wallpaper",
+      "theme": {
+        "from": "#15464e",
+        "to": "#83d6d0",
+        "accent": "#11c0c6"
+      }
+    },
+    {
+      "id": "bg-94-lilac-sparkle",
+      "name": "ليلك متلألئ",
+      "level": 1,
+      "price": 200,
+      "artMode": "wallpaper",
+      "theme": {
+        "from": "#532a6e",
+        "to": "#e5c2ee",
+        "accent": "#8842c1"
+      }
+    },
+    {
+      "id": "bg-95-gray-birds",
+      "name": "سماء رمادية",
+      "level": 1,
+      "price": 50,
+      "artMode": "wallpaper",
+      "theme": {
+        "from": "#5f5b4f",
+        "to": "#e5e1d0",
+        "accent": "#c5b277"
+      }
+    },
+    {
+      "id": "bg-96-sepia-clouds",
+      "name": "سحاب عتيق",
+      "level": 1,
+      "price": 125,
+      "artMode": "wallpaper",
+      "theme": {
+        "from": "#543a1d",
+        "to": "#dbbf8e",
+        "accent": "#c39250"
+      }
+    },
+    {
+      "id": "bg-97-gray-storm",
+      "name": "موج رمادي",
+      "level": 1,
+      "price": 50,
+      "artMode": "wallpaper",
+      "theme": {
+        "from": "#322f2b",
+        "to": "#bebeb7",
+        "accent": "#967340"
+      }
+    },
+    {
+      "id": "bg-98-golden-sky",
+      "name": "سماء ذهبية",
+      "level": 1,
+      "price": 325,
+      "artMode": "wallpaper",
+      "theme": {
+        "from": "#4b3407",
+        "to": "#dfc261",
+        "accent": "#cc991a"
+      }
+    },
+    {
+      "id": "bg-99-magenta-neon",
+      "name": "نيون أرجواني",
+      "level": 1,
+      "price": 325,
+      "artMode": "wallpaper",
+      "theme": {
+        "from": "#300a4f",
+        "to": "#5fa2d3",
+        "accent": "#1aa3d9"
+      }
+    },
+    {
+      "id": "bg-100-warm-dusk",
+      "name": "غروب دافئ",
+      "level": 1,
+      "price": 200,
+      "artMode": "wallpaper",
+      "theme": {
+        "from": "#644f4a",
+        "to": "#f3dbaf",
+        "accent": "#d88e46"
+      }
+    },
+    {
+      "id": "bg-101-deep-blue",
+      "name": "أزرق عميق",
+      "level": 1,
+      "price": 325,
+      "artMode": "wallpaper",
+      "theme": {
+        "from": "#0f1f6f",
+        "to": "#97b6f0",
+        "accent": "#1242e3"
+      }
+    },
+    {
+      "id": "bg-102-silver-blue",
+      "name": "أزرق فضي",
+      "level": 1,
+      "price": 50,
+      "artMode": "wallpaper",
+      "theme": {
+        "from": "#4b5962",
+        "to": "#d8e2e9",
+        "accent": "#619ebb"
+      }
+    },
+    {
+      "id": "bg-103-pastel-dusk",
+      "name": "غروب فاتن",
+      "level": 1,
+      "price": 200,
+      "artMode": "wallpaper",
+      "theme": {
+        "from": "#543a58",
+        "to": "#e1b8b3",
+        "accent": "#d58c67"
+      }
+    },
+    {
+      "id": "bg-104-teal-sunset",
+      "name": "غروب فيروزي",
+      "level": 1,
+      "price": 325,
+      "artMode": "wallpaper",
+      "theme": {
+        "from": "#324e40",
+        "to": "#c2d0a0",
+        "accent": "#eb7f26"
+      }
+    },
+    {
+      "id": "bg-105-purple-magic",
+      "name": "أرجواني ساحر",
+      "level": 1,
+      "price": 325,
+      "artMode": "wallpaper",
+      "theme": {
+        "from": "#531141",
+        "to": "#e382a8",
+        "accent": "#d42a83"
+      }
+    },
+    {
+      "id": "bg-106-mint-spring",
+      "name": "ربيع فيروزي",
+      "level": 1,
+      "price": 200,
+      "artMode": "wallpaper",
+      "theme": {
+        "from": "#526945",
+        "to": "#cfedcd",
+        "accent": "#c17623"
+      }
+    },
+    {
+      "id": "bg-107-indigo-night",
+      "name": "ليل نيلي",
+      "level": 1,
+      "price": 325,
+      "artMode": "wallpaper",
+      "theme": {
+        "from": "#221759",
+        "to": "#9f93d2",
+        "accent": "#2a35c7"
+      }
+    },
+    {
+      "id": "bg-108-clear-sky",
+      "name": "سماء صافية",
+      "level": 1,
+      "price": 125,
+      "artMode": "wallpaper",
+      "theme": {
+        "from": "#44436b",
+        "to": "#c9d5ee",
+        "accent": "#4d79c6"
+      }
+    },
+    {
+      "id": "bg-109-amber-storm",
+      "name": "عاصفة كهرمانية",
+      "level": 1,
+      "price": 200,
+      "artMode": "wallpaper",
+      "theme": {
+        "from": "#3e1d14",
+        "to": "#d8915a",
+        "accent": "#ea8424"
+      }
+    },
+    {
+      "id": "bg-110-tower-puzzle",
+      "name": "أحجية البرج",
+      "level": 1,
+      "price": 325,
+      "artMode": "wallpaper",
+      "theme": {
+        "from": "#4b5042",
+        "to": "#98dee8",
+        "accent": "#f95f01"
+      }
+    },
+    {
+      "id": "bg-111-blue-mosaic",
+      "name": "فسيفساء زرقاء",
+      "level": 1,
+      "price": 325,
+      "artMode": "wallpaper",
+      "theme": {
+        "from": "#3c4941",
+        "to": "#55d1dd",
+        "accent": "#d64b00"
+      }
+    },
+    {
+      "id": "bg-112-blueprint",
+      "name": "مخطط هندسي",
+      "level": 1,
+      "price": 200,
+      "artMode": "wallpaper",
+      "theme": {
+        "from": "#012d69",
+        "to": "#5993d9",
+        "accent": "#005bd6"
+      }
+    },
+    {
+      "id": "bg-113-chalkboard-green",
+      "name": "لوح زمردي",
+      "level": 1,
+      "price": 125,
+      "artMode": "wallpaper",
+      "theme": {
+        "from": "#1c3c2c",
+        "to": "#b8a67a",
+        "accent": "#b36c23"
+      }
+    },
+    {
+      "id": "bg-114-pencil-sketch",
+      "name": "رسم بالقلم",
+      "level": 1,
+      "price": 50,
+      "artMode": "wallpaper",
+      "theme": {
+        "from": "#615a4c",
+        "to": "#e9e4d8",
+        "accent": "#c5a777"
+      }
+    },
+    {
+      "id": "bg-115-neon-glass",
+      "name": "زجاج ملوّن",
+      "level": 1,
+      "price": 325,
+      "artMode": "wallpaper",
+      "theme": {
+        "from": "#171f3b",
+        "to": "#798fb9",
+        "accent": "#038bed"
+      }
+    },
+    {
+      "id": "bg-116-so-high",
+      "name": "عالٍ جدًا",
+      "level": 1,
+      "price": 325,
+      "artMode": "wallpaper",
+      "theme": {
+        "from": "#3e564e",
+        "to": "#90f1f8",
+        "accent": "#2bc1c9"
+      }
+    },
+    {
+      "id": "bg-117-contour-lines",
+      "name": "خطوط كنتورية",
+      "level": 1,
+      "price": 125,
+      "artMode": "wallpaper",
+      "theme": {
+        "from": "#665640",
+        "to": "#bfab83",
+        "accent": "#c9a274"
+      }
+    },
+    {
+      "id": "bg-118-anaglyph-3d",
+      "name": "ثلاثي الأبعاد",
+      "level": 1,
+      "price": 125,
+      "artMode": "wallpaper",
+      "theme": {
+        "from": "#5c5251",
+        "to": "#cad4d4",
+        "accent": "#c57b77"
+      }
+    },
+    {
+      "id": "bg-119-orange-tower",
+      "name": "برج برتقالي",
+      "level": 1,
+      "price": 200,
+      "artMode": "wallpaper",
+      "theme": {
+        "from": "#080052",
+        "to": "#c37f6f",
+        "accent": "#ffaa0b"
+      }
+    },
+    {
+      "id": "bg-120-dark-night",
+      "name": "ليل داكن",
+      "level": 1,
+      "price": 50,
+      "artMode": "wallpaper",
+      "theme": {
+        "from": "#17303a",
+        "to": "#73abbf",
+        "accent": "#3e8199"
+      }
+    },
+    {
+      "id": "bg-121-hologram",
+      "name": "هولوغرام",
+      "level": 1,
+      "price": 200,
+      "artMode": "wallpaper",
+      "theme": {
+        "from": "#022350",
+        "to": "#3adcf8",
+        "accent": "#00b8d6"
+      }
+    },
+    {
+      "id": "bg-122-dual-dusk",
+      "name": "شفق مزدوج",
+      "level": 1,
+      "price": 325,
+      "artMode": "wallpaper",
+      "theme": {
+        "from": "#724d3c",
+        "to": "#eecc90",
+        "accent": "#ff6b05"
+      }
+    },
+    {
+      "id": "bg-123-pink-sticker",
+      "name": "ملصق وردي",
+      "level": 1,
+      "price": 325,
+      "artMode": "wallpaper",
+      "theme": {
+        "from": "#a31b0a",
+        "to": "#ff7a84",
+        "accent": "#ff6205"
+      }
+    },
+    {
+      "id": "bg-124-tower-poster",
+      "name": "ملصق الدعوة",
+      "level": 1,
+      "price": 325,
+      "artMode": "wallpaper",
+      "theme": {
+        "from": "#a05c0e",
+        "to": "#f5e6c2",
+        "accent": "#ff9a28"
+      }
+    },
+    {
+      "id": "bg-125-pink-moon",
+      "name": "قمر وردي",
+      "level": 1,
+      "price": 200,
+      "artMode": "wallpaper",
+      "theme": {
+        "from": "#7b334a",
+        "to": "#f8c9d8",
+        "accent": "#d32b3d"
+      }
+    },
+    {
+      "id": "bg-126-forest-sunset",
+      "name": "غروب الغابة",
+      "level": 1,
+      "price": 200,
+      "artMode": "wallpaper",
+      "theme": {
+        "from": "#58270c",
+        "to": "#fbb249",
+        "accent": "#fa8315"
+      }
+    },
+    {
+      "id": "bg-127-desert-sunset",
+      "name": "غروب الصحراء",
+      "level": 1,
+      "price": 200,
+      "artMode": "wallpaper",
+      "theme": {
+        "from": "#85431a",
+        "to": "#ffc263",
+        "accent": "#fb871e"
+      }
+    },
+    {
+      "id": "bg-128-fire-eclipse",
+      "name": "إكليل النار",
+      "level": 1,
+      "price": 200,
+      "artMode": "wallpaper",
+      "theme": {
+        "from": "#520a00",
+        "to": "#fe7934",
+        "accent": "#d64800"
+      }
+    },
+    {
+      "id": "bg-129-orbital-rings",
+      "name": "حلقات مدارية",
+      "level": 1,
+      "price": 200,
+      "artMode": "wallpaper",
+      "theme": {
+        "from": "#3c1534",
+        "to": "#bf7873",
+        "accent": "#ba6a1c"
+      }
+    },
+    {
+      "id": "bg-130-green-matrix",
+      "name": "مصفوفة خضراء",
+      "level": 1,
+      "price": 325,
+      "artMode": "wallpaper",
+      "theme": {
+        "from": "#054d13",
+        "to": "#40f275",
+        "accent": "#00d646"
+      }
+    },
+    {
+      "id": "bg-131-moon-city",
+      "name": "مدينة القمر",
+      "level": 1,
+      "price": 125,
+      "artMode": "wallpaper",
+      "theme": {
+        "from": "#0f1743",
+        "to": "#8c89a9",
+        "accent": "#2a4fad"
+      }
+    },
+    {
+      "id": "bg-132-stormy-sea",
+      "name": "بحر عاصف",
+      "level": 1,
+      "price": 125,
+      "artMode": "wallpaper",
+      "theme": {
+        "from": "#1b2536",
+        "to": "#8493ae",
+        "accent": "#405f96"
+      }
+    },
+    {
+      "id": "bg-133-pink-dream",
+      "name": "وردي حالم",
+      "level": 1,
+      "price": 200,
+      "artMode": "wallpaper",
+      "theme": {
+        "from": "#643578",
+        "to": "#f7bfe4",
+        "accent": "#ef4ea3"
+      }
+    },
+    {
+      "id": "bg-134-star-city",
+      "name": "مدينة النجوم",
+      "level": 1,
+      "price": 125,
+      "artMode": "wallpaper",
+      "theme": {
+        "from": "#200e44",
+        "to": "#b47eaf",
+        "accent": "#7e1eb8"
+      }
+    },
+    {
+      "id": "bg-135-lavender-peaks",
+      "name": "جبال اللافندر",
+      "level": 1,
+      "price": 125,
+      "artMode": "wallpaper",
+      "theme": {
+        "from": "#443a6b",
+        "to": "#e1989b",
+        "accent": "#fd6640"
+      }
+    },
+    {
+      "id": "bg-136-violet-pop",
+      "name": "برج بنفسجي",
+      "level": 1,
+      "price": 125,
+      "artMode": "wallpaper",
+      "theme": {
+        "from": "#123d43",
+        "to": "#87c78b",
+        "accent": "#4aad7e"
+      }
+    },
+    {
+      "id": "bg-137-ink-gray",
+      "name": "حبر رمادي",
+      "level": 1,
+      "price": 50,
+      "artMode": "wallpaper",
+      "theme": {
+        "from": "#36363c",
+        "to": "#b5b3ba",
+        "accent": "#4d4096"
+      }
+    },
+    {
+      "id": "bg-138-gold-sun",
+      "name": "شمس ذهبية",
+      "level": 1,
+      "price": 125,
+      "artMode": "wallpaper",
+      "theme": {
+        "from": "#48340a",
+        "to": "#dcb556",
+        "accent": "#cc910a"
+      }
+    },
+    {
+      "id": "bg-139-blood-moon",
+      "name": "قمر دموي",
+      "level": 1,
+      "price": 200,
+      "artMode": "wallpaper",
+      "theme": {
+        "from": "#520003",
+        "to": "#fc363f",
+        "accent": "#d60008"
+      }
+    },
+    {
+      "id": "bg-140-green-mosaic",
+      "name": "فسيفساء خضراء",
+      "level": 1,
+      "price": 125,
+      "artMode": "wallpaper",
+      "theme": {
+        "from": "#1f423d",
+        "to": "#92b280",
+        "accent": "#bf691e"
+      }
+    },
+    {
+      "id": "bg-141-floating-isle",
+      "name": "جزيرة عائمة",
+      "level": 1,
+      "price": 200,
+      "artMode": "wallpaper",
+      "theme": {
+        "from": "#10584a",
+        "to": "#7de3b4",
+        "accent": "#00d699"
+      }
+    },
+    {
+      "id": "bg-142-lunar-halo",
+      "name": "هالة قمرية",
+      "level": 1,
+      "price": 125,
+      "artMode": "wallpaper",
+      "theme": {
+        "from": "#52172a",
+        "to": "#d5785d",
+        "accent": "#e45e2d"
+      }
+    },
+    {
+      "id": "bg-143-crimson-rays",
+      "name": "أشعة قرمزية",
+      "level": 1,
+      "price": 125,
+      "artMode": "wallpaper",
+      "theme": {
+        "from": "#430f28",
+        "to": "#d75b63",
+        "accent": "#b81f1f"
+      }
+    },
+    {
+      "id": "bg-144-sunset-dunes",
+      "name": "كثبان الغروب",
+      "level": 1,
+      "price": 125,
+      "artMode": "wallpaper",
+      "theme": {
+        "from": "#471834",
+        "to": "#de7354",
+        "accent": "#fa622c"
+      }
+    },
+    {
+      "id": "bg-145-bright-clouds",
+      "name": "غيوم مضيئة",
+      "level": 1,
+      "price": 50,
+      "artMode": "wallpaper",
+      "theme": {
+        "from": "#4d5760",
+        "to": "#ded8e8",
+        "accent": "#e8b654"
+      }
+    },
+    {
+      "id": "bg-146-ocean-moon",
+      "name": "قمر المحيط",
+      "level": 1,
+      "price": 200,
+      "artMode": "wallpaper",
+      "theme": {
+        "from": "#04154d",
+        "to": "#9eb0e1",
+        "accent": "#3553a4"
+      }
+    },
+    {
+      "id": "bg-147-dawn-mirror",
+      "name": "مرآة الفجر",
+      "level": 1,
+      "price": 200,
+      "artMode": "wallpaper",
+      "theme": {
+        "from": "#61426b",
+        "to": "#f5c8be",
+        "accent": "#c77695"
+      }
+    },
+    {
+      "id": "bg-148-sky-stairs",
+      "name": "سلّم السماء",
+      "level": 1,
+      "price": 200,
+      "artMode": "wallpaper",
+      "theme": {
+        "from": "#300f59",
+        "to": "#976ec4",
+        "accent": "#6924b7"
+      }
+    },
+    {
+      "id": "bg-149-white-eclipse",
+      "name": "كسوف أبيض",
+      "level": 1,
+      "price": 50,
+      "artMode": "wallpaper",
+      "theme": {
+        "from": "#2b2b27",
+        "to": "#9f9399",
+        "accent": "#964051"
+      }
+    },
+    {
+      "id": "bg-150-hazy-sunset",
+      "name": "غروب ضبابي",
+      "level": 1,
+      "price": 200,
+      "artMode": "wallpaper",
+      "theme": {
+        "from": "#490a09",
+        "to": "#ea8648",
+        "accent": "#fb6503"
+      }
+    },
+    {
+      "id": "bg-151-night-windows",
+      "name": "نوافذ الليل",
+      "level": 1,
+      "price": 125,
+      "artMode": "wallpaper",
+      "theme": {
+        "from": "#06174c",
+        "to": "#808db2",
+        "accent": "#234ab4"
+      }
+    },
+    {
+      "id": "bg-152-wave-sun",
+      "name": "شمس الموج",
+      "level": 1,
+      "price": 200,
+      "artMode": "wallpaper",
+      "theme": {
+        "from": "#24335e",
+        "to": "#c6c8ae",
+        "accent": "#ffe03d"
+      }
+    },
+    {
+      "id": "bg-153-blue-vortex",
+      "name": "دوّامة زرقاء",
+      "level": 1,
+      "price": 125,
+      "artMode": "wallpaper",
+      "theme": {
+        "from": "#285381",
+        "to": "#a4d0ef",
+        "accent": "#3984cd"
+      }
+    },
+    {
+      "id": "bg-154-violet-galaxy",
+      "name": "مجرّة بنفسجية",
+      "level": 1,
+      "price": 125,
+      "artMode": "wallpaper",
+      "theme": {
+        "from": "#22054d",
+        "to": "#9676bc",
+        "accent": "#5a2da9"
+      }
+    },
+    {
+      "id": "bg-155-golden-clock",
+      "name": "ساعة ذهبية",
+      "level": 1,
+      "price": 200,
+      "artMode": "wallpaper",
+      "theme": {
+        "from": "#523000",
+        "to": "#dbb257",
+        "accent": "#db9f1f"
+      }
+    },
+    {
+      "id": "bg-156-light-shadow",
+      "name": "ضوء وظلام",
+      "level": 1,
+      "price": 50,
+      "artMode": "wallpaper",
+      "theme": {
+        "from": "#232032",
+        "to": "#a9a8b8",
+        "accent": "#967040"
+      }
+    },
+    {
+      "id": "bg-157-sumi-e",
+      "name": "حبر سومي",
+      "level": 1,
+      "price": 125,
+      "artMode": "wallpaper",
+      "theme": {
+        "from": "#5e4f53",
+        "to": "#eae4d7",
+        "accent": "#c57778"
+      }
+    },
+    {
+      "id": "bg-158-green-rings",
+      "name": "حلقات خضراء",
+      "level": 1,
+      "price": 125,
+      "artMode": "wallpaper",
+      "theme": {
+        "from": "#044e41",
+        "to": "#70c2a2",
+        "accent": "#1db991"
+      }
+    },
+    {
+      "id": "bg-159-orange-ripple",
+      "name": "دوّامة برتقالية",
+      "level": 1,
+      "price": 125,
+      "artMode": "wallpaper",
+      "theme": {
+        "from": "#46170c",
+        "to": "#e3a474",
+        "accent": "#de8044"
+      }
+    },
+    {
+      "id": "bg-160-gold-lightning",
+      "name": "برق ذهبي",
+      "level": 1,
+      "price": 125,
+      "artMode": "wallpaper",
+      "theme": {
+        "from": "#222131",
+        "to": "#a09392",
+        "accent": "#967840"
+      }
+    },
+    {
+      "id": "bg-161-teal-planets",
+      "name": "كواكب فيروزية",
+      "level": 1,
+      "price": 325,
+      "artMode": "wallpaper",
+      "theme": {
+        "from": "#004052",
+        "to": "#81c6c4",
+        "accent": "#22a2b5"
+      }
+    },
+    {
+      "id": "bg-162-pink-ring",
+      "name": "حلقة وردية",
+      "level": 1,
+      "price": 200,
+      "artMode": "wallpaper",
+      "theme": {
+        "from": "#7b324f",
+        "to": "#f9ccc7",
+        "accent": "#cc5082"
+      }
+    },
+    {
+      "id": "bg-163-constellation",
+      "name": "كوكبة النجوم",
+      "level": 1,
+      "price": 125,
+      "artMode": "wallpaper",
+      "theme": {
+        "from": "#03154e",
+        "to": "#7789bb",
+        "accent": "#3050a6"
+      }
+    },
+    {
+      "id": "bg-164-gold-medal",
+      "name": "ميدالية ذهبية",
+      "level": 1,
+      "price": 200,
+      "artMode": "wallpaper",
+      "theme": {
+        "from": "#523000",
+        "to": "#e1b856",
+        "accent": "#dca225"
+      }
+    },
+    {
+      "id": "bg-165-winter-dawn",
+      "name": "فجر شتوي",
+      "level": 1,
+      "price": 325,
+      "artMode": "wallpaper",
+      "theme": {
+        "from": "#644767",
+        "to": "#f3cfce",
+        "accent": "#c57793"
+      }
+    },
+    {
+      "id": "bg-166-winter-tower",
+      "name": "برج الشتاء",
+      "level": 1,
+      "price": 200,
+      "artMode": "wallpaper",
+      "theme": {
+        "from": "#1c3756",
+        "to": "#a3c8e2",
+        "accent": "#458abc"
+      }
+    },
+    {
+      "id": "bg-167-binary-chains",
+      "name": "سلاسل رقمية",
+      "level": 1,
+      "price": 125,
+      "artMode": "wallpaper",
+      "theme": {
+        "from": "#1f343c",
+        "to": "#83a8af",
+        "accent": "#408596"
+      }
+    },
+    {
+      "id": "bg-168-teal-waterfall",
+      "name": "شلّال فيروزي",
+      "level": 1,
+      "price": 200,
+      "artMode": "wallpaper",
+      "theme": {
+        "from": "#085260",
+        "to": "#79d4d2",
+        "accent": "#0cb5ca"
+      }
+    },
+    {
+      "id": "bg-169-digital-tower",
+      "name": "برج رقمي",
+      "level": 1,
+      "price": 125,
+      "artMode": "wallpaper",
+      "theme": {
+        "from": "#0f0b55",
+        "to": "#676bcb",
+        "accent": "#2217bf"
+      }
+    },
+    {
+      "id": "bg-170-pendulum",
+      "name": "رقاص نيوتن",
+      "level": 1,
+      "price": 50,
+      "artMode": "wallpaper",
+      "theme": {
+        "from": "#222031",
+        "to": "#a09297",
+        "accent": "#967340"
+      }
+    },
+    {
+      "id": "bg-171-neon-rings",
+      "name": "حلقات نيون",
+      "level": 1,
+      "price": 125,
+      "artMode": "wallpaper",
+      "theme": {
+        "from": "#410d44",
+        "to": "#bc7695",
+        "accent": "#ac4174"
+      }
+    },
+    {
+      "id": "bg-172-pink-flock",
+      "name": "سرب وردي",
+      "level": 1,
+      "price": 200,
+      "artMode": "wallpaper",
+      "theme": {
+        "from": "#793551",
+        "to": "#f6c3d0",
+        "accent": "#cc4e83"
+      }
+    },
+    {
+      "id": "bg-173-light-beam",
+      "name": "شعاع ضوئي",
+      "level": 1,
+      "price": 125,
+      "artMode": "wallpaper",
+      "theme": {
+        "from": "#03154e",
+        "to": "#828eb0",
+        "accent": "#2a4dac"
+      }
+    },
+    {
+      "id": "bg-174-teal-cloud",
+      "name": "غيمة فيروزية",
+      "level": 1,
+      "price": 50,
+      "artMode": "wallpaper",
+      "theme": {
+        "from": "#21373e",
+        "to": "#82a9b0",
+        "accent": "#438b9b"
+      }
+    },
+    {
+      "id": "bg-175-sound-city",
+      "name": "مدينة الصوت",
+      "level": 1,
+      "price": 125,
+      "artMode": "wallpaper",
+      "theme": {
+        "from": "#0b084a",
+        "to": "#6f7dc3",
+        "accent": "#2328b3"
+      }
+    },
+    {
+      "id": "bg-176-crimson-pulse",
+      "name": "نبض قرمزي",
+      "level": 1,
+      "price": 125,
+      "artMode": "wallpaper",
+      "theme": {
+        "from": "#500111",
+        "to": "#c4766e",
+        "accent": "#a82f2e"
+      }
+    },
+    {
+      "id": "bg-177-star-beam",
+      "name": "شعاع النجوم",
+      "level": 1,
+      "price": 200,
+      "artMode": "wallpaper",
+      "theme": {
+        "from": "#0b084a",
+        "to": "#6b73c7",
+        "accent": "#303dc5"
+      }
+    },
+    {
+      "id": "bg-178-green-waves",
+      "name": "موجات خضراء",
+      "level": 1,
+      "price": 125,
+      "artMode": "wallpaper",
+      "theme": {
+        "from": "#084a3e",
+        "to": "#7db597",
+        "accent": "#15c19a"
+      }
+    },
+    {
+      "id": "bg-179-magnifier",
+      "name": "عدسة مكبّرة",
+      "level": 1,
+      "price": 125,
+      "artMode": "wallpaper",
+      "theme": {
+        "from": "#1a371b",
+        "to": "#9cb37f",
+        "accent": "#96b859"
+      }
+    },
+    {
+      "id": "bg-180-green-clouds",
+      "name": "غيم أخضر",
+      "level": 1,
+      "price": 125,
+      "artMode": "wallpaper",
+      "theme": {
+        "from": "#2c4423",
+        "to": "#acc786",
+        "accent": "#95b654"
+      }
+    },
+    {
+      "id": "bg-181-white-threads",
+      "name": "خيوط بيضاء",
+      "level": 1,
+      "price": 125,
+      "artMode": "wallpaper",
+      "theme": {
+        "from": "#2e4349",
+        "to": "#accdd0",
+        "accent": "#4796a6"
+      }
+    },
+    {
+      "id": "bg-182-dreamcatcher",
+      "name": "صائد الأحلام",
+      "level": 1,
+      "price": 200,
+      "artMode": "wallpaper",
+      "theme": {
+        "from": "#0b084a",
+        "to": "#6862d0",
+        "accent": "#4338d5"
+      }
     }
   ]
 }
