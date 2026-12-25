@@ -161,7 +161,12 @@ function describe(row, userId) {
       return detail.level ? `المستوى ${detail.level}` : short(detail.source ?? '');
     case 'admin_add':
     case 'admin_remove': {
-      const source = detail.source === 'profile-edit' ? 'تعديل الملف' : short(detail.source ?? '');
+      const source =
+        detail.source === 'profile-edit'
+          ? 'تعديل الملف'
+          : detail.source === 'coin-edit'
+            ? 'تعديل الكوينز'
+            : short(detail.source ?? '');
       const actor = row.actor_id && row.actor_id !== userId ? ` بواسطة <@${row.actor_id}>` : '';
       return `${source}${actor}`.trim();
     }

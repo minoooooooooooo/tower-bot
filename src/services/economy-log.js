@@ -189,6 +189,33 @@ export function logCharacterOrder({
   });
 }
 
+/** A staff coin grant or cut: posted in the economy log channel. */
+export function logAdminCoins({ guildId, userId, actorId, amount, balance = 0 }) {
+  const value = Math.trunc(Number(amount) || 0);
+
+  if (!value) return null;
+
+  const granted = value > 0;
+  const abs = formatNumber(Math.abs(value));
+
+  return deliver(guildId, {
+    ...mentionMembers([userId, actorId]),
+    embeds: [
+      embed({
+        title: granted ? '➕ منح عملات' : '➖ خصم عملات',
+        description: granted
+          ? `المشرف <@${actorId}> منح <@${userId}> **${abs}** عملة.`
+          : `المشرف <@${actorId}> خصم **${abs}** عملة من <@${userId}>.`,
+        color: granted ? COLORS.success : COLORS.danger,
+        fields: [
+          { name: 'الرصيد بعدها', value: `**${formatNumber(balance)}**`, inline: true },
+        ],
+        footer: granted ? 'سجل الاقتصاد · منح من المشرفين' : 'سجل الاقتصاد · خصم من المشرفين',
+      }),
+    ],
+  });
+}
+
 /** A rental is about to lapse: remind the renter in the public log too. */
 export function logRentalReminder({ guildId, userId, itemName, itemKey, expiresAt, stageText }) {
   const name = String(itemName ?? '').trim() || String(itemKey ?? 'منتج');

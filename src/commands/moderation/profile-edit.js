@@ -42,8 +42,6 @@ const FIELDS = {
   behavior_points: 'goodBehavior',
   behaviour_points: 'goodBehavior',
   good: 'goodBehavior',
-  coins: 'coins',
-  coin: 'coins',
 };
 
 function summaryLines(before, after, changes, xpBefore = xpFor(before), xpAfter = xpFor(after)) {
@@ -76,10 +74,6 @@ function summaryLines(before, after, changes, xpBefore = xpFor(before), xpAfter 
 
   if (changes.goodBehavior) {
     lines.push(`**السلوك الحسن:** ${before.goodBehavior} → ${after.goodBehavior}`);
-  }
-
-  if (changes.coins) {
-    lines.push(`**الكوينز:** ${before.coins} → ${after.coins}`);
   }
 
   return lines;
@@ -120,7 +114,6 @@ function slashChanges(ctx) {
     xp: ctx.getInteger('xp') ?? 0,
     punishMini: ctx.getInteger('punishment') ?? 0,
     goodBehavior: ctx.getInteger('behavior') ?? 0,
-    coins: ctx.getInteger('coins') ?? 0,
   };
 
   if (title !== undefined) {
@@ -141,7 +134,6 @@ function prefixChanges(tokens) {
     xp: 0,
     punishMini: 0,
     goodBehavior: 0,
-    coins: 0,
   };
 
   if (String(tokens[0] ?? '').toLowerCase() === 'title') {
@@ -157,7 +149,7 @@ function prefixChanges(tokens) {
     if (!field) {
       return {
         changes,
-        problem: `\`${tokens[index]}\` مو حقل معروف. استخدم **nightmare**، **vex**، **xp**، **punishment**، **behavior**، **coins**، أو **title**.`,
+        problem: `\`${tokens[index]}\` مو حقل معروف. استخدم **nightmare**، **vex**، **xp**، **punishment**، **behavior**، أو **title**.`,
       };
     }
 
@@ -181,8 +173,7 @@ function hasChange(changes) {
     changes.vex !== 0 ||
     changes.xp !== 0 ||
     changes.punishMini !== 0 ||
-    changes.goodBehavior !== 0 ||
-    changes.coins !== 0
+    changes.goodBehavior !== 0
   );
 }
 
@@ -230,12 +221,6 @@ export default {
         .setName('behavior')
         .setDescription('زد أو انقص نقاط السلوك الحسن')
         .setRequired(false),
-    )
-    .addIntegerOption((option) =>
-      option
-        .setName('coins')
-        .setDescription('زد أو انقص الكوينز، مثل 25 أو -10')
-        .setRequired(false),
     ),
 
   name: 'profile-edit',
@@ -243,7 +228,7 @@ export default {
   description: 'عدّل لقب عضو ونقاطه و XP',
   category: 'Moderation',
   usage:
-    'profile-edit <@member> [title <text>] [nightmare <±n>] [vex <±n>] [xp <±n>] [punishment <±n>] [behavior <±n>] [coins <±n>]',
+    'profile-edit <@member> [title <text>] [nightmare <±n>] [vex <±n>] [xp <±n>] [punishment <±n>] [behavior <±n>]',
   cooldown: 2,
   guildOnly: true,
   permissions: ['ManageGuild'],
@@ -342,7 +327,6 @@ export default {
         xp: changes.xp,
         punishMini: changes.punishMini,
         goodBehavior: changes.goodBehavior,
-        coins: changes.coins,
       },
       {
         coinType: 'admin',

@@ -109,7 +109,8 @@ Both run `src/boot.js`, which checks the Node version before loading the bot and
 | `/perm grant\|revoke <@role> <command>` | `:-perms`, `:-commandperm` | Let a role run a command without its Discord permission |
 | `/nickname [user] [name]` | `:-nick` | Change your own nickname; **Manage Nicknames** to rename someone else; empty or `reset` clears |
 | `/role toggle\|add\|remove <@role> [user]` | `:-roles` | Add, remove or toggle a role for you or a member; `bulk` covers every human or bot (**Manage Roles**) |
-| `/profile-edit <@member> ...` | `:-editprofile`, `:-profile-points` | Set the title and add or subtract points, XP and coins (Manage Server, grantable) |
+| `/profile-edit <@member> ...` | `:-editprofile`, `:-profile-points` | Set the title and add or subtract points and XP (Manage Server, grantable) |
+| `/coin-edit <@member> <±amount>` | `:-coins-edit`, `:-editcoins` | Add or subtract a member's coins and post it in the economy log (Manage Server, grantable) |
 | `/exile <@member> [level] [reason]` | `:-jail`, `:-prison` | Give a member an exile role and hide the server from them |
 | `/exile-release <@member> [reason]` | `:-unjail`, `:-unexile` | Remove a member's exile role |
 | `/exile-setup <@role> [#except ...]` | — | Hide every channel from a role, except the listed ones |
@@ -167,7 +168,7 @@ Role names are searched, not just matched exactly: `:-role سكان` finds **س�
 | Rank | Nightmare + vex among current members, including linked-bot points. Ties share a rank; 0 points has no rank; members who left are not ranked |
 | Level | `floor(xp / 100) + 1` |
 | XP bar | `xp % 100`, painted over the template track, from `0 / 100` to `99 / 100` |
-| Coins | 10 per level gained (level 1 pays nothing) plus a 25-coin bonus every 5th level; staff can add or subtract with `/profile-edit` |
+| Coins | 10 per level gained (level 1 pays nothing) plus a 25-coin bonus every 5th level; staff can add or subtract with `/coin-edit` |
 | Nightmare, Vex | Staff points, plus the linked-bot balances when those are configured |
 | Punishments | `floor(punishment mini points / 7)` |
 | Good behavior | Manual points added or subtracted by staff |
@@ -211,7 +212,7 @@ Each line is a signed amount, the kind of movement, a short detail, the balance 
 
 With **Manage Server**, `/economy action:ledger` (prefix `all`) switches to the **server-wide** log: one list of every member’s movement, with that member mentioned on each line and the guild’s filtered In / Out totals and member count. `/coin-log user:@member` stays the focused view. The server-wide view does not invent opening balances for members who have never opened their own log; those rows appear when each member first checks their history.
 
-The ledger is written in the same database transaction as the coin update, so a transfer, purchase or refund cannot commit without its history row. A member who already had coins before the ledger is given a one-time **Opening balance** entry at their current balance, rather than inventing backdated income. Staff coin changes from `/profile-edit` record the acting admin.
+The ledger is written in the same database transaction as the coin update, so a transfer, purchase or refund cannot commit without its history row. A member who already had coins before the ledger is given a one-time **Opening balance** entry at their current balance, rather than inventing backdated income. Staff coin changes from `/coin-edit` record the acting admin and are also posted in the economy log channel each time coins are granted or deducted.
 
 ### Store
 
@@ -411,12 +412,23 @@ Existing exile rows are imported once per guild at their own level's value (`mai
 `/profile-edit` requires **Manage Server** and can be opened to a role with `/perm grant @Role profile-edit`.
 
 ```text
-/profile-edit user:@member title:The Keeper nightmare:10 vex:-5 xp:25 punishment:7 behavior:3 coins:25
+/profile-edit user:@member title:The Keeper nightmare:10 vex:-5 xp:25 punishment:7 behavior:3
 :-profile-edit @member title The Keeper
-:-profile-edit @member nightmare +10 vex -5 xp +25 punishment +7 behavior -2 coins +25
+:-profile-edit @member nightmare +10 vex -5 xp +25 punishment +7 behavior -2
 ```
 
-Values are deltas, not replacements. Every stored field is clamped at zero, so a correction can empty a field but never push it negative. The `punishment` option is raw mini points (`7` is one displayed punishment). `title:reset` (or `:-profile-edit @member title reset`) clears the title. `coins` works like the other fields: `coins:25` adds 25 and `coins:-10` takes 10 away.
+Values are deltas, not replacements. Every stored field is clamped at zero, so a correction can empty a field but never push it negative. The `punishment` option is raw mini points (`7` is one displayed punishment). `title:reset` (or `:-profile-edit @member title reset`) clears the title.
+
+Coins are edited with the separate `/coin-edit` command (aliases `:-coins-edit`, `:-editcoins`; **Manage Server**, grantable with `/perm grant @Role coin-edit`):
+
+```text
+/coin-edit user:@member amount:25
+/coin-edit user:@member amount:-10
+:-coin-edit @member +25
+:-coin-edit @member coins -10
+```
+
+It works exactly like the old coin field: the amount is a delta (`25` or `+25` adds, `-10` removes), the balance clamps at zero, and the change is recorded in the coin ledger as an admin adjustment by the acting staff member. The difference is that every actual grant or deduction is also posted as an embed in the server's economy log channel with the member, the staff member and the balance after it.
 
 `xp` is a **direct staff adjustment** on top of the XP produced by Nightmare + Vex points. `xp:25` adds 25 XP and `xp:-10` removes 10, clamped at zero. It raises or lowers the level and progress exactly like ordinary XP, pays level-up coins when the level rises, and is not charged the punishment toll (that toll applies to new point-earned XP). Removing XP does not reclaim coins already paid for a level. The confirmation shows the old and new XP alongside the other changed fields.
 
@@ -1018,6 +1030,7 @@ src/
     moderation/
       clear.js          bulk message deletion with author filter
       profile-edit.js   title + points, Manage Server or /perm grantable
+      coin-edit.js      add/subtract coins + economy log, Manage Server or /perm grantable
       _economy.js       economy report/card, log and report channel handlers (behind /economy)
       coins-config.js   transfer switch and limits (prefix; /economy)
       store-config.js   prices, rentals and the Friday shelf (slash + prefix)

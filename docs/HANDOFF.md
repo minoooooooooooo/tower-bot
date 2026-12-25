@@ -137,9 +137,13 @@ pays nothing) plus a **25-coin bonus at every fifth level** (`levelUpCoins`).
 Transfers carry a burned 5% fee (`transfer_fee` ledger rows), and an auction
 cannot open with a start or reserve above the richest balance. Existing members are backfilled once per guild at startup
 (`ensureCoinBackfill`, flagged by `profile_meta.coins_seeded_at`, linked-bot
-points included). `/profile-edit` gained a `coins` option (prefix field `coins`
-or `coin`) that works like the other points, and `/profile` (COINS panel) and
-`/rank` (per-row coins) display the balance.
+points included). Coin editing moved out of `/profile-edit` into the separate
+`/coin-edit` command (aliases `coins-edit`, `editcoins`; slash `user` + signed
+`amount`, prefix `:-coin-edit @member +25` or `coins -10`; **Manage Server**,
+grantable). It works like the old `coins` field (`addProfilePoints` with
+`coinType:'admin'`, `detail.source:'coin-edit'`, clamping at zero) and also
+posts every actual grant/cut in the economy log channel via `logAdminCoins()`.
+`/profile` (COINS panel) and `/rank` (per-row coins) display the balance.
 
 **Coin transfers (added 2026-11-17).** `/coins [user] [amount]` is the slash
 surface (prefix aliases `coin`, `balance`, `wallet`, `محفظة`, `محفظه`, `فلوس`,
@@ -168,8 +172,9 @@ writes a `coin_transactions` row in the same SQLite transaction as the
 `earn` (level reward), `backfill` (one-time import/opening balance),
 `transfer_in`/`transfer_out`, `purchase`, `refund`, `admin_add`/`admin_remove`,
 and `adjust`. Instrumented paths: `settleProfile()` (level coins),
-`ensureCoinBackfill()`, `addProfilePoints()` (staff `/profile-edit` changes;
-callers pass `{ coinType:'admin', actorId }`), `transferCoins()` (two rows with a
+`ensureCoinBackfill()`, `addProfilePoints()` (staff `/coin-edit` changes;
+callers pass `{ coinType:'admin', actorId, detail:{ source:'coin-edit' } }`, and
+`logAdminCoins()` posts the grant/cut to the economy log channel), `transferCoins()` (two rows with a
 shared `transferId`), `buyStoreItem()` (purchase), and `refundPurchase()`.
 `services/coin-ledger.js` owns the insert/query helpers and the 8-per-page
 command query. `/coin-log` (prefix `:-coin-log`, aliases `coins-log`,
@@ -608,6 +613,7 @@ Two slash commands replace most of the economy slash commands; the old files kee
 | `/nickname [user] [name]` | `nick` | Self-rename; **Manage Nicknames** for others; empty resets |
 | `/role toggle\|add\|remove <@role> [user]` | `roles` | Single role change; `bulk` for every human or bot (**Manage Roles**) |
 | `/profile-edit <@member> ...` | `editprofile`, `profile-points` | Title and point/XP edits (Manage Server, grantable) |
+| `/coin-edit <@member> <±amount>` | `coins-edit`, `editcoins` | Add or subtract a member's coins and post it in the economy log (Manage Server, grantable) |
 | `/summary <sub>` | `summarize`, `report` | AI summary of any channel into the management channel + HTML export |
 | `/watch <sub>` | `alert`, `keywords` | Post an alert in a channel when a keyword appears anywhere in the server |
 | `/glossary <sub>` | `jargon` | Server terms sent to the summarizer as context |
@@ -1485,7 +1491,7 @@ The operator wants the bot to eventually show only 8 items, hide the rest, and p
   prevents collateral damage.
 - **Leaving the server releases automatically.** Roles vanish with the member, so keeping an active row would leave a permanent ghost in `/exile-list` and in the audit channel. `guildMemberRemove` closes the record with an automatic reason.
 - **The profile card is a canvas render, not an embed.** The operator supplied the artwork and asked for the exact layout; a generated PNG is the only way to place values inside its panels. `@napi-rs/canvas` ships prebuilt binaries (no compiler in the Docker image, works on Alpine ARM), and the template plus fonts live in `assets/profile/` so the card is identical on every host.
-- **Editing is a separate, grantable command.** `/profile` stays open to everyone, while `/profile-edit` requires **Manage Server**. `/perm grant` already existed for exactly this shape, so an editor role can be delegated without handing out Discord permissions.
+- **Editing is a separate, grantable command.** `/profile` stays open to everyone, while `/profile-edit` requires **Manage Server**. `/perm grant` already existed for exactly this shape, so an editor role can be delegated without handing out Discord permissions. Coin editing is its own separate grantable command, `/coin-edit`, so coin grants/cuts can be delegated independently and every one is logged in the economy log channel.
 - **Punishment dedupe reads live state, not a new table.** Mute role presence, `member.isCommunicationDisabled()`, an active exile row and Discord's idempotent ban endpoint already say whether the punishment is still in force; a second "last punished" table could disagree with reality after a manual change. The pre-ban `bans.fetch` is the one extra call, and it is only needed because the ban endpoint succeeds on an already-banned user.
 - **Only exiles can be backfilled.** Mutes, timeouts, kicks and bans have no history table (the bot never stored them), so the one-time import is limited to `exiles`, at each row's level value (`main` 0; levels 1–9 their number; level 10 = 70). `/exile` runs the import first, which is the only ordering that avoids counting a new row twice.
 - **Raw punishment points are stored, not the displayed count.** `punish_mini` keeps the remainder, so `13` becomes one punishment now and the next one after two more events, and staff can correct the count without losing history.
