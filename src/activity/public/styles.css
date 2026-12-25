@@ -1164,6 +1164,30 @@ button {
     linear-gradient(180deg, #2a2212, #12100a);
 }
 
+.art.room-cover {
+  background: #0b0906;
+}
+
+.art.room-cover::before {
+  display: none;
+}
+
+.art.room-cover::after {
+  content: "";
+  position: absolute;
+  inset: -12%;
+  z-index: 0;
+  background: var(--cover) center / cover no-repeat;
+  filter: blur(16px) brightness(0.5) saturate(1.15);
+  transform: scale(1.06);
+  pointer-events: none;
+}
+
+.art.room-cover img {
+  z-index: 1;
+  object-fit: contain;
+}
+
 .room-ribbon {
   position: absolute;
   top: 10px;

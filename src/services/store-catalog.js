@@ -128,6 +128,7 @@ export const ROOM_ITEMS = [
     price: 40,
     rentHours: 5,
     featured: true,
+    cover: '/assets/rooms/room-lure.jpg',
     limit: 0,
     summary: 'وصول لروم لور البرج لمدة 5 ساعات (مشاهدة فقط).',
     channels: [{ channelId: '1583974908952584394', roleId: null }],

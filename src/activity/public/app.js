@@ -651,11 +651,12 @@ function itemCard(item) {
     ? `<span class="price"><small>إيجار ${rentPeriod(item.rentDays, item.rentHours)}</small>${coinSvg()}<span>${format(item.rentPrice)}</span></span>`
     : priceMarkup(item.price, item.basePrice, item.discount);
   const featuredRoom = item.type === 'room' && item.featured;
+  const roomCover = item.type === 'room' && item.art;
   const meta = itemMeta(item) || (item.type === 'room' ? `مشاهدة فقط · ${format(item.channelCount || 1)} روم` : '');
 
   return `<button class="card rarity-${item.rarity}${item.type === 'room' ? ' room-card' : ''}${featuredRoom ? ' room-featured' : ''}" data-item="${escapeHtml(item.key)}">
     ${featuredRoom ? '<span class="room-ribbon">مميز</span>' : ''}
-    <div class="art">
+    <div class="art${roomCover ? ' room-cover' : ''}"${roomCover ? ` style="--cover:url('${escapeHtml(item.art)}')"` : ''}>
       ${item.art ? `<img src="${escapeHtml(item.art)}" alt="" loading="lazy" decoding="async">` : glyph(item.type)}
       <span class="rarity">${rarityLabel(item.rarity)}</span>
       ${badge}
@@ -894,6 +895,10 @@ function openSheet(item, kind) {
   sheetEls.note.textContent = '';
   sheetEls.note.className = 'sheet-note';
   sheetEls.art.classList.toggle('portrait', kind === 'character');
+  const roomCover = item.type === 'room' && Boolean(item.art);
+  sheetEls.art.classList.toggle('room-cover', roomCover);
+  if (roomCover) sheetEls.art.style.setProperty('--cover', `url("${item.art}")`);
+  else sheetEls.art.style.removeProperty('--cover');
   sheetEls.art.style.setProperty('--rarity', `var(--${item.rarity ?? 'common'})`);
   sheetEls.art.innerHTML = item.art ? `<img src="${escapeHtml(item.art)}" alt="">` : glyph(item.type ?? 'background');
   sheetEls.rarity.textContent = rarityLabel(item.rarity);

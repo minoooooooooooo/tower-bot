@@ -341,7 +341,12 @@ function shapeItem(item, counts, { rentals = new Map(), shelf = null } = {}) {
     atLimit: item.limit > 0 && ownedCount >= item.limit,
     // Rarity follows the list price, so a price model never relabels an item.
     rarity: rarityFor(item.listPrice ?? item.price),
-    art: item.type === 'background' && item.backgroundId ? artUrl(item.backgroundId) : null,
+    art:
+      item.type === 'background' && item.backgroundId
+        ? artUrl(item.backgroundId)
+        : item.type === 'room' && item.cover
+          ? item.cover
+          : null,
     theme: item.backgroundId ? (backgroundById(item.backgroundId)?.theme ?? null) : null,
     ...rent,
     rental: rentalState(rentals.get(item.key)),
