@@ -628,6 +628,7 @@ async function renderRotation() {
           </select>
         </label>
         <label>عدد الأصناف <input type="number" id="rot-slots" min="1" max="40" value="${settings.slots}" /></label>
+        <label>عدد الشخصيات <input type="number" id="rot-chars" min="0" max="40" value="${settings.characterSlots}" /></label>
         <label>المخفّضة <input type="number" id="rot-discounted" min="0" max="40" value="${settings.discounted}" /></label>
         <label>أقل خصم % <input type="number" id="rot-min" min="0" max="90" value="${settings.minDiscount}" /></label>
         <label>أعلى خصم % <input type="number" id="rot-max" min="0" max="90" value="${settings.maxDiscount}" /></label>
@@ -711,6 +712,7 @@ async function renderRotation() {
       enabled: document.getElementById('rot-enabled').checked,
       mode: document.getElementById('rot-mode').value,
       slots: Number(document.getElementById('rot-slots').value),
+      characterSlots: Number(document.getElementById('rot-chars').value),
       discounted: Number(document.getElementById('rot-discounted').value),
       minDiscount: Number(document.getElementById('rot-min').value),
       maxDiscount: Number(document.getElementById('rot-max').value),

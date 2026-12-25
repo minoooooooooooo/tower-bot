@@ -262,11 +262,13 @@ to the Activity, and `/store owned` still lists purchases. All buying now goes
 through the Store Activity.
 
 Settings live in `store_rotation_settings` (`enabled` default on, `mode`
-`auto`/`manual`, `slots` default 8, `discounted` default 4, `min_discount` 15,
+`auto`/`manual`, `slots` default 8 for backgrounds+titles, `character_slots`
+default 8 for characters, `discounted` default 4, `min_discount` 15,
 `max_discount` 40, `categories` default `background,title`, `hide_rest`
 default on). Each week's shelf is one `store_rotation_shelves` row; per-week
 admin edits are `store_rotation_overrides` rows. `/store-config` owns them:
-`rotation-toggle`, `rotation-mode`, `rotation-slots`, `rotation-discounted`,
+`rotation-toggle`, `rotation-mode`, `rotation-slots`,
+`rotation-character-slots`, `rotation-discounted`,
 `rotation-discount-range`, `rotation-categories`, `rotation-hide`,
 `rotation-force`, `rotation-clear`, `rotation-list`, `rotation-pick`, and the
 manual-bundle commands. `/economy` repeats only the older store actions; the
@@ -279,10 +281,14 @@ Auto mode picks server-wide and is idempotent per local Friday week (a restart
 cannot re-roll). Items featured in the previous two shelves are excluded; when
 the eligible pool is too small the missing slots are filled with the
 least-recently-featured items and the shelf is flagged `relaxed`. Discounts are
-random per discounted item within the configured range. Fewer eligible items
-than slots shows all of them, and the discounted count is
-`min(discounted, chosen)`. Manual mode shows the full shop plus one staff
-bundle shelf and never hides the rest; characters are auto-pick only.
+random per discounted item within the configured range, and never apply to
+characters (`character:*` always resolves to 0% in `shelfDiscount`). Characters
+are drawn as their own weekly shelf when the `character` category is enabled
+(`character_slots`, default 8) on top of the regular `slots` draw, so enabling
+characters gives 8 backgrounds/titles + 8 characters rather than sharing one
+pool. Fewer eligible items than slots shows all of them, and the discounted
+count is `min(discounted, chosen)`. Manual mode shows the full shop plus one
+staff bundle shelf and never hides the rest; characters are auto-pick only.
 
 Hiding is a sale-visibility layer, not a catalogue change: `isItemVisible` in
 `store-rotation.js` is used by `/store` and the Activity, while

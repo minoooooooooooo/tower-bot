@@ -732,7 +732,7 @@ async function handleRotationSave(req, res, client) {
   const body = await readBody(req);
   const patch = {};
 
-  for (const key of ['enabled', 'mode', 'slots', 'discounted', 'minDiscount', 'maxDiscount', 'hideRest']) {
+  for (const key of ['enabled', 'mode', 'slots', 'characterSlots', 'discounted', 'minDiscount', 'maxDiscount', 'hideRest']) {
     if (key in body) patch[key] = body[key];
   }
 

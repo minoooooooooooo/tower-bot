@@ -676,6 +676,7 @@ const SCHEMA = `
     max_discount INTEGER NOT NULL DEFAULT 40,
     categories   TEXT    NOT NULL DEFAULT '["background","title"]',
     hide_rest    INTEGER NOT NULL DEFAULT 1,
+    character_slots INTEGER NOT NULL DEFAULT 8,
     updated_at   INTEGER NOT NULL
   );
 
@@ -1031,6 +1032,7 @@ const COLUMN_MIGRATIONS = [
   ['ticket_types', 'button_style', 'TEXT'],
   ['ticket_types', 'panel_key', "TEXT NOT NULL DEFAULT 'main'"],
   ['ticket_types', 'number_start', 'INTEGER NOT NULL DEFAULT 0'],
+  ['store_rotation_settings', 'character_slots', 'INTEGER NOT NULL DEFAULT 8'],
   ['ticket_types', 'closed_category_id', 'TEXT'],
   ['command_aliases', 'channel_mode', 'TEXT'],
   ['profiles', 'show_birthday', 'INTEGER NOT NULL DEFAULT 1'],

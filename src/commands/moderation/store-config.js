@@ -75,6 +75,7 @@ const SUBCOMMANDS = new Set([
   'rotation-mode',
   'rotation-toggle',
   'rotation-slots',
+  'rotation-character-slots',
   'rotation-discounted',
   'rotation-discount-range',
   'rotation-categories',
@@ -110,6 +111,9 @@ const SUBCOMMAND_ALIASES = {
   'rot-mode': 'rotation-mode',
   'rot-toggle': 'rotation-toggle',
   'rot-slots': 'rotation-slots',
+  'rot-char-slots': 'rotation-character-slots',
+  'rot-characters': 'rotation-character-slots',
+  'rotation-chars': 'rotation-character-slots',
   'rot-discounted': 'rotation-discounted',
   'rot-discounts': 'rotation-discounted',
   'rot-range': 'rotation-discount-range',
@@ -588,7 +592,35 @@ async function handleRotationSlots(ctx) {
     ephemeral(
       okReply(
         'تم تحديد عدد المعروض',
-        `الرف يعرض **${settings.slots}** منتجات، منها **${settings.discounted}** بخصم.\n${nextPickNote(ctx)}`,
+        `الرف يعرض **${settings.slots}** من الخلفيات والألقاب، منها **${settings.discounted}** بخصم.\nو**${settings.characterSlots}** شخصية أسبوعيًا بدون خصم.\n${nextPickNote(ctx)}`,
+      ),
+    ),
+  );
+}
+
+async function handleRotationCharacterSlots(ctx) {
+  const raw = ctx.isSlash ? ctx.getInteger('slots') : parseInteger(prefixRest(ctx)[0]);
+
+  if (!Number.isSafeInteger(raw) || raw < 0 || raw > MAX_SLOTS) {
+    await ctx.fail(
+      ephemeral(
+        errorReply(
+          'عدد غير صحيح',
+          `عدد الشخصيات المعروضة من **0** إلى **${MAX_SLOTS}**.`,
+        ),
+      ),
+    );
+    return;
+  }
+
+  const settings = await saveSettings(ctx, { characterSlots: raw });
+  if (!settings) return;
+
+  await ctx.reply(
+    ephemeral(
+      okReply(
+        'تم تحديد عدد الشخصيات',
+        `الرف يعرض **${settings.characterSlots}** شخصية كل أسبوع، وبدون أي خصم عليها.\n${nextPickNote(ctx)}`,
       ),
     ),
   );
@@ -1082,7 +1114,7 @@ async function handleRotationList(ctx) {
     value: [
       `الحالة: ${settings.enabled ? 'مفعّل' : '**مقفّل**'}`,
       `النمط: ${settings.mode === 'manual' ? 'يدوي' : 'تلقائي'}`,
-      `المعروض: **${settings.slots}** · بخصم: **${settings.discounted}**`,
+      `المعروض: **${settings.slots}** · الشخصيات: **${settings.characterSlots}** · بخصم: **${settings.discounted}**`,
       `الخصم: **${settings.minDiscount}–${settings.maxDiscount}%**`,
       `الفئات: ${settings.categories.map((value) => ROTATION_TYPE_LABELS[value] ?? value).join(' · ')}`,
       `إخفاء الباقي: ${settings.hideRest ? 'نعم' : 'لا'}`,
@@ -1173,7 +1205,7 @@ async function handleRotationList(ctx) {
             : 'الدوران مقفّل. المتجر يعرض كل شي بدون خصومات.',
           color: COLORS.primary,
           fields,
-          footer: `تعديل سريع: ${cmd(ctx, 'rotation-mode')} · ${cmd(ctx, 'rotation-slots')} · ${cmd(ctx, 'rotation-discounted')} · ${cmd(ctx, 'rotation-force')}`,
+          footer: `تعديل سريع: ${cmd(ctx, 'rotation-mode')} · ${cmd(ctx, 'rotation-slots')} · ${cmd(ctx, 'rotation-character-slots')} · ${cmd(ctx, 'rotation-discounted')} · ${cmd(ctx, 'rotation-force')}`,
         }),
       ],
     }),
@@ -1395,13 +1427,26 @@ export default {
     .addSubcommand((sub) =>
       sub
         .setName('rotation-slots')
-        .setDescription('عدد المنتجات المعروضة في الرف')
+        .setDescription('عدد الخلفيات والألقاب المعروضة في الرف')
         .addIntegerOption((option) =>
           option
             .setName('slots')
             .setDescription('من 1 إلى 40')
             .setRequired(true)
             .setMinValue(1)
+            .setMaxValue(MAX_SLOTS),
+        ),
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName('rotation-character-slots')
+        .setDescription('عدد الشخصيات الظاهرة كل أسبوع (بدون خصم)')
+        .addIntegerOption((option) =>
+          option
+            .setName('slots')
+            .setDescription('من 0 إلى 40 (الافتراضي 8)')
+            .setRequired(true)
+            .setMinValue(0)
             .setMaxValue(MAX_SLOTS),
         ),
     )
@@ -1630,7 +1675,7 @@ export default {
   usage:
     'store-config [list | price <key> <coins> | rent <key> <coins> | rental-role [@role] | ' +
     'rotation-list | rotation-mode auto|manual | rotation-toggle on|off | rotation-slots <n> | ' +
-    'rotation-discounted <n> | rotation-discount-range <min> <max> | rotation-categories <list> | ' +
+    'rotation-character-slots <n> | rotation-discounted <n> | rotation-discount-range <min> <max> | rotation-categories <list> | ' +
     'rotation-hide on|off | rotation-force <item> [discount] | rotation-clear <item> | ' +
     'rotation-pick | rotation-add <key> <discount> [name] | rotation-item|rotation-unitem <key> <item> | ' +
     'rotation-delete <key> | enable|disable|reset <key> | reset-user <@member> [key]]',
@@ -1695,6 +1740,8 @@ export default {
         return handleRotationToggle(ctx);
       case 'rotation-slots':
         return handleRotationSlots(ctx);
+      case 'rotation-character-slots':
+        return handleRotationCharacterSlots(ctx);
       case 'rotation-discounted':
         return handleRotationDiscounted(ctx);
       case 'rotation-discount-range':

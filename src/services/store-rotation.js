@@ -48,12 +48,20 @@ export const DEFAULT_ROTATION_SETTINGS = {
   enabled: true,
   mode: 'auto',
   slots: 8,
+  characterSlots: 8,
   discounted: 4,
   minDiscount: 15,
   maxDiscount: 40,
   categories: ['background', 'title'],
   hideRest: true,
 };
+
+/** Characters get their own weekly shelf and are never discounted. */
+const CHARACTER_PREFIX = 'character:';
+
+function isCharacterKey(key) {
+  return String(key ?? '').startsWith(CHARACTER_PREFIX);
+}
 
 const DAY_MS = 86_400_000;
 const WEEK_MS = 7 * DAY_MS;
@@ -140,6 +148,12 @@ function toSettings(row) {
     enabled: row.enabled !== 0,
     mode: row.mode === 'manual' ? 'manual' : 'auto',
     slots: clampInt(row.slots, 1, MAX_SLOTS, DEFAULT_ROTATION_SETTINGS.slots),
+    characterSlots: clampInt(
+      row.character_slots,
+      0,
+      MAX_SLOTS,
+      DEFAULT_ROTATION_SETTINGS.characterSlots,
+    ),
     discounted: clampInt(row.discounted, 0, MAX_SLOTS, DEFAULT_ROTATION_SETTINGS.discounted),
     minDiscount: clampInt(row.min_discount, 0, MAX_DISCOUNT, DEFAULT_ROTATION_SETTINGS.minDiscount),
     maxDiscount: clampInt(row.max_discount, 0, MAX_DISCOUNT, DEFAULT_ROTATION_SETTINGS.maxDiscount),
@@ -183,6 +197,9 @@ export function saveRotationSettings(guildId, patch = {}) {
   if ('enabled' in patch) next.enabled = Boolean(patch.enabled);
   if ('mode' in patch) next.mode = patch.mode === 'manual' ? 'manual' : 'auto';
   if ('slots' in patch) next.slots = clampInt(patch.slots, 1, MAX_SLOTS, current.slots);
+  if ('characterSlots' in patch) {
+    next.characterSlots = clampInt(patch.characterSlots, 0, MAX_SLOTS, current.characterSlots);
+  }
   if ('discounted' in patch) next.discounted = clampInt(patch.discounted, 0, MAX_SLOTS, current.discounted);
   if ('minDiscount' in patch) {
     next.minDiscount = clampInt(patch.minDiscount, 0, MAX_DISCOUNT, current.minDiscount);
@@ -208,13 +225,14 @@ export function saveRotationSettings(guildId, patch = {}) {
   db()
     .prepare(
       `INSERT INTO store_rotation_settings
-         (guild_id, enabled, mode, slots, discounted, min_discount, max_discount,
+         (guild_id, enabled, mode, slots, character_slots, discounted, min_discount, max_discount,
           categories, hide_rest, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT (guild_id) DO UPDATE SET
          enabled = excluded.enabled,
          mode = excluded.mode,
          slots = excluded.slots,
+         character_slots = excluded.character_slots,
          discounted = excluded.discounted,
          min_discount = excluded.min_discount,
          max_discount = excluded.max_discount,
@@ -227,6 +245,7 @@ export function saveRotationSettings(guildId, patch = {}) {
       next.enabled ? 1 : 0,
       next.mode,
       next.slots,
+      next.characterSlots,
       next.discounted,
       next.minDiscount,
       next.maxDiscount,
@@ -716,10 +735,39 @@ function pickManual(guildId, period, settings) {
     mode: 'manual',
     key: chosen.key,
     name: chosen.name,
-    items: chosen.items.map((key) => ({ key, discount: chosen.discount })),
+    items: chosen.items.map((key) => ({
+      key,
+      discount: isCharacterKey(key) ? 0 : chosen.discount,
+    })),
     hideRest: false,
     relaxed: false,
   };
+}
+
+function drawFromPool(pool, want, blocked, featured) {
+  if (pool.length === 0 || want <= 0) return { chosen: [], relaxed: false };
+
+  const slots = Math.min(Math.max(1, want), pool.length);
+  const fresh = pool.filter((item) => !blocked.has(item.key));
+  let chosen = shuffle(fresh).slice(0, slots);
+  let relaxed = false;
+
+  if (chosen.length < slots) {
+    const picked = new Set(chosen.map((item) => item.key));
+    const rest = pool
+      .filter((item) => !picked.has(item.key))
+      .sort(
+        (left, right) =>
+          (featured.get(left.key) ?? 0) - (featured.get(right.key) ?? 0) ||
+          (left.key < right.key ? -1 : 1),
+      );
+    const filled = rest.slice(0, slots - chosen.length);
+
+    relaxed = filled.some((item) => blocked.has(item.key));
+    chosen = chosen.concat(filled);
+  }
+
+  return { chosen, relaxed };
 }
 
 function pickAuto(guildId, period, settings, eligible, { force = false } = {}) {
@@ -749,39 +797,36 @@ function pickAuto(guildId, period, settings, eligible, { force = false } = {}) {
   const previous = recentShelves(guildId, period.start, { includeCurrent: force });
   const blocked = new Set(previous.flatMap((row) => row.items.map((item) => item.key)));
   const featured = lastFeatured(guildId);
-  const slots = Math.min(Math.max(1, settings.slots), pool.length);
-  const fresh = pool.filter((item) => !blocked.has(item.key));
-  let chosen = shuffle(fresh).slice(0, slots);
-  let relaxed = false;
 
-  if (chosen.length < slots) {
-    const picked = new Set(chosen.map((item) => item.key));
-    const rest = pool
-      .filter((item) => !picked.has(item.key))
-      .sort(
-        (left, right) =>
-          (featured.get(left.key) ?? 0) - (featured.get(right.key) ?? 0) ||
-          (left.key < right.key ? -1 : 1),
-      );
-    const filled = rest.slice(0, slots - chosen.length);
+  // Characters draw their own weekly shelf (default 8) and never receive a
+  // discount. Backgrounds and titles share the regular `slots` draw.
+  const regularPool = pool.filter((item) => item.type !== 'character');
+  const characterPool = pool.filter((item) => item.type === 'character');
 
-    relaxed = filled.some((item) => blocked.has(item.key));
-    chosen = chosen.concat(filled);
-  }
+  const regular = drawFromPool(regularPool, settings.slots, blocked, featured);
+  const characters = drawFromPool(
+    characterPool,
+    settings.categories.includes('character') ? settings.characterSlots : 0,
+    blocked,
+    featured,
+  );
 
-  const discountCount = Math.min(settings.discounted, chosen.length);
+  const discountCount = Math.min(settings.discounted, regular.chosen.length);
   const discounted = new Set(
-    shuffle(chosen)
+    shuffle(regular.chosen)
       .slice(0, discountCount)
       .map((item) => item.key),
   );
 
-  const items = chosen.map((item) => ({
-    key: item.key,
-    discount: discounted.has(item.key)
-      ? randomInt(settings.minDiscount, settings.maxDiscount)
-      : 0,
-  }));
+  const items = [
+    ...regular.chosen.map((item) => ({
+      key: item.key,
+      discount: discounted.has(item.key)
+        ? randomInt(settings.minDiscount, settings.maxDiscount)
+        : 0,
+    })),
+    ...characters.chosen.map((item) => ({ key: item.key, discount: 0 })),
+  ];
 
   return {
     mode: 'auto',
@@ -789,7 +834,7 @@ function pickAuto(guildId, period, settings, eligible, { force = false } = {}) {
     name: 'رف الأسبوع',
     items,
     hideRest: settings.hideRest,
-    relaxed,
+    relaxed: regular.relaxed || characters.relaxed,
   };
 }
 
@@ -899,6 +944,8 @@ export function clearRotationOverride(guildId, itemKey, periodStart = null) {
 /** The discount that applies to `key` this week, override first, then the pick. */
 export function shelfDiscount(shelf, key) {
   if (!shelf) return 0;
+  // Characters are featured weekly but never go on sale.
+  if (isCharacterKey(key)) return 0;
 
   const override = shelf.overrides?.get(key);
 
