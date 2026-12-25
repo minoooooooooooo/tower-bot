@@ -125,7 +125,7 @@ export const ROOM_ITEMS = [
     key: 'room:lure',
     type: 'room',
     name: 'لور البرج',
-    price: 25,
+    price: 40,
     rentHours: 5,
     featured: true,
     limit: 0,

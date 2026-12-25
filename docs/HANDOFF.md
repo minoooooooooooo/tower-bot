@@ -30,7 +30,7 @@ tab. Everything in it was validated before the merge — 165 files pass
 
 **Room rentals (added 2026-12-25).** Six rentable text rooms live in
 `src/services/store-catalog.js` (`ROOM_ITEMS`, type `room`): لور البرج
-(`room:lure`, 25 coins / 5h, featured), الكبسولة (`room:capsule`, 20 / 4h),
+(`room:lure`, 40 coins / 5h, featured), الكبسولة (`room:capsule`, 20 / 4h),
 ركن البرج (`room:corner`, 20 / 2h), مستودع الرياكشنات (`room:reactions`,
 15 / 24h), البنك (`room:bank`, 10 / 24h) and المارد (`room:goblin`,
 10 / 24h — reuses the existing `مارد` role).
