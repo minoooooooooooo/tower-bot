@@ -149,6 +149,21 @@ export function getProfile(guildId, userId) {
   return toProfile(row);
 }
 
+/** Current coin balances, richest first (positive balances only). */
+export function topCoinHolders(guildId, { limit = 500 } = {}) {
+  const safeLimit = Math.max(1, Math.min(1000, Math.trunc(Number(limit) || 500)));
+
+  return getDb()
+    .prepare(
+      `SELECT user_id, coins FROM profiles
+        WHERE guild_id = ? AND coins > 0
+        ORDER BY coins DESC, user_id ASC
+        LIMIT ?`,
+    )
+    .all(guildId, safeLimit)
+    .map((row) => ({ userId: row.user_id, coins: Number(row.coins) || 0 }));
+}
+
 function upsertProfile(db, guildId, userId, now) {
   db.prepare(
     `INSERT INTO profiles (guild_id, user_id, created_at, updated_at)

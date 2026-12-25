@@ -68,7 +68,7 @@ Both run `src/boot.js`, which checks the Node version before loading the bot and
 | `/botinfo` | `:-info`, `:-stats` | Uptime, servers, memory, versions, and the deployed commit |
 | `/color [primary] [secondary]` | `:-colour` | Recolor or clear the highest role that only you have |
 | `/colors` | `:-colours`, `:-palette` | List every color name in Arabic and English |
-| `/top [messages\|voice] [all\|7d\|30d] [per page]` | `:-leaderboard`, `:-ranking` | Rank members by messages or voice time, 10 per page with paging buttons |
+| `/top [messages\|voice\|coins] [all\|7d\|30d] [per page]` | `:-leaderboard`, `:-ranking` | Rank members by messages, voice time or coin balance (أغنى الأعضاء), 10 per page with paging buttons |
 | `/rank [per page]` | `:-rank`, `:-levels`, `:-levelboard`, `:-ranks` | Rank members by level, coins, Vex points and Nightmare points, 10 per page |
 | `/topchannels [all\|7d\|30d] [limit]` | `:-channels`, `:-top-channels` | Rank text channels by messages sent |
 | `/compare <@member> <@member> [all\|7d\|30d]` | `:-versus`, `:-vs` | Compare two members’ messages and voice time |

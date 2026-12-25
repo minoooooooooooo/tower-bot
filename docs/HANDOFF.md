@@ -577,7 +577,7 @@ Two slash commands replace most of the economy slash commands; the old files kee
 | `/botinfo` | `info`, `stats` | Uptime, servers, memory, versions |
 | `/color [primary] [secondary]` | `colour` | Recolor or clear the highest role that only you have |
 | `/colors` | `colours`, `palette` | Every color name in Arabic and English |
-| `/top [messages\|voice] [all\|7d\|30d] [limit]` | `leaderboard`, `ranking`, `rank` | Member activity ranking |
+| `/top [messages\|voice\|coins] [all\|7d\|30d] [limit]` | `leaderboard`, `ranking`, `rank` | Member activity ranking or richest coin holders |
 | `/rank [per page]` | `rank`, `levels`, `levelboard`, `ranks` | Member level ranking with coins, Vex and Nightmare points |
 | `/topchannels [all\|7d\|30d] [limit]` | `channels`, `top-channels` | Text-channel ranking by messages |
 | `/compare <@member> <@member> [period]` | `versus`, `vs` | Messages and voice time side by side |
@@ -779,7 +779,7 @@ Behavior that must be preserved:
 
 ### Activity stats
 
-`/top` (prefix `:-top`, aliases `leaderboard`/`ranking`; its old `rank` alias now resolves to `/rank`), `/topchannels`
+`/top` (prefix `:-top`, aliases `leaderboard`/`ranking`; its old `rank` alias now resolves to `/rank`; `metric:coins` or `:-top coins`/`:-top اغنى` ranks current coin balances, richest first), `/topchannels`
 (`channels`, `top-channels`), `/compare` (`versus`, `vs`), `/serverstats`
 (`activity`, `serveractivity`, `sstats`), `/lastseen` (`lastactive`,
 `lastactivity`, `seen`, `last`) and `/backfill` (`importactivity`,

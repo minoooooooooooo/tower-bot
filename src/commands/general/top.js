@@ -25,6 +25,7 @@ import {
   topMembers,
   voiceSince,
 } from '../../services/activity-store.js';
+import { topCoinHolders } from '../../services/profile-store.js';
 
 const logger = createLogger('top');
 
@@ -43,6 +44,21 @@ const METRICS = new Map([
   ['vc', 'voice'],
   ['صوت', 'voice'],
   ['فويس', 'voice'],
+  ['coins', 'coins'],
+  ['coin', 'coins'],
+  ['money', 'coins'],
+  ['balance', 'coins'],
+  ['rich', 'coins'],
+  ['richest', 'coins'],
+  ['عملات', 'coins'],
+  ['العملات', 'coins'],
+  ['فلوس', 'coins'],
+  ['ثروة', 'coins'],
+  ['ثروه', 'coins'],
+  ['اغنى', 'coins'],
+  ['اغني', 'coins'],
+  ['الاغنى', 'coins'],
+  ['الاغني', 'coins'],
 ]);
 
 const PERIODS = new Map([
@@ -87,7 +103,34 @@ function parsePrefix(args) {
   return { metric, period, pageSize };
 }
 
+/**
+ * Coin holders who are still in the server. The cache is complete with the
+ * Guild Members intent; any ids missing from it are fetched in bounded batches
+ * so retired profiles never take a leaderboard spot.
+ */
+async function loadCoinHolders(ctx) {
+  const holders = topCoinHolders(ctx.guildId, { limit: 500 });
+
+  if (holders.length === 0) return [];
+
+  const cache = ctx.guild?.members?.cache;
+  const missing = holders.map((row) => row.userId).filter((id) => !cache?.has(id));
+
+  if (missing.length > 0 && typeof ctx.guild?.members?.fetch === 'function') {
+    for (let index = 0; index < missing.length; index += 100) {
+      const batch = missing.slice(index, index + 100);
+      await ctx.guild.members.fetch({ user: batch, cache: true }).catch(() => null);
+    }
+  }
+
+  const present = ctx.guild?.members?.cache;
+
+  return present ? holders.filter((row) => present.has(row.userId)) : holders;
+}
+
 function rowValue(row, metric) {
+  if (metric === 'coins') return `**${formatNumber(row.coins)}** عملة`;
+
   return metric === 'voice'
     ? `**${formatVoiceTime(row.voiceSeconds)}** في الصوت`
     : `**${formatNumber(row.messages)}** رسالة`;
@@ -98,6 +141,17 @@ function rowValue(row, metric) {
  * the list ends without fetching every row.
  */
 function readPage(ctx, state) {
+  if (state.metric === 'coins') {
+    const holders = state.coinHolders ?? [];
+    const total = holders.length;
+    const pages = Math.max(1, Math.ceil(total / state.pageSize));
+    const page = Math.min(Math.max(1, state.page), pages);
+    const offset = (page - 1) * state.pageSize;
+    const rows = holders.slice(offset, offset + state.pageSize);
+
+    return { total, pages, page, rows };
+  }
+
   const since = periodStart(state.period);
   const total = countTopMembers(ctx.guildId, { metric: state.metric, since });
   const pages = Math.max(1, Math.ceil(total / state.pageSize));
@@ -161,21 +215,27 @@ function buildPage(ctx, state) {
       `\u200E${rankBadge(start + index)} <@${row.userId}>\u200E — ${rowValue(row, state.metric)}`,
   );
   const coverage =
-    state.metric === 'voice'
-      ? `الصوت منذ ${formatDate(voiceSince(ctx.guildId))}`
-      : `الرسائل منذ ${formatDate(messagesSince(ctx.guildId))}`;
+    state.metric === 'coins'
+      ? 'الرصيد الحالي'
+      : state.metric === 'voice'
+        ? `الصوت منذ ${formatDate(voiceSince(ctx.guildId))}`
+        : `الرسائل منذ ${formatDate(messagesSince(ctx.guildId))}`;
   const footer = [
-    formatPeriod(state.period),
+    state.metric === 'coins' ? null : formatPeriod(state.period),
     pages > 1 ? `صفحة ${page} / ${pages}` : null,
     coverage,
   ]
     .filter(Boolean)
     .join(' · ');
+  const title =
+    state.metric === 'coins'
+      ? 'أغنى أعضاء السيرفر · العملات'
+      : `أكثر الأعضاء نشاطًا · ${state.metric === 'voice' ? 'وقت الصوت' : 'الرسائل'}`;
 
   const payload = {
     embeds: [
       embed({
-        title: `أكثر الأعضاء نشاطًا · ${state.metric === 'voice' ? 'وقت الصوت' : 'الرسائل'}`,
+        title,
         description: lines.join('\n'),
         footer,
         timestamp: false,
@@ -226,7 +286,7 @@ function attachPager({ ctx, message, state }) {
 export default {
   data: new SlashCommandBuilder()
     .setName('top')
-    .setDescription('رتّب الأعضاء حسب الرسائل أو وقت الصوت')
+    .setDescription('رتّب الأعضاء حسب الرسائل أو وقت الصوت أو العملات')
     .setContexts(InteractionContextType.Guild)
     .addStringOption((option) =>
       option
@@ -236,6 +296,7 @@ export default {
         .addChoices(
           { name: 'الرسائل', value: 'messages' },
           { name: 'وقت الصوت', value: 'voice' },
+          { name: 'العملات (الأغنى)', value: 'coins' },
         ),
     )
     .addStringOption((option) =>
@@ -256,9 +317,9 @@ export default {
 
   name: 'top',
   aliases: ['leaderboard', 'ranking', 'rank'],
-  description: 'رتّب الأعضاء حسب الرسائل أو وقت الصوت',
+  description: 'رتّب الأعضاء حسب الرسائل أو وقت الصوت أو العملات',
   category: 'Activity',
-  usage: 'top [messages|voice] [all|7d|30d] [per page]',
+  usage: 'top [messages|voice|coins] [all|7d|30d] [per page]',
   cooldown: 5,
   guildOnly: true,
 
@@ -270,27 +331,42 @@ export default {
         warnReply(
           'خيار غير معروف',
           `\`${parsed.error}\` مو نوع ترتيب ولا مدة ولا رقم.\n` +
-            `استخدم \`${ctx.isSlash ? '/top' : ':-top'} [messages|voice] [all|7d|30d] [per page]\`.`,
+            `استخدم \`${ctx.isSlash ? '/top' : ':-top'} [messages|voice|coins] [all|7d|30d] [per page]\`.`,
         ),
       );
       return;
     }
 
+    const metric = ctx.isSlash ? ctx.getString('metric') : parsed.metric;
     const state = {
-      metric:
-        (ctx.isSlash ? ctx.getString('metric') : parsed.metric) === 'voice'
-          ? 'voice'
-          : 'messages',
+      metric: metric === 'voice' || metric === 'coins' ? metric : 'messages',
       period: ctx.isSlash ? ctx.getString('period') ?? 'all' : parsed.period,
       pageSize: ctx.isSlash
         ? Math.max(1, Math.min(MAX_PAGE_SIZE, ctx.getInteger('per_page') ?? DEFAULT_PAGE_SIZE))
         : parsed.pageSize,
       page: 1,
+      coinHolders: null,
     };
+
+    if (state.metric === 'coins') {
+      if (ctx.isSlash) await ctx.defer();
+      state.coinHolders = await loadCoinHolders(ctx);
+    }
 
     const payload = buildPage(ctx, state);
 
     if (!payload) {
+      if (state.metric === 'coins') {
+        await ctx.reply({
+          content: warnReply(
+            'ما فيه عملات بعد',
+            'ما فيه أعضاء عندهم رصيد عملات إلى الآن. أول ما يجمعون عملات من اليومية والنشاط يطلع ترتيب الأغنى.',
+          ).content,
+          allowedMentions: { parse: [] },
+        });
+        return;
+      }
+
       const anyTime = topMembers(ctx.guildId, { metric: state.metric, since: null, limit: 1 });
 
       await ctx.reply({
