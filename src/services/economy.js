@@ -360,6 +360,15 @@ export function economySnapshot(guildId, { since, until } = {}) {
       case 'auction_release':
         refunded += total;
         break;
+      // A character order holds the price before delivery. It is not a final
+      // purchase yet: the row becomes `purchase` on confirmation and a cancel
+      // writes a matching `purchase_release`, so the two net to zero here.
+      case 'purchase_hold':
+        grossBurned += -total;
+        break;
+      case 'purchase_release':
+        refunded += total;
+        break;
       case 'admin_remove':
         grossBurned += -total;
         break;

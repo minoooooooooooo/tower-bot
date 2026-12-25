@@ -1,4 +1,4 @@
-import { CHARACTERS, characterItemKey } from './character-store.js';
+import { CHARACTERS, characterItemKey, lockedCharacterIds } from './character-store.js';
 import { storeCatalog } from './store.js';
 
 /**
@@ -9,7 +9,8 @@ import { storeCatalog } from './store.js';
  *
  * Characters join the pool as `character:<id>` keys. Their tab stays
  * manager-only until the category is enabled in `/store-config`, at which point
- * members see the featured and owned ones.
+ * members see the featured and owned ones. A character with a pending order or
+ * a confirmed sale is locked out of every future shelf.
  */
 export function rotationEligibleItems(guildId) {
   const catalog = storeCatalog(guildId)
@@ -21,14 +22,16 @@ export function rotationEligibleItems(guildId) {
       price: Number(item.price),
     }));
 
-  const characters = CHARACTERS.filter((character) => Number(character.price) > 0).map(
-    (character) => ({
-      key: characterItemKey(character.id),
-      type: 'character',
-      name: character.name,
-      price: Number(character.price),
-    }),
-  );
+  const locked = lockedCharacterIds(guildId);
+
+  const characters = CHARACTERS.filter(
+    (character) => Number(character.price) > 0 && !locked.has(character.id),
+  ).map((character) => ({
+    key: characterItemKey(character.id),
+    type: 'character',
+    name: character.name,
+    price: Number(character.price),
+  }));
 
   return [...catalog, ...characters];
 }

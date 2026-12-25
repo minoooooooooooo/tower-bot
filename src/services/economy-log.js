@@ -138,6 +138,57 @@ export function logPurchase({ guildId, userId, itemName, itemKey, price, quantit
   });
 }
 
+/** A character order moved through the manual delivery flow (public log). */
+export function logCharacterOrder({
+  guildId,
+  kind,
+  userId,
+  characterName,
+  price = 0,
+  actorId = null,
+  cancelledByManager = false,
+}) {
+  const name = String(characterName ?? '').trim() || 'شخصية';
+  const amount = formatNumber(price);
+  let title;
+  let description;
+  let color;
+  let footer;
+
+  if (kind === 'delivered') {
+    title = '✅ تسليم شخصية';
+    description = `تم تسليم شخصية **${name}** إلى <@${userId}> مقابل **${amount}** عملة.`;
+    color = COLORS.primary;
+    footer = 'سجل الاقتصاد · شراء شخصية مكتمل';
+  } else if (kind === 'cancelled') {
+    title = '↩️ إلغاء طلب شخصية';
+    description = cancelledByManager
+      ? `المشرف <@${actorId}> ألغى طلب شخصية **${name}** لـ <@${userId}> وانرجعت له **${amount}** عملة.`
+      : `<@${userId}> ألغى طلب شخصية **${name}** وانرجعت له **${amount}** عملة.`;
+    color = COLORS.danger;
+    footer = 'سجل الاقتصاد · إلغاء واسترجاع';
+  } else {
+    title = '🎭 طلب شراء شخصية';
+    description =
+      `<@${userId}> طلب شخصية **${name}** مقابل **${amount}** عملة. ` +
+      'المبلغ محجوز لين المشرف يأكد التسليم.';
+    color = COLORS.warning;
+    footer = 'سجل الاقتصاد · حجز شراء شخصية';
+  }
+
+  return deliver(guildId, {
+    ...mentionMembers([userId, actorId]),
+    embeds: [
+      embed({
+        title,
+        description,
+        color,
+        footer,
+      }),
+    ],
+  });
+}
+
 /** A rental is about to lapse: remind the renter in the public log too. */
 export function logRentalReminder({ guildId, userId, itemName, itemKey, expiresAt, stageText }) {
   const name = String(itemName ?? '').trim() || String(itemKey ?? 'منتج');

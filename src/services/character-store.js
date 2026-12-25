@@ -6,6 +6,7 @@ import { config } from '../config.js';
 import { getDb } from '../lib/db.js';
 import { createLogger } from '../lib/logger.js';
 import { recordCoinTransaction } from './coin-ledger.js';
+import { repayCoinDebtInTransaction } from './coin-debt.js';
 import { WallpaperError } from './profile-backgrounds.js';
 import { settleProfile } from './profile-store.js';
 import { guildPrice } from './price-models.js';
@@ -451,20 +452,125 @@ export async function deleteCharacter(id) {
   return { id: text };
 }
 
-/* ── Buying ───────────────────────────────────────────────────────────────── */
+/* ── Character orders (manual delivery) ───────────────────────────────────── */
 
 /**
- * Charges for one character and records ownership. There is no delivery step:
- * the purchase row itself is the collection entry, so the purchase can commit
- * atomically with the balance change.
- *
- * `price` is the charged amount after this week's rotation discount; `listPrice`
- * and `discountPercent` are stored so the economy report can show granted
- * discounts exactly like a store purchase.
+ * Characters are not handed over at checkout. A member asks for one, the full
+ * price is held out of their balance, and the character is locked so nobody
+ * else can request it. A manager confirms delivery in the Store (the held coins
+ * become a final purchase) or either side cancels (the full amount returns).
+ * Orders live in `store_purchases` with status pending -> fulfilled | cancelled;
+ * the held ledger row keeps the purchase id in `detail.ledgerId` so confirming
+ * can turn it into the final `purchase` row without moving coins again.
  */
-export function buyCharacter({
+
+export const CHARACTER_ORDER_PENDING = 'pending';
+export const CHARACTER_ORDER_FULFILLED = 'fulfilled';
+export const CHARACTER_ORDER_CANCELLED = 'cancelled';
+
+function parseOrderDetail(text) {
+  if (!text) return {};
+
+  try {
+    const value = JSON.parse(text);
+    return value && typeof value === 'object' ? value : {};
+  } catch {
+    return {};
+  }
+}
+
+function mapOrder(row) {
+  if (!row) return null;
+
+  const detail = parseOrderDetail(row.detail);
+  const characterId =
+    detail.characterId ?? String(row.item_key ?? '').slice(CHARACTER_ITEM_PREFIX.length);
+
+  return {
+    id: Number(row.id),
+    guildId: row.guild_id,
+    userId: row.user_id,
+    userName: detail.userName ?? null,
+    characterId,
+    characterName: detail.characterName ?? null,
+    price: Number(row.price) || 0,
+    listPrice: Number(row.list_price ?? row.price) || 0,
+    discountPercent: Number(row.discount) || 0,
+    status: row.status,
+    ledgerId: detail.ledgerId ?? null,
+    createdAt: Number(row.created_at) || 0,
+    updatedAt: Number(row.updated_at) || 0,
+    confirmedAt: detail.confirmedAt ?? null,
+    confirmedBy: detail.confirmedBy ?? null,
+    cancelledAt: detail.cancelledAt ?? null,
+    cancelledBy: detail.cancelledBy ?? null,
+    cancelledByManager: Boolean(detail.cancelledByManager),
+  };
+}
+
+/** Every pending character order in the guild, oldest first. */
+export function pendingCharacterOrders(guildId) {
+  return getDb()
+    .prepare(
+      `SELECT * FROM store_purchases
+        WHERE guild_id = ? AND status = ? AND item_key LIKE 'character:%'
+        ORDER BY id ASC`,
+    )
+    .all(guildId, CHARACTER_ORDER_PENDING)
+    .map(mapOrder);
+}
+
+/** Confirmed character sales in the guild, keyed by character id. */
+export function characterSales(guildId) {
+  const rows = getDb()
+    .prepare(
+      `SELECT * FROM store_purchases
+        WHERE guild_id = ? AND status = ? AND item_key LIKE 'character:%'
+        ORDER BY id ASC`,
+    )
+    .all(guildId, CHARACTER_ORDER_FULFILLED);
+
+  const sales = new Map();
+
+  for (const row of rows) {
+    const order = mapOrder(row);
+    if (order.characterId && !sales.has(order.characterId)) sales.set(order.characterId, order);
+  }
+
+  return sales;
+}
+
+/**
+ * Character ids that can no longer join a weekly shelf: pending orders are
+ * locked and confirmed sales are owned forever. Used by the rotation pool.
+ */
+export function lockedCharacterIds(guildId) {
+  const rows = getDb()
+    .prepare(
+      `SELECT DISTINCT item_key FROM store_purchases
+        WHERE guild_id = ? AND status IN (?, ?) AND item_key LIKE 'character:%'`,
+    )
+    .all(guildId, CHARACTER_ORDER_PENDING, CHARACTER_ORDER_FULFILLED);
+
+  const ids = new Set();
+
+  for (const row of rows) {
+    const id = String(row.item_key ?? '').slice(CHARACTER_ITEM_PREFIX.length);
+    if (id) ids.add(id);
+  }
+
+  return ids;
+}
+
+/**
+ * Holds the price and creates a pending order. The membership/ownership check
+ * runs inside the same transaction as the coin hold, so two buyers can never
+ * both reserve the same character.
+ */
+export function requestCharacterPurchase({
   guildId,
   userId,
+  userName = null,
   characterId,
   price: chargedPrice = null,
   listPrice = null,
@@ -474,16 +580,11 @@ export function buyCharacter({
 
   if (!character) return { ok: false, reason: 'unknown' };
 
-  if (ownedCharacterIds(guildId, userId).has(character.id)) {
-    return { ok: false, reason: 'limit', character };
-  }
-
   settleProfile(guildId, userId);
 
   const db = getDb();
   const now = Date.now();
-  // Manifest prices are list prices; the guild's price model scales them, then
-  // this week's rotation quote (when the caller passes one) applies on top.
+  const key = characterItemKey(character.id);
   const basePrice = guildPrice(guildId, character.price);
   const price =
     chargedPrice === null
@@ -491,11 +592,34 @@ export function buyCharacter({
       : Math.max(0, Math.trunc(Number(chargedPrice) || 0));
   const list =
     listPrice === null ? basePrice : Math.max(0, Math.trunc(Number(listPrice) || 0));
-  const key = characterItemKey(character.id);
+  const percent = Math.max(0, Math.trunc(Number(discountPercent) || 0));
 
   db.exec('BEGIN');
 
   try {
+    const existing = db
+      .prepare(
+        `SELECT * FROM store_purchases
+          WHERE guild_id = ? AND item_key = ? AND status IN (?, ?)
+          ORDER BY id DESC LIMIT 1`,
+      )
+      .get(guildId, key, CHARACTER_ORDER_PENDING, CHARACTER_ORDER_FULFILLED);
+
+    if (existing) {
+      db.exec('ROLLBACK');
+
+      if (existing.status === CHARACTER_ORDER_PENDING) {
+        return {
+          ok: false,
+          reason: 'reserved',
+          character,
+          order: mapOrder(existing),
+        };
+      }
+
+      return { ok: false, reason: 'sold', character };
+    }
+
     const row = db
       .prepare('SELECT coins FROM profiles WHERE guild_id = ? AND user_id = ?')
       .get(guildId, userId);
@@ -512,12 +636,19 @@ export function buyCharacter({
       ).run(price, now, guildId, userId);
     }
 
+    const detail = {
+      characterId: character.id,
+      characterName: character.name,
+      userName: userName ?? null,
+      requestedAt: now,
+    };
+
     const info = db
       .prepare(
         `INSERT INTO store_purchases
-           (guild_id, user_id, item_key, price, list_price, discount, status, detail,
+           (guild_id, user_id, item_key, price, list_price, discount, status, mode, detail,
             created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, 'fulfilled', ?, ?, ?)`,
+         VALUES (?, ?, ?, ?, ?, ?, ?, 'permanent', ?, ?, ?)`,
       )
       .run(
         guildId,
@@ -525,50 +656,268 @@ export function buyCharacter({
         key,
         price,
         list,
-        Math.max(0, Math.trunc(Number(discountPercent) || 0)),
-        JSON.stringify({ characterId: character.id, characterName: character.name }),
+        percent,
+        CHARACTER_ORDER_PENDING,
+        JSON.stringify(detail),
         now,
         now,
       );
 
+    const purchaseId = Number(info.lastInsertRowid);
+
+    // Mark the guild as past the one-time legacy rollback before any new order
+    // can be confirmed. Otherwise a brand-new guild without a store_settings
+    // row could have this confirmed sale refunded on the next restart.
+    db.prepare(
+      `INSERT INTO store_settings (guild_id, character_orders_migrated, updated_at)
+       VALUES (?, 1, ?)
+       ON CONFLICT (guild_id) DO UPDATE SET
+         character_orders_migrated = 1,
+         updated_at = excluded.updated_at`,
+    ).run(guildId, now);
+
     if (price > 0) {
-      recordCoinTransaction({
+      const ledgerId = recordCoinTransaction({
         guildId,
         userId,
         amount: -price,
         balanceAfter: balance - price,
-        type: 'purchase',
+        type: 'purchase_hold',
         actorId: userId,
         detail: {
-          purchaseId: Number(info.lastInsertRowid),
+          purchaseId,
           itemKey: key,
           itemName: character.name,
           itemType: 'character',
           quantity: 1,
           unitPrice: price,
           listUnitPrice: list,
-          discountPercent: Math.max(0, Math.trunc(Number(discountPercent) || 0)),
+          discountPercent: percent,
           discountAmount: Math.max(0, list - price),
         },
+      });
+
+      detail.ledgerId = ledgerId;
+
+      db.prepare('UPDATE store_purchases SET detail = ? WHERE id = ?').run(
+        JSON.stringify(detail),
+        purchaseId,
+      );
+    }
+
+    db.exec('COMMIT');
+
+    logger.info(
+      `Character order: ${userId} requested ${character.id} for ${price} coins in ${guildId} (order ${purchaseId})`,
+    );
+
+    return {
+      ok: true,
+      character,
+      order: mapOrder(
+        db.prepare('SELECT * FROM store_purchases WHERE id = ?').get(purchaseId),
+      ),
+      price,
+      listPrice: list,
+      discountPercent: percent,
+      balance: balance - price,
+      purchaseId,
+    };
+  } catch (error) {
+    db.exec('ROLLBACK');
+    logger.error(`Could not request character ${character.id} for ${userId}`, error);
+    return { ok: false, reason: 'database', character };
+  }
+}
+
+/** Manager confirms delivery: the pending order becomes owned, held coins stay spent. */
+export function confirmCharacterOrder({ guildId, orderId, actorId = null }) {
+  const id = Math.trunc(Number(orderId));
+
+  if (!Number.isFinite(id) || id <= 0) return { ok: false, reason: 'unknown' };
+
+  const db = getDb();
+  const now = Date.now();
+
+  db.exec('BEGIN');
+
+  try {
+    const row = db
+      .prepare(
+        `SELECT * FROM store_purchases
+          WHERE id = ? AND guild_id = ? AND status = ? AND item_key LIKE 'character:%'`,
+      )
+      .get(id, guildId, CHARACTER_ORDER_PENDING);
+
+    if (!row) {
+      db.exec('ROLLBACK');
+      return { ok: false, reason: 'unknown' };
+    }
+
+    const detail = parseOrderDetail(row.detail);
+    detail.confirmedBy = actorId;
+    detail.confirmedAt = now;
+    detail.deliveredAt = now;
+
+    db.prepare(
+      `UPDATE store_purchases
+          SET status = ?, detail = ?, updated_at = ?
+        WHERE id = ? AND guild_id = ?`,
+    ).run(CHARACTER_ORDER_FULFILLED, JSON.stringify(detail), now, id, guildId);
+
+    if (detail.ledgerId) {
+      db.prepare(
+        `UPDATE coin_transactions
+            SET type = 'purchase', detail = ?
+          WHERE id = ? AND guild_id = ? AND type = 'purchase_hold'`,
+      ).run(
+        JSON.stringify({
+          purchaseId: id,
+          itemKey: row.item_key,
+          itemName: detail.characterName ?? null,
+          itemType: 'character',
+          quantity: 1,
+          unitPrice: Number(row.price) || 0,
+          listUnitPrice: Number(row.list_price ?? row.price) || 0,
+          discountPercent: Number(row.discount) || 0,
+          discountAmount: Math.max(
+            0,
+            (Number(row.list_price ?? row.price) || 0) - (Number(row.price) || 0),
+          ),
+        }),
+        Number(detail.ledgerId),
+        guildId,
+      );
+    }
+
+    db.exec('COMMIT');
+
+    const order = mapOrder(
+      db.prepare('SELECT * FROM store_purchases WHERE id = ?').get(id),
+    );
+
+    logger.info(
+      `Character order ${id}: ${order.userId} received ${order.characterId} (confirmed by ${actorId}) in ${guildId}`,
+    );
+
+    return {
+      ok: true,
+      order,
+      character: characterById(order.characterId),
+      buyerId: order.userId,
+      buyerName: order.userName,
+      characterName: order.characterName ?? characterById(order.characterId)?.name ?? order.characterId,
+      price: order.price,
+    };
+  } catch (error) {
+    db.exec('ROLLBACK');
+    logger.error(`Could not confirm character order ${id}`, error);
+    return { ok: false, reason: 'database' };
+  }
+}
+
+/** Buyer or manager cancels a pending order; the full held amount is refunded. */
+export function cancelCharacterOrder({ guildId, orderId, actorId = null, manager = false }) {
+  const id = Math.trunc(Number(orderId));
+
+  if (!Number.isFinite(id) || id <= 0) return { ok: false, reason: 'unknown' };
+
+  const db = getDb();
+  const now = Date.now();
+
+  db.exec('BEGIN');
+
+  try {
+    const row = db
+      .prepare(
+        `SELECT * FROM store_purchases
+          WHERE id = ? AND guild_id = ? AND status = ? AND item_key LIKE 'character:%'`,
+      )
+      .get(id, guildId, CHARACTER_ORDER_PENDING);
+
+    if (!row) {
+      db.exec('ROLLBACK');
+      return { ok: false, reason: 'unknown' };
+    }
+
+    if (!manager && String(row.user_id) !== String(actorId ?? '')) {
+      db.exec('ROLLBACK');
+      return { ok: false, reason: 'permission' };
+    }
+
+    const detail = parseOrderDetail(row.detail);
+    detail.cancelledBy = actorId;
+    detail.cancelledAt = now;
+    detail.cancelledByManager = Boolean(manager);
+
+    db.prepare(
+      `UPDATE store_purchases
+          SET status = ?, detail = ?, updated_at = ?
+        WHERE id = ? AND guild_id = ?`,
+    ).run(CHARACTER_ORDER_CANCELLED, JSON.stringify(detail), now, id, guildId);
+
+    const refund = Math.max(0, Number(row.price) || 0);
+    const character = characterById(detail.characterId);
+    const characterName = detail.characterName ?? character?.name ?? null;
+
+    if (refund > 0) {
+      db.prepare(
+        'UPDATE profiles SET coins = coins + ?, updated_at = ? WHERE guild_id = ? AND user_id = ?',
+      ).run(refund, now, guildId, row.user_id);
+
+      const balanceRow = db
+        .prepare('SELECT coins FROM profiles WHERE guild_id = ? AND user_id = ?')
+        .get(guildId, row.user_id);
+      const balance = Number(balanceRow?.coins) || 0;
+
+      recordCoinTransaction({
+        guildId,
+        userId: row.user_id,
+        amount: refund,
+        balanceAfter: balance,
+        type: 'purchase_release',
+        actorId,
+        detail: {
+          purchaseId: id,
+          orderId: id,
+          itemKey: row.item_key,
+          itemName: characterName,
+          itemType: 'character',
+          refund,
+          cancelledByManager: Boolean(manager),
+        },
+      });
+
+      repayCoinDebtInTransaction(db, guildId, row.user_id, {
+        now,
+        detail: { source: 'character_order_cancel', purchaseId: id },
       });
     }
 
     db.exec('COMMIT');
 
-    logger.info(`Character: ${userId} bought ${character.id} for ${price} coins in ${guildId}`);
+    const order = mapOrder(
+      db.prepare('SELECT * FROM store_purchases WHERE id = ?').get(id),
+    );
+
+    logger.info(
+      `Character order ${id}: cancelled by ${actorId} (${manager ? 'manager' : 'buyer'}), refunded ${refund} to ${order.userId} in ${guildId}`,
+    );
 
     return {
       ok: true,
-      character,
-      price,
-      listPrice: list,
-      discountPercent: Math.max(0, Math.trunc(Number(discountPercent) || 0)),
-      balance: balance - price,
-      purchaseId: Number(info.lastInsertRowid),
+      order,
+      refund,
+      price: refund,
+      buyerId: order.userId,
+      buyerName: order.userName,
+      characterId: order.characterId,
+      characterName,
+      cancelledByManager: Boolean(manager),
     };
   } catch (error) {
     db.exec('ROLLBACK');
-    logger.error(`Could not charge ${userId} for character ${character.id}`, error);
-    return { ok: false, reason: 'database', character };
+    logger.error(`Could not cancel character order ${id}`, error);
+    return { ok: false, reason: 'database' };
   }
 }

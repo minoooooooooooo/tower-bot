@@ -28,23 +28,20 @@ import {
 } from '../services/auctions.js';
 import {
   CHARACTERS,
-  buyCharacter,
+  cancelCharacterOrder,
   characterArtUrl,
+  characterById,
   characterItemKey,
+  characterSales,
+  confirmCharacterOrder,
   createCharacter,
   deleteCharacter,
   ownedCharacterIds,
+  pendingCharacterOrders,
+  requestCharacterPurchase,
   updateCharacter,
 } from '../services/character-store.js';
-import {
-  MAX_RESERVE_PRICE,
-  pendingReservationFor,
-  pendingReservations,
-  renameReservation,
-  reservationSettings,
-  reserveCharacter,
-  setReservationSettings,
-} from '../services/character-reservations.js';
+import { logCharacterOrder } from '../services/economy-log.js';
 import {
   getProfile,
   profileLevel,
@@ -385,9 +382,14 @@ function shapeBackground(
   };
 }
 
-function shapeCharacter(character, owned, guildId, shelf = null) {
+function shapeCharacter(
+  character,
+  { owned = false, soldTo = null, order = null, viewerId = null, guildId, shelf = null } = {},
+) {
   const percent = shelfDiscount(shelf, `character:${character.id}`);
   const base = guildPrice(guildId, character.price);
+  const reserved = Boolean(order && !owned);
+  const sold = Boolean(soldTo && !owned && !reserved);
 
   return {
     id: character.id,
@@ -397,7 +399,16 @@ function shapeCharacter(character, owned, guildId, shelf = null) {
     discount: percent,
     rarity: rarityFor(character.price),
     art: characterArtUrl(character.id),
-    owned: owned.has(character.id),
+    owned,
+    // Pending manual delivery: shown as «محجوزة» to everyone until the manager
+    // confirms or either side cancels.
+    reserved,
+    reservedByMe: reserved && String(order.userId) === String(viewerId),
+    orderId: reserved ? order.id : null,
+    buyerName: reserved ? order.userName : sold ? soldTo.userName : null,
+    // Confirmed sale to someone else: stays visible with «مباعة» for the rest
+    // of the current shelf week and is excluded from next week's rotation.
+    sold,
   };
 }
 
@@ -434,9 +445,16 @@ export async function storefront(client, guild, member, user) {
   const customArt = hasCustom ? await customPreview(guildId, userId) : null;
   const canUploadCustom = manager || hasCustom || level >= CUSTOM_LEVEL;
   const ownedCharacters = ownedCharacterIds(guildId, userId);
-  const reserveSettings = manager ? reservationSettings(guildId) : null;
-  const myReservation = manager ? pendingReservationFor(guildId, userId) : null;
-  const managerReservations = manager ? pendingReservations(guildId) : [];
+  const pendingOrders = pendingCharacterOrders(guildId);
+  const pendingByCharacter = new Map();
+
+  for (const order of pendingOrders) {
+    if (order.characterId && !pendingByCharacter.has(order.characterId)) {
+      pendingByCharacter.set(order.characterId, order);
+    }
+  }
+
+  const salesByCharacter = characterSales(guildId);
   const rentedKeys = new Set(rentals.keys());
 
   // The visibility layer: owned and rented items always pass, the always-
@@ -520,10 +538,27 @@ export async function storefront(client, guild, member, user) {
         if (manager) return true;
         if (ownedCharacters.has(character.id)) return true;
 
+        const order = pendingByCharacter.get(character.id);
+
+        // A buyer always sees their own pending request, even if the shelf
+        // changed while it waited.
+        if (order && String(order.userId) === String(userId)) return true;
+
+        // Everyone else sees a pending or sold character while it is still on
+        // this week's shelf; next week's pick excludes it.
         const key = characterItemKey(character.id);
 
         return Boolean(shelf && (shelf.keys.has(key) || shelf.forced.has(key)));
-      }).map((character) => shapeCharacter(character, ownedCharacters, guildId, shelf))
+      }).map((character) =>
+        shapeCharacter(character, {
+          owned: ownedCharacters.has(character.id),
+          soldTo: salesByCharacter.get(character.id) ?? null,
+          order: pendingByCharacter.get(character.id) ?? null,
+          viewerId: userId,
+          guildId,
+          shelf,
+        }),
+      )
     : [];
 
   return {
@@ -575,18 +610,21 @@ export async function storefront(client, guild, member, user) {
       .map((item) => shapeItem(item, counts, { rentals, shelf })),
     backgrounds,
     characters,
-    // Null for non-managers on purpose: the reservation tools are manager-only,
-    // even when the Characters tab itself is visible for featured characters.
-    reserve: manager
-      ? {
-          enabled: reserveSettings.enabled,
-          price: reserveSettings.price,
-          basePrice: reserveSettings.basePrice,
-          hasPending: Boolean(myReservation),
-          reservation: myReservation,
-          pendingCount: managerReservations.length,
-          reservations: managerReservations,
-        }
+    // Manager-only list of pending character orders. Delivery and cancellation
+    // happen in the Store itself (no admin panel tab), so the Characters tab
+    // gets one always-visible management card.
+    characterOrders: manager
+      ? pendingOrders.map((order) => ({
+          id: order.id,
+          characterId: order.characterId,
+          characterName:
+            order.characterName ?? characterById(order.characterId)?.name ?? order.characterId,
+          price: order.price,
+          userId: order.userId,
+          userName: order.userName ?? 'عضو',
+          createdAt: order.createdAt,
+          art: order.characterId ? characterArtUrl(order.characterId) : null,
+        }))
       : null,
   };
 }
@@ -999,7 +1037,7 @@ export async function adminBackground({
 
 /* ── Characters ───────────────────────────────────────────────────────────── */
 
-/** Charges for one character from the Characters tab. */
+/** Requests one character from the Characters tab; the price is held until a manager confirms. */
 export async function buyCharacterFromActivity({ client, guildId, user, characterId }) {
   const context = await guildContext(client, guildId, user.id);
 
@@ -1041,18 +1079,65 @@ export async function buyCharacterFromActivity({ client, guildId, user, characte
     { mode: 'permanent' },
   );
 
-  return buyCharacter({
+  const result = requestCharacterPurchase({
     guildId: context.guild.id,
     userId: user.id,
+    userName: context.member.displayName || user.global_name || user.username,
     characterId: character.id,
     price: quote.unitPrice,
     listPrice: quote.listPrice,
     discountPercent: quote.percent,
   });
+
+  if (!result.ok) {
+    if (result.reason === 'reserved') {
+      return {
+        ...result,
+        message: 'هذي الشخصية محجوزة عند عضو ثاني. ما تقدر تطلبها الحين.',
+      };
+    }
+
+    if (result.reason === 'sold') {
+      return { ...result, message: 'هذي الشخصية انباعت وما عادت تتطرح.' };
+    }
+
+    return result;
+  }
+
+  void logCharacterOrder({
+    guildId: context.guild.id,
+    kind: 'requested',
+    userId: user.id,
+    characterName: character.name,
+    price: result.price,
+  });
+
+  return { ...result, pending: true };
 }
 
-/** Creates or renames the caller's paid character reservation. */
-export async function reserveFromActivity({ client, guildId, user, action = 'create', id = null, name = null }) {
+/* ── Character orders (manual delivery) ───────────────────────────────────── */
+
+async function notifyBuyer(client, userId, content) {
+  if (!client || !userId) return false;
+
+  try {
+    const target =
+      (await client.users?.fetch?.(String(userId)).catch(() => null)) ??
+      client.users?.cache?.get?.(String(userId)) ??
+      null;
+
+    if (!target?.send) return false;
+
+    await target.send({ content, allowedMentions: { parse: [] } });
+    return true;
+  } catch (error) {
+    logger.warn(`Could not DM character order update to ${userId}: ${error?.message ?? error}`);
+    return false;
+  }
+}
+
+/** Manage Server only: confirms delivery of a pending character order. */
+export async function confirmCharacterFromActivity({ client, guildId, user, orderId }) {
   const context = await guildContext(client, guildId, user.id);
 
   if (context.error === 'guild') {
@@ -1063,25 +1148,102 @@ export async function reserveFromActivity({ client, guildId, user, action = 'cre
     return { ok: false, reason: 'member', message: 'إنت مو عضو في هذا السيرفر.' };
   }
 
-  if (action === 'update') {
-    return renameReservation({
-      guildId: context.guild.id,
-      userId: user.id,
-      id,
-      name,
-    });
+  if (!context.member.permissions?.has?.(PermissionFlagsBits.ManageGuild)) {
+    return {
+      ok: false,
+      reason: 'permission',
+      message: 'تحتاج **إدارة السيرفر** عشان تأكد تسليم الشخصيات.',
+    };
   }
 
-  if (action !== 'create') {
-    return { ok: false, reason: 'action', message: 'إجراء الحجز مو معروف.' };
-  }
-
-  return reserveCharacter({
+  const result = confirmCharacterOrder({
     guildId: context.guild.id,
-    userId: user.id,
-    userName: context.member.displayName || user.global_name || user.username,
-    name,
+    orderId,
+    actorId: user.id,
   });
+
+  if (!result.ok) {
+    return {
+      ...result,
+      message:
+        result.reason === 'unknown'
+          ? 'هذا الطلب مو موجود أو انتهى.'
+          : 'ما انأكد التسليم. جرّب مرة ثانية.',
+    };
+  }
+
+  void logCharacterOrder({
+    guildId: context.guild.id,
+    kind: 'delivered',
+    userId: result.buyerId,
+    characterName: result.characterName,
+    price: result.price,
+    actorId: user.id,
+  });
+
+  await notifyBuyer(
+    client,
+    result.buyerId,
+    `✅ تم تسليم شخصية **${result.characterName}** لك في متجر السيرفر.`,
+  );
+
+  return result;
+}
+
+/** Buyer or manager cancels a pending order; the full amount goes back to the buyer. */
+export async function cancelCharacterFromActivity({ client, guildId, user, orderId }) {
+  const context = await guildContext(client, guildId, user.id);
+
+  if (context.error === 'guild') {
+    return { ok: false, reason: 'guild', message: 'البوت مو موجود في هذا السيرفر.' };
+  }
+
+  if (context.error === 'member') {
+    return { ok: false, reason: 'member', message: 'إنت مو عضو في هذا السيرفر.' };
+  }
+
+  const manager = Boolean(context.member.permissions?.has?.(PermissionFlagsBits.ManageGuild));
+  const result = cancelCharacterOrder({
+    guildId: context.guild.id,
+    orderId,
+    actorId: user.id,
+    manager,
+  });
+
+  if (!result.ok) {
+    return {
+      ...result,
+      message:
+        result.reason === 'permission'
+          ? 'ما تقدر تلغي طلب عضو ثاني.'
+          : result.reason === 'unknown'
+            ? 'هذا الطلب مو موجود أو انتهى.'
+            : 'ما انلغى الطلب. جرّب مرة ثانية.',
+    };
+  }
+
+  void logCharacterOrder({
+    guildId: context.guild.id,
+    kind: 'cancelled',
+    userId: result.buyerId,
+    characterName: result.characterName,
+    price: result.refund,
+    actorId: user.id,
+    cancelledByManager: manager,
+  });
+
+  const refund = Number(result.refund || 0).toLocaleString('en-US');
+  const buyerIsActor = String(result.buyerId) === String(user.id);
+  const content =
+    manager && !buyerIsActor
+      ? `↩️ انلغى طلب شخصية **${result.characterName}** من الإدارة وانرجعت لك ${refund} كوينز.`
+      : result.refund > 0
+        ? `↩️ انلغى طلب شخصية **${result.characterName}** وانرجعت لك ${refund} كوينز.`
+        : `↩️ انلغى طلب شخصية **${result.characterName}**.`;
+
+  await notifyBuyer(client, result.buyerId, content);
+
+  return result;
 }
 
 /** Manage Server only: add, edit or delete a character. */
@@ -1179,44 +1341,3 @@ export async function adminCharacter({
   }
 }
 
-/** Manage Server only: reserve price and whether the option is visible. */
-export async function adminReserve({ client, guildId, user, enabled, price }) {
-  const context = await guildContext(client, guildId, user.id);
-
-  if (context.error === 'guild') {
-    return { ok: false, reason: 'guild', message: 'البوت مو موجود في هذا السيرفر.' };
-  }
-
-  if (context.error === 'member') {
-    return { ok: false, reason: 'member', message: 'إنت مو عضو في هذا السيرفر.' };
-  }
-
-  if (!context.member.permissions?.has?.(PermissionFlagsBits.ManageGuild)) {
-    return {
-      ok: false,
-      reason: 'permission',
-      message: 'تحتاج **إدارة السيرفر** عشان تعدّل المتجر.',
-    };
-  }
-
-  let priceValue;
-
-  if (price !== null && price !== undefined) {
-    priceValue = Math.trunc(Number(price));
-
-    if (!Number.isInteger(priceValue) || priceValue < 0 || priceValue > MAX_RESERVE_PRICE) {
-      return {
-        ok: false,
-        reason: 'price',
-        message: `السعر لازم يكون رقم صحيح من 0 إلى ${MAX_RESERVE_PRICE}.`,
-      };
-    }
-  }
-
-  const settings = setReservationSettings(context.guild.id, {
-    enabled: enabled === undefined ? undefined : Boolean(enabled),
-    price: priceValue,
-  });
-
-  return { ok: true, reserve: { enabled: settings.enabled, price: settings.basePrice, memberPrice: settings.price } };
-}

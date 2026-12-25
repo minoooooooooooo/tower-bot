@@ -77,6 +77,8 @@ const REASONS = {
   owned: 'عندك هذا العنصر دائمًا، فما تحتاج تأجره.',
   'not-rented': 'ما عندك إيجار شغّال لهذا العنصر.',
   hidden: 'هذي القطعة مو معروضة هذا الأسبوع. رف جديد كل جمعة.',
+  reserved: 'هذي الشخصية محجوزة عند عضو ثاني. ما تقدر تطلبها الحين.',
+  sold: 'هذي الشخصية انباعت وما عادت تتطرح.',
   permission: 'البوت ما عنده الصلاحية المطلوبة.',
   delivery: 'ديسكورد رفض العملية، ورجّعنا كوينزك.',
   guild: 'البوت مو في هذا السيرفر.',
@@ -528,7 +530,6 @@ async function bidFromSheet() {
 
 function renderTabs() {
   const data = state.data;
-  const reserve = data.reserve ?? {};
   const manager = Boolean(data.canManage);
   const characterCount = data.characters?.length ?? 0;
   // Managers always get the tab tools; members get it only when the manager
@@ -544,10 +545,7 @@ function renderTabs() {
     emoji: data.items.filter((item) => item.type === 'emoji').length,
     extras: data.items.filter((item) => EXTRA_TYPES.has(item.type)).length,
     background: data.backgrounds.length,
-    character: charactersVisible
-      ? characterCount +
-        (manager ? (reserve.hasPending ? 1 : 0) + (reserve.enabled ? 1 : 0) + 2 : 0)
-      : 0,
+    character: charactersVisible ? characterCount + (manager ? 2 : 0) : 0,
   };
 
   const visible = TABS.filter(
@@ -776,14 +774,22 @@ function wireItemCards() {
 function characterCard(character) {
   const badge = character.owned
     ? '<span class="badge owned">مملوكة</span>'
-    : character.price === 0
-      ? '<span class="badge">مجانية</span>'
-      : '';
+    : character.reserved
+      ? '<span class="badge equipped">محجوزة</span>'
+      : character.sold
+        ? '<span class="badge rented">مباعة</span>'
+        : character.price === 0
+          ? '<span class="badge">مجانية</span>'
+          : '';
   const price = character.owned
     ? '<span class="price free">مملوكة</span>'
-    : character.price > 0
-      ? priceMarkup(character.price, character.basePrice, character.discount)
-      : '<span class="price free">مجانية</span>';
+    : character.reserved
+      ? `<span class="price free">${character.reservedByMe ? 'طلبك معلّق' : 'محجوزة'}</span>`
+      : character.sold
+        ? '<span class="price free">مباعة</span>'
+        : character.price > 0
+          ? priceMarkup(character.price, character.basePrice, character.discount)
+          : '<span class="price free">مجانية</span>';
 
   return `<button class="card character-card rarity-${character.rarity}" data-character="${escapeHtml(character.id)}">
     <div class="art portrait">
@@ -810,70 +816,26 @@ function addCharacterCard() {
   </button>`;
 }
 
-function reserveSettingsCard(reserve) {
-  return `<button class="card add-card" id="reserve-settings">
+function characterOrdersCard(count) {
+  return `<button class="card add-card" id="character-orders">
     <div class="art portrait">${glyph('character')}</div>
     <div class="card-body">
-      <h3>إعدادات الحجز</h3>
-      <span class="card-meta">إدارة السيرفر · ${reserve.enabled ? 'ظاهر' : 'مخفي'}</span>
-      <span class="price free">${reserve.price > 0 ? `${format(reserve.price)} كوينز` : 'مجاني'}</span>
-    </div>
-  </button>`;
-}
-
-function reservationsCard(count) {
-  return `<button class="card add-card" id="character-reservations">
-    <div class="art portrait">${glyph('character')}</div>
-    <div class="card-body">
-      <h3>الحجوزات</h3>
+      <h3>طلبات الشخصيات</h3>
       <span class="card-meta">إدارة السيرفر</span>
       <span class="price free">${format(count)} معلّق</span>
     </div>
   </button>`;
 }
 
-function myReservationCard(reservation) {
-  return `<button class="card character-card rarity-epic" id="character-my-reservation">
-    <div class="art portrait">${glyph('character')}
-      <span class="rarity">حجز</span>
-      <span class="badge equipped">معلّق</span>
-    </div>
-    <div class="card-body">
-      <h3>${escapeHtml(reservation.name)}</h3>
-      <span class="card-meta">حجزك</span>
-      <span class="price free">اضغط لتغيير الاسم</span>
-    </div>
-  </button>`;
-}
-
-function reserveCard(price) {
-  return `<button class="card character-card rarity-rare" id="character-reserve">
-    <div class="art portrait">${glyph('character')}
-      <span class="rarity">حجز</span>
-    </div>
-    <div class="card-body">
-      <h3>احجز شخصيتك</h3>
-      <span class="card-meta">اختر اسم</span>
-      <span class="price ${price > 0 ? '' : 'free'}">${price > 0 ? `${coinSvg()}<span>${format(price)}</span>` : 'مجاني'}</span>
-    </div>
-  </button>`;
-}
-
 function renderCharacters() {
   const data = state.data;
-  const reserve = data.reserve ?? {};
+  const orders = data.characterOrders ?? [];
   const list = data.characters ?? [];
   const grid = $('#grid');
   const empty = $('#empty');
   const cards = [];
 
-  if (data.canManage) {
-    cards.push(addCharacterCard(), reserveSettingsCard(reserve));
-    cards.push(reservationsCard(reserve.pendingCount ?? 0));
-  }
-
-  if (reserve.hasPending) cards.push(myReservationCard(reserve.reservation));
-  else if (reserve.enabled) cards.push(reserveCard(reserve.price));
+  if (data.canManage) cards.push(addCharacterCard(), characterOrdersCard(orders.length));
 
   cards.push(...list.map(characterCard));
 
@@ -895,10 +857,7 @@ function renderCharacters() {
   }
 
   $('#add-character')?.addEventListener('click', openCharacterCreator);
-  $('#reserve-settings')?.addEventListener('click', openReserveSettings);
-  $('#character-reservations')?.addEventListener('click', openReservationsSheet);
-  $('#character-reserve')?.addEventListener('click', openReserveSheet);
-  $('#character-my-reservation')?.addEventListener('click', openReserveSheet);
+  $('#character-orders')?.addEventListener('click', openCharacterOrdersSheet);
 }
 
 function wireBackgroundCards() {
@@ -1781,33 +1740,52 @@ async function buyBackground(background, mode = 'permanent') {
 /* ── Character sheets ─────────────────────────────────────────────────────── */
 
 function openCharacterSheet(character) {
-  openSheet(
-    {
-      ...character,
-      type: 'character',
-      summary: character.owned
-        ? 'هذي الشخصية في مجموعتك.'
-        : character.price > 0
-          ? 'اشتر هذي الشخصية مرة وحدة وخلها في مجموعتك. الشخصيات ما تحتاج مستوى.' +
-            (character.discount > 0 && character.basePrice > character.price
-              ? ` عليها خصم ${format(character.discount)}% هذا الأسبوع بدل ${format(character.basePrice)}.`
-              : '')
-          : 'هذي الشخصية مجانية، خذها.',
-    },
-    'character',
-  );
+  const manager = Boolean(state.data.canManage);
+  const reservedByMe = Boolean(character.reserved && character.reservedByMe);
+  let summary;
+
+  if (character.owned) {
+    summary = 'هذي الشخصية في مجموعتك.';
+  } else if (character.reserved) {
+    summary = reservedByMe
+      ? 'طلبت هذي الشخصية. المبلغ محجوز من رصيدك لين المشرف يأكد التسليم، وتقدر تلغي الطلب وترجع لك الكوينز كاملة.'
+      : `هذي الشخصية محجوزة${character.buyerName ? ` عند ${character.buyerName}` : ''} بانتظار تأكيد التسليم.`;
+  } else if (character.sold) {
+    summary = 'هذي الشخصية انباعت هذا الأسبوع.';
+  } else if (character.price > 0) {
+    summary =
+      'اطلب هذي الشخصية. المبلغ ينحجز من رصيدك، والمشرف يسلمها بعدها. الشخصيات ما تحتاج مستوى.';
+  } else {
+    summary = 'هذي الشخصية مجانية.';
+  }
+
+  openSheet({ ...character, type: 'character', summary }, 'character');
 
   if (character.owned) {
     setAction('مملوكة', { disabled: true, secondary: true });
+  } else if (character.reserved) {
+    if (reservedByMe) {
+      setAction('إلغاء الطلب واسترجاع الكوينز', {
+        onClick: () => runCharacterOrderAction('cancel', character.orderId, character.name),
+      });
+    } else if (manager && character.orderId) {
+      setAction('تأكيد التسليم', {
+        onClick: () => runCharacterOrderAction('confirm', character.orderId, character.name),
+      });
+    } else {
+      setAction('محجوزة', { disabled: true, secondary: true });
+    }
+  } else if (character.sold) {
+    setAction('مباعة', { disabled: true, secondary: true });
   } else if (character.price > 0) {
     const short = balanceNote(character.price);
 
-    setAction(`شراء · ${format(character.price)} كوينز`, {
+    setAction(`طلب شراء · ${format(character.price)} كوينز`, {
       disabled: short,
       onClick: () => buyCharacter(character),
     });
   } else {
-    setAction('خذها مجانًا', { onClick: () => buyCharacter(character) });
+    setAction('اطلبها مجانًا', { onClick: () => buyCharacter(character) });
   }
 
   if (state.data.canManage) addCharacterAdminControls(character);
@@ -1821,7 +1799,7 @@ async function buyCharacter(character) {
 
   if (state.busy) return;
   state.busy = true;
-  setAction('ننفّذ…', { disabled: true });
+  setAction('نرسل الطلب…', { disabled: true });
 
   try {
     const result = await api('/api/character/buy', {
@@ -1837,8 +1815,50 @@ async function buyCharacter(character) {
 
     state.data.balance = result.balance ?? state.data.balance;
     closeSheet();
-    toast(`${character.name} انضافت لمجموعتك.`, 'good');
+    toast(`${character.name} انطلب. المبلغ محجوز لين تأكيد التسليم.`, 'good');
     await loadStore();
+  } catch (error) {
+    setNote(error.message, 'error');
+    state.busy = false;
+  }
+}
+
+async function runCharacterOrderAction(kind, orderId, name) {
+  if (state.demo) {
+    toast('وضع العرض — افتح المتجر من ديسكورد لإدارة الطلبات.', 'error');
+    return;
+  }
+
+  if (state.busy || !orderId) return;
+
+  const wasOrders = state.sheet?.item?.id === 'character-orders';
+  state.busy = true;
+  setNote(kind === 'confirm' ? 'نأكد التسليم…' : 'نلغي الطلب…');
+
+  try {
+    const result = await api(
+      kind === 'confirm' ? '/api/character/confirm' : '/api/character/cancel',
+      { method: 'POST', body: { guildId: state.guildId, orderId } },
+    );
+
+    state.busy = false;
+
+    if (!result.ok) {
+      setNote(result.message || REASONS[result.reason] || 'ما تمت العملية.', 'error');
+      return;
+    }
+
+    closeSheet();
+    toast(
+      kind === 'confirm'
+        ? `تم تسليم ${name}.`
+        : result.refund > 0
+          ? `انلغى طلب ${name} وانرجعت ${format(result.refund)} كوينز.`
+          : `انلغى طلب ${name}.`,
+      'good',
+    );
+    await loadStore();
+    if (wasOrders) openCharacterOrdersSheet();
   } catch (error) {
     setNote(error.message, 'error');
     state.busy = false;
@@ -2109,186 +2129,19 @@ async function deleteCharacterAdmin(character, button) {
   }
 }
 
-function openReserveSettings() {
-  const reserve = state.data.reserve ?? { enabled: true, price: 100 };
+function openCharacterOrdersSheet() {
+  const list = state.data.characterOrders ?? [];
 
   openSheet(
     {
-      id: 'reserve-settings',
+      id: 'character-orders',
       type: 'character',
-      name: 'إعدادات الحجز',
-      rarity: 'rare',
-      art: null,
-      summary:
-        'الأعضاء يدفعون هذا السعر عشان يحجزون اسم شخصية. إذا خفيت الخيار تنشال بطاقته من المتجر، والحجوزات المعلّقة تبقى تقدر تغيّر اسمها.',
-    },
-    'character',
-  );
-
-  sheetEls.rarity.textContent = 'إدارة السيرفر';
-  sheetEls.rarity.style.color = 'var(--gold)';
-
-  sheetEls.controls.innerHTML = `<div class="field">
-      <label for="reserve-price">السعر الأساسي (كوينز، يتضاعف حسب نموذج الأسعار)</label>
-      <input id="reserve-price" type="number" min="0" max="100000" value="${Number(reserve.basePrice ?? reserve.price) || 0}">
-    </div>
-    <label class="check-row">
-      <input id="reserve-enabled" type="checkbox" ${reserve.enabled ? 'checked' : ''}>
-      <span>أظهر «احجز شخصيتك» في المتجر</span>
-    </label>`;
-
-  setAction('حفظ الإعدادات', { onClick: saveReserveSettings });
-}
-
-async function saveReserveSettings() {
-  if (state.demo) {
-    toast('وضع العرض — افتح المتجر من ديسكورد لتعديل المتجر.', 'error');
-    return;
-  }
-
-  if (state.busy) return;
-
-  const price = Number($('#reserve-price')?.value);
-  const enabled = Boolean($('#reserve-enabled')?.checked);
-
-  if (!Number.isInteger(price) || price < 0) {
-    setNote('السعر لازم يكون رقم صحيح من الكوينز.', 'error');
-    return;
-  }
-
-  state.busy = true;
-  setAction('نحفظ…', { disabled: true });
-
-  try {
-    const result = await api('/api/admin/reserve', {
-      method: 'POST',
-      body: { guildId: state.guildId, enabled, price },
-    });
-
-    if (!result.ok) {
-      setNote(result.message || REASONS[result.reason] || 'ما انحفظت الإعدادات.', 'error');
-      state.busy = false;
-      return;
-    }
-
-    closeSheet();
-    toast(enabled ? 'الحجوزات ظاهرة.' : 'الحجوزات مخفية.', 'good');
-    await loadStore();
-  } catch (error) {
-    setNote(error.message, 'error');
-    state.busy = false;
-  }
-}
-
-function openReserveSheet() {
-  const reserve = state.data.reserve ?? {};
-  const existing = reserve.reservation ?? null;
-
-  openSheet(
-    {
-      id: existing?.id ?? 'reserve',
-      type: 'character',
-      name: existing ? 'حجزك' : 'احجز شخصيتك',
-      rarity: 'rare',
-      art: null,
-      summary: existing
-        ? `حاجز “${existing.name}”. تقدر تغيّر الاسم لين يشوفه المشرف.`
-        : reserve.enabled
-          ? `ادفع ${format(reserve.price)} كوينز وترسل اسم شخصية. المشرف يراجع الحجز.`
-          : 'حجز الشخصيات مقفّل حاليًا.',
-    },
-    'character',
-  );
-
-  sheetEls.rarity.textContent = existing ? 'بانتظار المراجعة' : reserve.enabled ? 'مفتوح' : 'مقفّل';
-
-  if (!existing && !reserve.enabled) {
-    setAction('الحجز مقفّل', { disabled: true, secondary: true });
-    return;
-  }
-
-  sheetEls.controls.innerHTML = `<div class="field">
-      <label for="reservation-name">اسم الشخصية</label>
-      <input id="reservation-name" type="text" maxlength="40" value="${escapeHtml(existing?.name ?? '')}" placeholder="المراقب" autocomplete="off">
-    </div>`;
-
-  if (existing) {
-    setAction('حفظ الاسم', { onClick: saveReservation });
-  } else {
-    const short = reserve.price > 0 ? balanceNote(reserve.price) : false;
-    const label = reserve.price > 0 ? `احجز · ${format(reserve.price)} كوينز` : 'احجز مجانًا';
-
-    setAction(label, { disabled: short, onClick: saveReservation });
-  }
-}
-
-async function saveReservation() {
-  if (state.demo) {
-    toast('وضع العرض — افتح المتجر من ديسكورد للحجز.', 'error');
-    return;
-  }
-
-  if (state.busy) return;
-
-  const name = $('#reservation-name')?.value?.trim() || '';
-  const existing = state.data.reserve?.reservation ?? null;
-
-  if (!name) {
-    setNote('اكتب اسم الشخصية.', 'error');
-    return;
-  }
-
-  state.busy = true;
-  setAction(existing ? 'نحفظ…' : 'نحجز…', { disabled: true });
-
-  try {
-    const result = await api('/api/character/reserve', {
-      method: 'POST',
-      body: {
-        guildId: state.guildId,
-        action: existing ? 'update' : 'create',
-        id: existing?.id,
-        name,
-      },
-    });
-
-    if (!result.ok) {
-      if (result.reason === 'pending') {
-        closeSheet();
-        toast('عندك حجز معلّق أصلاً.', 'error');
-        await loadStore();
-        return;
-      }
-
-      setNote(result.message || REASONS[result.reason] || 'ما انحفظ الحجز.', 'error');
-      state.busy = false;
-      return;
-    }
-
-    if (result.balance !== undefined) state.data.balance = result.balance;
-
-    closeSheet();
-    toast(existing ? 'تغيّر اسم الحجز.' : 'انرسل الحجز للمراجعة.', 'good');
-    await loadStore();
-  } catch (error) {
-    setNote(error.message, 'error');
-    state.busy = false;
-  }
-}
-
-function openReservationsSheet() {
-  const list = state.data.reserve?.reservations ?? [];
-
-  openSheet(
-    {
-      id: 'reservations',
-      type: 'character',
-      name: 'الحجوزات المعلّقة',
+      name: 'طلبات الشخصيات',
       rarity: 'rare',
       art: null,
       summary: list.length
-        ? 'كل حجوزات الشخصيات المعلّقة. العضو يقدر يغيّر اسمه لين تتم المراجعة.'
-        : 'ما فيه حجوزات معلّقة حاليًا.',
+        ? 'طلبات الشراء المعلّقة. أكّد التسليم بعد ما تعطي الشخصية للعضو، أو ألغِ الطلب وترجع الكوينز كاملة.'
+        : 'ما فيه طلبات شخصيات معلّقة حاليًا.',
     },
     'character',
   );
@@ -2300,14 +2153,32 @@ function openReservationsSheet() {
     sheetEls.controls.innerHTML = `<ul class="reservation-list">${list
       .map(
         (row) => `<li>
-          <strong>${escapeHtml(row.name)}</strong>
-          <span>${escapeHtml(row.userName || 'عضو')} · ${escapeHtml(row.userId)} · ${new Date(row.createdAt).toLocaleDateString('ar', { day: 'numeric', month: 'long', year: 'numeric', numberingSystem: 'latn' })}</span>
+          <strong>${escapeHtml(row.characterName)}</strong>
+          <span>${escapeHtml(row.userName)} · ${format(row.price)} كوينز · ${new Date(row.createdAt).toLocaleDateString('ar', { day: 'numeric', month: 'long', year: 'numeric', numberingSystem: 'latn' })}</span>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
+            <button type="button" class="primary" style="flex:1;min-width:130px" data-confirm-order="${row.id}">تأكيد التسليم</button>
+            <button type="button" class="primary secondary" style="flex:1;min-width:130px" data-cancel-order="${row.id}">إلغاء واسترجاع</button>
+          </div>
         </li>`,
       )
       .join('')}</ul>`;
+
+    for (const button of sheetEls.controls.querySelectorAll('[data-confirm-order]')) {
+      button.addEventListener('click', () => {
+        const row = list.find((entry) => String(entry.id) === button.dataset.confirmOrder);
+        if (row) runCharacterOrderAction('confirm', row.id, row.characterName);
+      });
+    }
+
+    for (const button of sheetEls.controls.querySelectorAll('[data-cancel-order]')) {
+      button.addEventListener('click', () => {
+        const row = list.find((entry) => String(entry.id) === button.dataset.cancelOrder);
+        if (row) runCharacterOrderAction('cancel', row.id, row.characterName);
+      });
+    }
   }
 
-  setAction('إغلاق', { onClick: closeSheet });
+  setAction('إغلاق', { onClick: closeSheet, secondary: true });
 }
 
 /* ── Demo data ────────────────────────────────────────────────────────────── */
@@ -2601,11 +2472,16 @@ function demoData() {
       id: 'char-watcher',
       name: 'المراقب',
       price: 120,
-      basePrice: 150,
-      discount: 20,
+      basePrice: 120,
+      discount: 0,
       rarity: 'rare',
       art: '/assets/backgrounds/bg-05-violet-storm.jpg',
       owned: false,
+      reserved: true,
+      reservedByMe: false,
+      orderId: 1,
+      buyerName: 'عضو تجريبي',
+      sold: false,
     },
     {
       id: 'char-oracle',
@@ -2616,6 +2492,11 @@ function demoData() {
       rarity: 'legendary',
       art: '/assets/backgrounds/bg-31-candy-rainbow.jpg',
       owned: true,
+      reserved: false,
+      reservedByMe: false,
+      orderId: null,
+      buyerName: null,
+      sold: false,
     },
   ];
 
@@ -2659,24 +2540,18 @@ function demoData() {
     items,
     backgrounds,
     characters,
-    reserve: {
-      enabled: true,
-      price: 120,
-      hasPending: false,
-      reservation: null,
-      pendingCount: 1,
-      reservations: [
-        {
-          id: 1,
-          userId: 'demo-member',
-          userName: 'عضو تجريبي',
-          name: 'الحارس',
-          status: 'pending',
-          price: 120,
-          createdAt: Date.now() - 86_400_000,
-        },
-      ],
-    },
+    characterOrders: [
+      {
+        id: 1,
+        characterId: 'char-watcher',
+        characterName: 'المراقب',
+        userId: 'demo-member',
+        userName: 'عضو تجريبي',
+        price: 120,
+        createdAt: Date.now() - 86_400_000,
+        art: '/assets/backgrounds/bg-05-violet-storm.jpg',
+      },
+    ],
   };
 }
 

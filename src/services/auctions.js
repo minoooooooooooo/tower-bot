@@ -669,7 +669,23 @@ function insertWinPurchase(lot, bid, detail) {
       lot.id,
     );
 
-  if (Number(info.changes) === 1) return Number(info.lastInsertRowid);
+  if (Number(info.changes) === 1) {
+    // A character auction win counts as a new post-rollback sale, so protect it
+    // from the one-time legacy character rollback on the next boot.
+    if (detail.itemType === 'character') {
+      db()
+        .prepare(
+          `INSERT INTO store_settings (guild_id, character_orders_migrated, updated_at)
+           VALUES (?, 1, ?)
+           ON CONFLICT (guild_id) DO UPDATE SET
+             character_orders_migrated = 1,
+             updated_at = excluded.updated_at`,
+        )
+        .run(lot.guildId, now);
+    }
+
+    return Number(info.lastInsertRowid);
+  }
 
   const existing = db()
     .prepare('SELECT id FROM store_purchases WHERE auction_id = ?')

@@ -1074,6 +1074,9 @@ const COLUMN_MIGRATIONS = [
   // store to members with Manage Server and shows others "coming soon".
   // Toggled with /store-toggle.
   ['store_settings', 'store_enabled', 'INTEGER NOT NULL DEFAULT 1'],
+  // One-time flag: legacy instant character purchases and paid name
+  // reservations were refunded and rolled back when manual delivery landed.
+  ['store_settings', 'character_orders_migrated', 'INTEGER NOT NULL DEFAULT 0'],
 ];
 
 function applyMigrations(db) {
@@ -1274,6 +1277,222 @@ function migrateActivitySince(db) {
   }
 }
 
+function creditLegacyRefund(db, guildId, userId, amount, detail, now) {
+  const refund = Math.max(0, Math.trunc(Number(amount) || 0));
+
+  if (refund <= 0) return;
+
+  const updated = db
+    .prepare('UPDATE profiles SET coins = coins + ?, updated_at = ? WHERE guild_id = ? AND user_id = ?')
+    .run(refund, now, guildId, userId);
+
+  if (Number(updated.changes) === 0) {
+    db.prepare(
+      `INSERT INTO profiles (guild_id, user_id, coins, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?)`,
+    ).run(guildId, userId, refund, now, now);
+  }
+
+  let balance =
+    Number(
+      db.prepare('SELECT coins FROM profiles WHERE guild_id = ? AND user_id = ?').get(guildId, userId)
+        ?.coins,
+    ) || 0;
+
+  db.prepare(
+    `INSERT INTO coin_transactions
+       (guild_id, user_id, amount, balance_after, type, actor_id, detail, created_at)
+     VALUES (?, ?, ?, ?, 'refund', NULL, ?, ?)`,
+  ).run(guildId, userId, refund, balance, JSON.stringify(detail), now);
+
+  const debtRow = db
+    .prepare('SELECT amount FROM coin_debts WHERE guild_id = ? AND user_id = ?')
+    .get(guildId, userId);
+  const debt = Math.max(0, Math.trunc(Number(debtRow?.amount) || 0));
+
+  if (debt > 0 && balance > 0) {
+    const repaid = Math.min(debt, balance);
+    const after = balance - repaid;
+    const remaining = debt - repaid;
+
+    db.prepare(
+      'UPDATE profiles SET coins = ?, updated_at = ? WHERE guild_id = ? AND user_id = ?',
+    ).run(after, now, guildId, userId);
+
+    if (remaining > 0) {
+      db.prepare(
+        'UPDATE coin_debts SET amount = ?, updated_at = ? WHERE guild_id = ? AND user_id = ?',
+      ).run(remaining, now, guildId, userId);
+    } else {
+      db.prepare('DELETE FROM coin_debts WHERE guild_id = ? AND user_id = ?').run(guildId, userId);
+    }
+
+    db.prepare(
+      `INSERT INTO coin_transactions
+         (guild_id, user_id, amount, balance_after, type, actor_id, detail, created_at)
+       VALUES (?, ?, ?, ?, 'debt_repay', NULL, ?, ?)`,
+    ).run(
+      guildId,
+      userId,
+      -repaid,
+      after,
+      JSON.stringify({ source: 'character_sales_rollback', remainingDebt: remaining }),
+      now,
+    );
+  }
+}
+
+/**
+ * Characters used to be bought instantly and names could be reserved for coins.
+ * The manual-delivery flow replaces both, so every earlier paid row is undone
+ * once per guild: the buyer gets the full amount back, ownership disappears and
+ * the old reservation override is removed. A flag in `store_settings` keeps the
+ * rollback from ever running twice.
+ */
+function migrateLegacyCharacterSales(db) {
+  const guildIds = new Set();
+
+  for (const row of db
+    .prepare(
+      `SELECT guild_id FROM store_purchases WHERE item_key LIKE 'character:%' OR item_key = 'character-reserve'
+       UNION SELECT guild_id FROM character_reservations
+       UNION SELECT guild_id FROM store_settings`,
+    )
+    .all()) {
+    guildIds.add(row.guild_id);
+  }
+
+  const migrated = new Set(
+    db
+      .prepare('SELECT guild_id FROM store_settings WHERE character_orders_migrated = 1')
+      .all()
+      .map((row) => row.guild_id),
+  );
+
+  const pendingGuilds = [...guildIds].filter((guildId) => !migrated.has(guildId));
+
+  if (pendingGuilds.length === 0) return;
+
+  const now = Date.now();
+  let refundedRows = 0;
+  let refundedCoins = 0;
+
+  db.exec('BEGIN');
+
+  try {
+    for (const guildId of pendingGuilds) {
+      db.prepare(
+        `INSERT INTO store_settings (guild_id, updated_at)
+         VALUES (?, ?)
+         ON CONFLICT (guild_id) DO NOTHING`,
+      ).run(guildId, now);
+
+      const seenPurchases = new Set();
+      const refund = (userId, price, detail, purchaseId = null) => {
+        if (purchaseId !== null) {
+          if (seenPurchases.has(purchaseId)) return;
+          seenPurchases.add(purchaseId);
+        }
+
+        const amount = Math.max(0, Math.trunc(Number(price) || 0));
+        refundedRows += 1;
+        refundedCoins += amount;
+        creditLegacyRefund(db, guildId, userId, amount, detail, now);
+      };
+
+      const reservations = db
+        .prepare(
+          `SELECT * FROM character_reservations
+            WHERE guild_id = ? AND status IN ('pending', 'approved')`,
+        )
+        .all(guildId);
+
+      for (const reservation of reservations) {
+        const purchaseId =
+          reservation.purchase_id === null ? null : Number(reservation.purchase_id);
+
+        refund(
+          reservation.user_id,
+          reservation.price,
+          {
+            source: 'character_sales_rollback',
+            itemKey: 'character-reserve',
+            itemName: 'Character reservation',
+            reservationId: Number(reservation.id),
+          },
+          purchaseId,
+        );
+
+        if (purchaseId !== null) {
+          db.prepare(
+            "UPDATE store_purchases SET status = 'refunded', updated_at = ? WHERE id = ? AND guild_id = ?",
+          ).run(now, purchaseId, guildId);
+        }
+      }
+
+      db.prepare(
+        `UPDATE character_reservations
+            SET status = 'cancelled', updated_at = ?
+          WHERE guild_id = ? AND status IN ('pending', 'approved')`,
+      ).run(now, guildId);
+
+      const characterPurchases = db
+        .prepare(
+          `SELECT * FROM store_purchases
+            WHERE guild_id = ? AND status = 'fulfilled'
+              AND (item_key LIKE 'character:%' OR item_key = 'character-reserve')`,
+        )
+        .all(guildId);
+
+      for (const purchase of characterPurchases) {
+        let detail = {};
+
+        try {
+          detail = purchase.detail ? JSON.parse(purchase.detail) : {};
+        } catch {
+          detail = {};
+        }
+
+        refund(
+          purchase.user_id,
+          purchase.price,
+          {
+            source: 'character_sales_rollback',
+            purchaseId: Number(purchase.id),
+            itemKey: purchase.item_key,
+            itemName: detail.characterName ?? detail.itemName ?? 'Character',
+            characterId: detail.characterId ?? null,
+          },
+          Number(purchase.id),
+        );
+
+        db.prepare(
+          "UPDATE store_purchases SET status = 'refunded', updated_at = ? WHERE id = ? AND guild_id = ?",
+        ).run(now, purchase.id, guildId);
+      }
+
+      db.prepare("DELETE FROM store_items WHERE guild_id = ? AND item_key = 'character-reserve'").run(
+        guildId,
+      );
+
+      db.prepare(
+        'UPDATE store_settings SET character_orders_migrated = 1, updated_at = ? WHERE guild_id = ?',
+      ).run(now, guildId);
+    }
+
+    db.exec('COMMIT');
+
+    if (refundedRows > 0) {
+      logger.info(
+        `Migrated SQLite: rolled back ${refundedRows} legacy character sale(s), refunded ${refundedCoins} coin(s)`,
+      );
+    }
+  } catch (error) {
+    db.exec('ROLLBACK');
+    logger.error('Could not roll back legacy character sales', error);
+  }
+}
+
 /**
  * Lazily opens the SQLite database and applies the schema.
  * Uses Node's built-in SQLite so there is no native build step.
@@ -1294,6 +1513,7 @@ export function getDb() {
   migrateActivitySince(database);
   migrateWatchTerms(database);
   migrateLegacyWelcomeGifs(database);
+  migrateLegacyCharacterSales(database);
 
   logger.info(`SQLite ready at ${file}`);
   return database;

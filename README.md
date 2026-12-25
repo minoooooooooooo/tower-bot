@@ -271,16 +271,17 @@ The member's own **Custom background** is a free item in the same tab, not a cat
 
 #### Characters
 
-The **Characters** tab is separate from the level ladder. It sells collectible character portraits with a name, a picture and a coin price; a character never unlocks by level. The tab is **Manage Server only**: members without that permission do not see it, and the storefront API returns no character or reservation data to them.
+The **Characters** tab is separate from the level ladder. It sells collectible character portraits with a name, a picture and a coin price; a character never unlocks by level. Characters are never discounted. Members see the tab once **Manage Server** enables the `character` rotation category: they get their owned characters plus this week's featured shelf (8 by default, drawn from the rotation pool); managers see the whole catalogue and its tools. The storefront API returns no character data while the category is off for non-managers.
 
-**Manage Server** members get an **Add character** tile with a name, a price and a portrait. Any picture is accepted (10 MB max) and cover-cropped to exactly **225×350**, so a tall illustration and a wide screenshot both fill the card without stretching. Characters are stored in `data/characters.json` + `data/characters/<id>.jpg`, and each card has **Edit** / **Delete** in its sheet. Buying one writes a permanent `character:<id>` purchase row and shows **Owned** afterwards; buying it again is refused.
+**Manage Server** members get an **Add character** tile with a name, a price and a portrait. Any picture is accepted (10 MB max) and cover-cropped to exactly **225×350**, so a tall illustration and a wide screenshot both fill the card without stretching. Characters are stored in `data/characters.json` + `data/characters/<id>.jpg`, and each card has **Edit** / **Delete** in its sheet.
 
-The same tab has a **Reserve your character** option, controlled by **Manage Server**:
+Buying a character is a **manual-delivery order**, not instant ownership:
 
-- **Reservation settings** sets the price and shows or hides the option. Hiding it removes the reserve card from the shop but leaves existing reservations alone.
-- A member pays once and enters a character name. A member can hold one pending reservation at a time and can rename it for free until a moderator reviews it; the **My reservation** card stays reachable even if the option is later hidden.
-- Moderators get a **Reservations** tile with every pending name, member and submit date.
-- The option starts visible at **100 coins**; change or hide it before announcing it if that price is not right. The reserve purchase is recorded in the coin ledger like every other purchase.
+- When a member requests a character, the full price is held out of their balance immediately and the character is locked as **محجوزة** (reserved) so nobody else can request it.
+- A pending order stays open until a manager confirms delivery in the Store or either side cancels. There is no auto-expiry. Cards show **محجوزة** while pending.
+- The buyer or a manager can cancel a pending order; the full held amount is refunded. Delivery confirmation turns the held coins into a final purchase, marks the card **مباعة** (sold) for the rest of the current weekly shelf, and the character becomes owned forever and disappears from next week's rotation pool.
+- Managers get an always-visible **طلبات الشخصيات** (character orders) card listing pending orders with **تأكيد التسليم** (confirm delivery) and **إلغاء واسترجاع** (cancel and refund). The buyer is notified on delivery or cancellation, and the economy log records every step (including buyer cancellations for management).
+- The older paid **Reserve your character** name-reservation option was removed; all pre-update character purchases and paid reservations were refunded and rolled back once by the startup migration.
 
 All of this lives in the **Store Activity**, not the message `/store` command.
 

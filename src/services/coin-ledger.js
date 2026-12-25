@@ -15,6 +15,8 @@ export const COIN_TYPE_LABELS = {
   transfer_out: 'تحويل خارج',
   transfer_fee: 'رسوم تحويل',
   purchase: 'شراء',
+  purchase_hold: 'حجز شراء شخصية',
+  purchase_release: 'استرجاع حجز شخصية',
   refund: 'استرجاع',
   auction_hold: 'حجز مزاد',
   auction_release: 'استرجاع حجز',
@@ -67,7 +69,7 @@ function filterTypes(filter) {
     case 'transfer':
       return ['transfer_in', 'transfer_out', 'transfer_fee'];
     case 'purchase':
-      return ['purchase'];
+      return ['purchase', 'purchase_hold', 'purchase_release'];
     case 'auction':
       return ['auction_hold', 'auction_release'];
     case 'refund':

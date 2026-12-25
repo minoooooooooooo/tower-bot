@@ -9,15 +9,15 @@ import {
   activityConfigured,
   adminBackground,
   adminCharacter,
-  adminReserve,
   authUser,
   bidFromActivity,
   buyCharacterFromActivity,
   buyFromActivity,
+  cancelCharacterFromActivity,
+  confirmCharacterFromActivity,
   equipFromActivity,
   exchangeCode,
   guildContext,
-  reserveFromActivity,
   saveCustomFromActivity,
   storefront,
 } from './store-api.js';
@@ -323,7 +323,7 @@ async function handleApi(req, res, client, route, url) {
     return true;
   }
 
-  if (route === '/api/character/reserve' && req.method === 'POST') {
+  if (route === '/api/character/confirm' && req.method === 'POST') {
     const user = await requireUser(req, res);
     if (!user) return true;
 
@@ -331,13 +331,29 @@ async function handleApi(req, res, client, route, url) {
     sendJson(
       res,
       200,
-      await reserveFromActivity({
+      await confirmCharacterFromActivity({
         client,
         guildId: body.guildId,
         user,
-        action: body.action,
-        id: body.id,
-        name: body.name,
+        orderId: body.orderId,
+      }),
+    );
+    return true;
+  }
+
+  if (route === '/api/character/cancel' && req.method === 'POST') {
+    const user = await requireUser(req, res);
+    if (!user) return true;
+
+    const body = await readJson(req, 64 * 1024);
+    sendJson(
+      res,
+      200,
+      await cancelCharacterFromActivity({
+        client,
+        guildId: body.guildId,
+        user,
+        orderId: body.orderId,
       }),
     );
     return true;
@@ -361,25 +377,6 @@ async function handleApi(req, res, client, route, url) {
         price: body.price,
         image: body.image,
         imageName: body.imageName,
-      }),
-    );
-    return true;
-  }
-
-  if (route === '/api/admin/reserve' && req.method === 'POST') {
-    const user = await requireUser(req, res);
-    if (!user) return true;
-
-    const body = await readJson(req, 64 * 1024);
-    sendJson(
-      res,
-      200,
-      await adminReserve({
-        client,
-        guildId: body.guildId,
-        user,
-        enabled: body.enabled,
-        price: body.price,
       }),
     );
     return true;

@@ -1,6 +1,6 @@
 # Handoff — Discord bot
 
-Last updated: 2026-12-23. Read this before continuing work. It exists so a fresh
+Last updated: 2026-12-26. Read this before continuing work. It exists so a fresh
 OpenCode session can resume without the original conversation.
 
 ## Status
@@ -312,11 +312,12 @@ eligible pool with `rotationEligibleItems` (enabled priced catalogue items plus
 priced characters as `character:<id>`), picks, and announces the auto or
 manual shelf with the discount range and the hide note.
 
-Enabling the `character` category gives members a read-only Characters tab in
-the Activity listing owned plus featured characters; manager tools,
-reservations and admin controls stay manager-only. Character purchases use the
-same rotation quote and record `list_price`/`discount` like every other
-purchase, including the purchase path in `character-store.js`.
+Enabling the `character` category gives members a Characters tab in the
+Activity listing owned characters plus this week's featured shelf; manager tools
+and admin controls stay manager-only. Characters are never discounted
+(`shelfDiscount` returns 0 for `character:*`). Character purchases go through
+the manual-delivery order flow in `character-store.js` (pending hold ->
+manager confirm or buyer/manager cancel), described below.
 
 Every purchase row now stores `list_price` and `discount` alongside the
 charged `price`. `/economy` reports the monthly **خصم ممنوح (مو محروق)** line
@@ -444,36 +445,49 @@ ambient gradient with `background-attachment: fixed; background-repeat:
 no-repeat`; the colour stays smooth and identical at every scroll position. The
 fix was verified in a one-viewport-body harness at multiple scroll offsets.
 
-**Store characters and reservations (added 2026-11-20).** The Activity has a
-**Characters** tab that is deliberately separate from the background/ladder
-system: no level unlocks, only a name, a portrait and a coin price. The catalogue
-is `data/characters.json`, the art is `data/characters/<id>.jpg`, and every admin
-upload is cover-cropped to exactly **225×350** then re-encoded as JPEG
-(`src/services/character-store.js`). `createCharacter`/`updateCharacter`/
-`deleteCharacter` are the Manage-Server CRUD path used by
-`POST /api/admin/character`; `buyCharacter()` charges atomically and writes a
-`character:<id>` row to `store_purchases`, which is the collection entry (no
-delivery step). Characters never appear in `/store` or `storeCatalog`.
+**Store characters and manual-delivery orders (updated 2026-12-26).** The
+Activity has a **Characters** tab that is deliberately separate from the
+background/ladder system: no level unlocks, only a name, a portrait and a coin
+price. The catalogue is `data/characters.json`, the art is
+`data/characters/<id>.jpg`, and every admin upload is cover-cropped to exactly
+**225×350** then re-encoded as JPEG (`src/services/character-store.js`).
+`createCharacter`/`updateCharacter`/`deleteCharacter` are the Manage-Server CRUD
+path used by `POST /api/admin/character`. Characters never appear in `/store`
+or `storeCatalog`, and they are never discounted.
 
-Reservations are a separate paid option (`src/services/character-reservations.js`)
-whose settings live in `store_items` under `character-reserve`. Defaults are
-**visible at 100 coins**; a manager can change the price or hide the card from
-the **Reservation settings** tile. A member pays once, enters a name, and gets
-one `pending` row in `character_reservations` (new table, `user_name` stored for
-the Activity list). While pending, the owner can rename it for free — even after
-the option is hidden — and managers see every pending reservation in the
-**Reservations** tile. Starting a second reservation while one is pending is
-refused. Both character purchases and reservations write normal `purchase` rows
-to the coin ledger; `cancelReservation()` refunds a pending row and is ready for
-future moderator actions but is not exposed in the UI yet.
+Characters are sold through **manual delivery**, not instant purchase:
 
-The whole Characters tab is **Manage Server only** (changed 2026-11-20 by
-request). `renderTabs()` drops the tab for anyone without it, `renderGrid()`
-falls back to **All** if a stale filter points at it, and `storefront()` returns
-`characters: []` plus `reserve: null` to non-managers instead of shaping the
-data and letting the client hide it. That also means members cannot start or
-rename a reservation until the tab is opened up again; the pending rows stay in
-the database untouched, and the manager surface still lists and edits them.
+- `requestCharacterPurchase()` (backing `POST /api/character/buy`) checks the
+  character is not already pending/sold in the same transaction as the coin
+  hold, deducts the full price, writes a `pending` `store_purchases` row with
+  `item_key='character:<id>'` and a `purchase_hold` ledger row, and locks the
+  character.
+- `confirmCharacterOrder()` (Manage Server via `POST /api/character/confirm`)
+  sets the order `fulfilled`, converts the held ledger row to `purchase`, so
+  the sale counts as final spending exactly once and the character becomes owned
+  forever.
+- `cancelCharacterOrder()` (buyer or Manage Server via
+  `POST /api/character/cancel`) sets the order `cancelled`, refunds the full
+  amount with a `purchase_release` ledger row and repays coin debt. Pending
+  holds and releases net to zero in `/spending` and the economy report; they
+  are not counted as final spending.
+- Manager-only **طلبات الشخصيات** card (always visible in the Characters tab)
+  lists pending orders with **تأكيد التسليم** and **إلغاء واسترجاع**. Cards show
+  **محجوزة** while pending (buyer sees their own pending state and can cancel)
+  and **مباعة** after delivery until the current weekly shelf ends. Buyer is
+  DMed on delivery/cancellation; every step is posted to the economy log
+  channel, including buyer cancellations for management.
+- `rotationEligibleItems()` excludes characters with any pending or fulfilled
+  character purchase, so sold characters never return to a weekly shelf.
+- The legacy paid name-reservation feature (`character-reservations.js`,
+  `character_reserve` table rows, `/api/character/reserve`,
+  `/api/admin/reserve`, `character-reserve` store override and its UI) was
+  removed. On first boot after the update, `migrateLegacyCharacterSales()` runs
+  once per guild (flag `store_settings.character_orders_migrated`) and refunds
+  every legacy fulfilled character purchase and pending/approved paid
+  reservation with a `refund` ledger row (and debt repayment), marking rows
+  `refunded`/`cancelled` and deleting the stale override. New orders/auction
+  character wins mark the guild migrated so they can never be rolled back.
 
 **Arabic, short replies (pilot started 2026-11-21).** The operator asked for the
 whole bot in Arabic with one-or-two-line replies instead of embeds, while command
