@@ -126,11 +126,11 @@ export const ROOM_ITEMS = [
     type: 'room',
     name: 'لور البرج',
     price: 40,
-    rentHours: 5,
+    rentHours: 1,
     featured: true,
     cover: '/assets/rooms/room-lure.jpg',
     limit: 0,
-    summary: 'وصول لروم لور البرج لمدة 5 ساعات (مشاهدة فقط).',
+    summary: 'وصول لروم لور البرج لمدة ساعة واحدة (مشاهدة فقط).',
     channels: [{ channelId: '1583974908952584394', roleId: null }],
   },
   {

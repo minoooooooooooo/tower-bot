@@ -90,7 +90,7 @@ function needsText(item) {
 function periodLabel(item) {
   if (item.type === 'room') {
     const hours = Math.max(1, Math.trunc(Number(item.rentHours) || 24));
-    return hours === 24 ? 'يوم' : `${hours} ساعة`;
+    return hours === 24 ? 'يوم' : hours === 1 ? 'ساعة' : `${hours} ساعة`;
   }
 
   const days = rentDays(item);
