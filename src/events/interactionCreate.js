@@ -86,6 +86,14 @@ export default {
         } catch (error) {
           logger.error(`Ticket button failed for "${interaction.customId}"`, error);
         }
+      } else if (String(interaction.customId).startsWith('auction:')) {
+        try {
+          const command = client.commands.get('auction');
+
+          if (command?.handleButton) await command.handleButton(interaction, client);
+        } catch (error) {
+          logger.error(`Auction button failed for "${interaction.customId}"`, error);
+        }
       }
 
       return;

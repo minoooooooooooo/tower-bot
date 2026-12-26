@@ -280,7 +280,7 @@ export function richestBalance(guildId) {
   return Number(row?.coins) || 0;
 }
 
-export function createLot({
+function prepareLot({
   guildId,
   lotType = 'custom',
   title = null,
@@ -291,12 +291,9 @@ export function createLot({
   startPrice,
   reservePrice = null,
   durationHours = DEFAULT_DURATION_HOURS,
-  createdBy,
   now = Date.now(),
 }) {
   const type = ['custom', 'catalog', 'character'].includes(lotType) ? lotType : 'custom';
-
-  if (liveLot(guildId)) return { ok: false, reason: 'busy', lot: liveLot(guildId) };
 
   const hours = Math.trunc(Number(durationHours) || DEFAULT_DURATION_HOURS);
 
@@ -356,7 +353,32 @@ export function createLot({
 
   if (image && !/^https?:\/\/\S+$/i.test(image)) return { ok: false, reason: 'image' };
 
-  const endsAt = now + hours * AUCTION_HOUR_MS;
+  return {
+    ok: true,
+    type,
+    hours,
+    title: resolvedTitle,
+    description: description ? cleanText(description, 500) : null,
+    image: image || null,
+    itemKey: item?.key ?? null,
+    characterId: character?.id ?? null,
+    start,
+    reserve,
+    endsAt: now + hours * AUCTION_HOUR_MS,
+    suggested: suggestStart(guildId, { itemKey: item?.key, characterId: character?.id }),
+  };
+}
+
+export function createLot(input) {
+  const { guildId, createdBy, now = Date.now() } = input;
+
+  if (liveLot(guildId)) return { ok: false, reason: 'busy', lot: liveLot(guildId) };
+
+  const prepared = prepareLot({ ...input, now });
+
+  if (!prepared.ok) return prepared;
+
+  const endsAt = prepared.endsAt;
 
   const info = db()
     .prepare(
@@ -367,14 +389,14 @@ export function createLot({
     )
     .run(
       String(guildId),
-      type,
-      resolvedTitle,
-      description ? cleanText(description, 500) : null,
-      image || null,
-      item?.key ?? null,
-      character?.id ?? null,
-      start,
-      reserve,
+      prepared.type,
+      prepared.title,
+      prepared.description,
+      prepared.image,
+      prepared.itemKey,
+      prepared.characterId,
+      prepared.start,
+      prepared.reserve,
       endsAt,
       endsAt + ANTI_SNIPE_CAP_MS,
       String(createdBy),
@@ -383,15 +405,63 @@ export function createLot({
     );
 
   logger.info(
-    `Auction: ${createdBy} dropped #${info.lastInsertRowid} (${type}) ` +
-      `at ${start} for ${hours}h in ${guildId}`,
+    `Auction: ${createdBy} dropped #${info.lastInsertRowid} (${prepared.type}) ` +
+      `at ${prepared.start} for ${prepared.hours}h in ${guildId}`,
   );
 
   return {
     ok: true,
     lot: lotById(guildId, Number(info.lastInsertRowid)),
-    hours,
-    suggested: suggestStart(guildId, { itemKey: item?.key, characterId: character?.id }),
+    hours: prepared.hours,
+    suggested: prepared.suggested,
+  };
+}
+
+/**
+ * The same checks as `createLot`, without writing a row: what the lot would
+ * look like if it were posted now. Used by the ephemeral preview.
+ */
+export function previewLot(input) {
+  const { guildId, now = Date.now() } = input;
+
+  if (liveLot(guildId)) return { ok: false, reason: 'busy', lot: liveLot(guildId) };
+
+  const prepared = prepareLot({ ...input, now });
+
+  if (!prepared.ok) return prepared;
+
+  return {
+    ok: true,
+    hours: prepared.hours,
+    suggested: prepared.suggested,
+    lot: {
+      id: null,
+      guildId: String(guildId),
+      channelId: null,
+      messageId: null,
+      lotType: prepared.type,
+      title: prepared.title,
+      description: prepared.description,
+      imageUrl: prepared.image,
+      itemKey: prepared.itemKey,
+      characterId: prepared.characterId,
+      startPrice: prepared.start,
+      reservePrice: prepared.reserve,
+      status: 'live',
+      winnerId: null,
+      winningBid: null,
+      purchaseId: null,
+      reminders: {},
+      endsAt: prepared.endsAt,
+      endCap: prepared.endsAt + ANTI_SNIPE_CAP_MS,
+      extendedMs: 0,
+      createdBy: null,
+      createdAt: now,
+      soldAt: null,
+      deliveredAt: null,
+      closeReason: null,
+      updatedAt: now,
+    },
   };
 }
 
@@ -1145,7 +1215,7 @@ export function lotEmbed(lot) {
     color: GOLD,
     fields,
     image: /^https?:\/\//i.test(art ?? '') ? art : publicArtUrl(art),
-    footer: `مزاد #${lot.id}`,
+    footer: lot.id ? `مزاد #${lot.id}` : 'معاينة · ما اننشر بعد',
   });
 }
 

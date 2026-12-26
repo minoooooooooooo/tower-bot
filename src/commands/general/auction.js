@@ -1,4 +1,8 @@
+import { randomBytes } from 'node:crypto';
 import {
+  ActionRowBuilder,
+  ButtonBuilder,
+  ButtonStyle,
   InteractionContextType,
   MessageFlags,
   PermissionFlagsBits,
@@ -22,6 +26,7 @@ import {
   lotEmbed,
   lotsAwaitingDelivery,
   markDelivered,
+  previewLot,
   recentLots,
   refundSoldLot,
   resolveChannel,
@@ -35,6 +40,43 @@ import { CHARACTERS } from '../../services/character-store.js';
 import { storeCatalog } from '../../services/store.js';
 
 const logger = createLogger('auction');
+
+const PREVIEW_PREFIX = 'auction:send:';
+const PREVIEW_TTL_MS = 15 * 60 * 1000;
+const pendingPreviews = new Map();
+
+function prunePreviews(now = Date.now()) {
+  for (const [token, entry] of pendingPreviews) {
+    if (now - entry.createdAt > PREVIEW_TTL_MS) pendingPreviews.delete(token);
+  }
+
+  // A runaway admin should not be able to grow the map without bound.
+  while (pendingPreviews.size > 200) {
+    pendingPreviews.delete(pendingPreviews.keys().next().value);
+  }
+}
+
+function createErrorMessage(created) {
+  const messages = {
+    busy: 'فيه مزاد شغّال. سكّره أو ألغِه قبل مزاد جديد.',
+    title: 'اكتب اسم القطعة.',
+    start: 'سعر البداية لازم يكون رقم صحيح أكبر من صفر.',
+    reserve: 'السعر الاحتياطي لازم يكون أكبر من أو يساوي سعر البداية.',
+    'reserve-unreachable':
+      `السعر الاحتياطي أعلى من أغنى رصيد في السيرفر (**${formatNumber(created.richest ?? 0)}**)، ` +
+      'فالمزاد ما راح ينباع. نزّله لنحو نصف أغنى رصيد.',
+    'start-unreachable':
+      `سعر البداية أعلى من أغنى رصيد في السيرفر (**${formatNumber(created.richest ?? 0)}**).`,
+    duration: `المدة من ${MIN_DURATION_HOURS} إلى ${MAX_DURATION_HOURS} ساعة.`,
+    image: 'رابط الصورة لازم يبدأ بـ http أو https.',
+    'unknown-item': 'المنتج مو موجود في المتجر. تحقق من المفتاح.',
+    'disabled-item': 'المنتج مخفي من المتجر.',
+    'manual-item': 'هذا المنتج يحتاج إدخال من العضو، فانزله كقطعة خاصة.',
+    'unknown-character': 'الشخصية مو موجودة.',
+  };
+
+  return errorReply('ما انفتح المزاد', messages[created.reason] ?? 'تحقق من الخيارات.');
+}
 
 const SUBCOMMANDS = new Set([
   'view',
@@ -281,7 +323,7 @@ async function handleChannel(ctx) {
   await ctx.reply(okReply('انضبطت قناة المزايدات', `<#${channel.id}>`));
 }
 
-async function handleDrop(ctx, client) {
+async function handleDrop(ctx) {
   if (!ctx.isSlash) {
     await ctx.reply(
       infoReply('استخدم الأمر السلاش', 'المزاد يحتاج خيارات كثيرة: `/auction drop`.'),
@@ -298,7 +340,7 @@ async function handleDrop(ctx, client) {
     return;
   }
 
-  const channel = await resolveChannel(client, channelId);
+  const channel = await resolveChannel(ctx.client, channelId);
 
   if (!channel?.isTextBased?.()) {
     await ctx.fail(ephemeral(errorReply('قناة المزايدات مفقودة', 'حدد قناة ثانية بأمر `/auction channel`.')));
@@ -309,8 +351,8 @@ async function handleDrop(ctx, client) {
   const hours = ctx.getInteger('hours') ?? DEFAULT_DURATION_HOURS;
   const itemKey = ctx.getString('key') ?? null;
   const characterId = ctx.getString('character') ?? null;
-  const suggested = suggestStart(ctx.guildId, { itemKey, characterId });
   const startOption = ctx.getInteger('start');
+  const suggested = suggestStart(ctx.guildId, { itemKey, characterId });
 
   if (!startOption && !suggested) {
     await ctx.fail(
@@ -324,8 +366,6 @@ async function handleDrop(ctx, client) {
     return;
   }
 
-  const startPrice = startOption ?? suggested.suggested;
-
   if (hours < MIN_DURATION_HOURS || hours > MAX_DURATION_HOURS) {
     await ctx.fail(
       ephemeral(
@@ -335,9 +375,7 @@ async function handleDrop(ctx, client) {
     return;
   }
 
-  await ctx.defer({ ephemeral: true });
-
-  const created = createLot({
+  const options = {
     guildId: ctx.guildId,
     lotType: type,
     title: ctx.getString('title'),
@@ -345,34 +383,123 @@ async function handleDrop(ctx, client) {
     imageUrl: ctx.getString('image'),
     itemKey,
     characterId,
-    startPrice,
+    startPrice: startOption ?? suggested.suggested,
     reservePrice: ctx.getInteger('reserve') ?? null,
     durationHours: hours,
     createdBy: ctx.user.id,
+  };
+
+  const preview = previewLot(options);
+
+  if (!preview.ok) {
+    await ctx.fail(ephemeral(createErrorMessage(preview)));
+    return;
+  }
+
+  prunePreviews();
+
+  const token = randomBytes(9).toString('base64url');
+  pendingPreviews.set(token, {
+    userId: ctx.user.id,
+    guildId: ctx.guildId,
+    channelId: channel.id,
+    options,
+    createdAt: Date.now(),
   });
 
-  if (!created.ok) {
-    const messages = {
-      busy: 'فيه مزاد شغّال. سكّره أو ألغِه قبل مزاد جديد.',
-      title: 'اكتب اسم القطعة.',
-      start: 'سعر البداية لازم يكون رقم صحيح أكبر من صفر.',
-      reserve: 'السعر الاحتياطي لازم يكون أكبر من أو يساوي سعر البداية.',
-      'reserve-unreachable':
-        `السعر الاحتياطي أعلى من أغنى رصيد في السيرفر (**${formatNumber(created.richest ?? 0)}**)، ` +
-        'فالمزاد ما راح ينباع. نزّله لنحو نصف أغنى رصيد.',
-      'start-unreachable':
-        `سعر البداية أعلى من أغنى رصيد في السيرفر (**${formatNumber(created.richest ?? 0)}**).`,
-      duration: `المدة من ${MIN_DURATION_HOURS} إلى ${MAX_DURATION_HOURS} ساعة.`,
-      image: 'رابط الصورة لازم يبدأ بـ http أو https.',
-      'unknown-item': 'المنتج مو موجود في المتجر. تحقق من المفتاح.',
-      'disabled-item': 'المنتج مخفي من المتجر.',
-      'manual-item': 'هذا المنتج يحتاج إدخال من العضو، فانزله كقطعة خاصة.',
-      'unknown-character': 'الشخصية مو موجودة.',
-    };
+  const row = new ActionRowBuilder().addComponents(
+    new ButtonBuilder()
+      .setCustomId(`${PREVIEW_PREFIX}${token}`)
+      .setLabel('إرسال')
+      .setEmoji('📤')
+      .setStyle(ButtonStyle.Success),
+  );
 
-    await ctx.editReply(
-      errorReply('ما انفتح المزاد', messages[created.reason] ?? 'تحقق من الخيارات.'),
-    );
+  const hint = preview.suggested && !startOption
+    ? `\nسعر البداية **${formatNumber(preview.lot.startPrice)}** (المتجر **${formatNumber(preview.suggested.price)}**).`
+    : '';
+
+  await ctx.reply(
+    ephemeral({
+      content:
+        '👀 **معاينة المزاد** — تشوفها إنت بس، وما اننشرت بعد.\n' +
+        `راح تنزل في <#${channel.id}> لما تضغط **إرسال**.${hint}`,
+      embeds: [lotEmbed(preview.lot)],
+      components: [row],
+      allowedMentions: { parse: [] },
+    }),
+  );
+}
+
+/** The "إرسال" button on the ephemeral preview: creates and posts the lot. */
+async function handlePreviewSend(interaction, client) {
+  const token = String(interaction.customId).slice(PREVIEW_PREFIX.length);
+  const pending = pendingPreviews.get(token);
+
+  if (!pending) {
+    await interaction
+      .reply({
+        ...infoReply('المعاينة انتهت', 'أعد تشغيل `/auction drop` عشان تنزل المزاد.'),
+        flags: MessageFlags.Ephemeral,
+      })
+      .catch(() => null);
+    return;
+  }
+
+  if (interaction.user.id !== pending.userId || interaction.guildId !== pending.guildId) {
+    await interaction
+      .reply({
+        ...errorReply('هذي المعاينة مو لك', 'شغّل `/auction drop` عشان تسوي معاينتك.'),
+        flags: MessageFlags.Ephemeral,
+      })
+      .catch(() => null);
+    return;
+  }
+
+  if (Date.now() - pending.createdAt > PREVIEW_TTL_MS) {
+    pendingPreviews.delete(token);
+
+    await interaction
+      .update({
+        ...errorReply('انتهت المعاينة', 'أعد تشغيل `/auction drop` عشان تنزل المزاد.'),
+        embeds: [],
+        components: [],
+      })
+      .catch(() => null);
+    return;
+  }
+
+  if (!interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild)) {
+    pendingPreviews.delete(token);
+
+    await interaction
+      .update({
+        ...errorReply('صلاحيات ناقصة', 'تحتاج **إدارة السيرفر** عشان تنشر المزاد.'),
+        embeds: [],
+        components: [],
+      })
+      .catch(() => null);
+    return;
+  }
+
+  pendingPreviews.delete(token);
+  await interaction.deferUpdate();
+
+  const channel = await resolveChannel(client, pending.channelId);
+
+  if (!channel?.isTextBased?.()) {
+    await interaction.editReply({
+      ...errorReply('قناة المزايدات مفقودة', 'حدد قناة ثانية بأمر `/auction channel`.'),
+      embeds: [],
+      components: [],
+    });
+    return;
+  }
+
+  const created = createLot(pending.options);
+
+  if (!created.ok) {
+    await interaction.editReply({ ...createErrorMessage(created), embeds: [], components: [] });
     return;
   }
 
@@ -388,27 +515,28 @@ async function handleDrop(ctx, client) {
     await message.pin().catch(() => {});
   } catch (error) {
     logger.warn(`Could not post auction #${lot.id}: ${error.message}`);
-    cancelLot(ctx.guildId, lot.id);
+    cancelLot(pending.guildId, lot.id);
 
-    await ctx.editReply(
-      ephemeral(errorReply('ما قدرت أنشر المزاد', 'تأكد إن عندي صلاحية الكتابة والتثبيت في القناة.')),
-    );
+    await interaction.editReply({
+      ...errorReply('ما قدرت أنشر المزاد', 'تأكد إن عندي صلاحية الكتابة والتثبيت في القناة.'),
+      embeds: [],
+      components: [],
+    });
     return;
   }
 
-  attachLotMessage(ctx.guildId, lot.id, channel.id, message.id);
+  attachLotMessage(pending.guildId, lot.id, channel.id, message.id);
 
-  const url = `https://discord.com/channels/${ctx.guildId}/${channel.id}/${message.id}`;
+  const url = `https://discord.com/channels/${pending.guildId}/${channel.id}/${message.id}`;
   const hint = created.suggested
     ? `\nسعر البداية **${formatNumber(lot.startPrice)}** (المتجر **${formatNumber(created.suggested.price)}**).`
     : '';
 
-  await ctx.editReply(
-    okReply(
-      'انفتح المزاد',
-      `**${lot.title}** · ${hours} ساعة${hint}\n${url}`,
-    ),
-  );
+  await interaction.editReply({
+    ...okReply('انفتح المزاد', `**${lot.title}** · ${created.hours} ساعة${hint}\n${url}`),
+    embeds: [],
+    components: [],
+  });
 }
 
 async function handleCancel(ctx, client) {
@@ -719,6 +847,12 @@ export default {
     }
   },
 
+  async handleButton(interaction, client) {
+    if (String(interaction.customId).startsWith(PREVIEW_PREFIX)) {
+      await handlePreviewSend(interaction, client);
+    }
+  },
+
   async execute(ctx, client) {
     const subcommand = subcommandOf(ctx);
 
@@ -732,7 +866,7 @@ export default {
       case 'channel':
         return handleChannel(ctx);
       case 'drop':
-        return handleDrop(ctx, client);
+        return handleDrop(ctx);
       case 'cancel':
         return handleCancel(ctx, client);
       case 'close':
