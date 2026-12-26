@@ -194,6 +194,7 @@ export default {
       messages: activity.messages,
       voiceSeconds: activity.voiceSeconds,
       lastActiveAt: activity.lastActiveAt,
+      lastSeenAt: activity.lastSeenAt,
       lastMessageAt: activity.lastMessageAt,
       joinedAt: timestampOf(member?.joinedAt),
       createdAt: timestampOf(user.createdAt),

@@ -304,16 +304,15 @@ export async function runGraveyardForGuild(guild, now = Date.now()) {
     if (member.roles?.cache?.has(role.id)) continue;
     if (burialBlockReason(guild, member)) continue;
 
-    const online = Boolean(
-      member.presence?.status && member.presence.status !== 'offline',
-    );
+    // Being online does not count as being seen: only messages and voice
+    // (recorded in last_seen_at) keep a member out of the graveyard.
     const lastSeen = Math.max(
       lastSeenMap.get(member.id) ?? 0,
       member.joinedTimestamp ?? 0,
       since ?? 0,
       releaseMap.get(member.id) ?? 0,
     );
-    const effectiveSeen = online ? now : lastSeen || now;
+    const effectiveSeen = lastSeen || now;
 
     if (now - effectiveSeen < GRAVEYARD_UNSEEN_MS) continue;
 

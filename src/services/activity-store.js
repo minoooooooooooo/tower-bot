@@ -55,14 +55,15 @@ export function recordMessage({ guildId, userId, channelId, at = Date.now() }) {
 
     db.prepare(
       `INSERT INTO activity_members
-         (guild_id, user_id, messages, voice_seconds, first_message_at, last_message_at, last_active_at)
-       VALUES (?, ?, 1, 0, ?, ?, ?)
+         (guild_id, user_id, messages, voice_seconds, first_message_at, last_message_at, last_active_at, last_seen_at)
+       VALUES (?, ?, 1, 0, ?, ?, ?, ?)
        ON CONFLICT (guild_id, user_id) DO UPDATE SET
          messages = messages + 1,
          first_message_at = COALESCE(first_message_at, excluded.first_message_at),
          last_message_at = excluded.last_message_at,
-         last_active_at = excluded.last_active_at`,
-    ).run(guildId, userId, at, at, at);
+         last_active_at = excluded.last_active_at,
+         last_seen_at = MAX(COALESCE(last_seen_at, 0), excluded.last_seen_at)`,
+    ).run(guildId, userId, at, at, at, at);
 
     db.prepare(
       `INSERT INTO activity_member_days (guild_id, user_id, day, messages, voice_seconds)
@@ -87,9 +88,10 @@ export function recordMessage({ guildId, userId, channelId, at = Date.now() }) {
 }
 
 /**
- * Records that a member was seen online. The graveyard counts this as a sighting
- * alongside messages and voice, so a lurker who stays online is not buried. The
- * row has zero messages and voice time, which keeps every leaderboard unchanged.
+ * Records that a member was seen online. This only moves `last_active_at`; it
+ * does NOT count as a server sighting (`last_seen_at`), so staying online
+ * without writing or joining voice never prevents a graveyard burial. The row
+ * has zero messages and voice time, which keeps every leaderboard unchanged.
  */
 export function recordPresence({ guildId, userId, at = Date.now() }) {
   if (!guildId || !userId) return;
@@ -126,6 +128,16 @@ export function startVoiceSession({ guildId, userId, channelId, at = Date.now() 
          joined_at = excluded.joined_at,
          last_seen_at = excluded.last_seen_at`,
     ).run(guildId, userId, channelId, at, at);
+
+    // Joining voice is a real server sighting.
+    db.prepare(
+      `INSERT INTO activity_members
+         (guild_id, user_id, messages, voice_seconds, first_message_at, last_message_at, last_active_at, last_seen_at)
+       VALUES (?, ?, 0, 0, NULL, NULL, ?, ?)
+       ON CONFLICT (guild_id, user_id) DO UPDATE SET
+         last_active_at = MAX(COALESCE(last_active_at, 0), excluded.last_active_at),
+         last_seen_at = MAX(COALESCE(last_seen_at, 0), excluded.last_seen_at)`,
+    ).run(guildId, userId, at, at);
   });
 }
 
@@ -157,12 +169,13 @@ function closeSession(db, row, at) {
   if (seconds > 0) {
     db.prepare(
       `INSERT INTO activity_members
-         (guild_id, user_id, messages, voice_seconds, first_message_at, last_message_at, last_active_at)
-       VALUES (?, ?, 0, ?, NULL, NULL, ?)
+         (guild_id, user_id, messages, voice_seconds, first_message_at, last_message_at, last_active_at, last_seen_at)
+       VALUES (?, ?, 0, ?, NULL, NULL, ?, ?)
        ON CONFLICT (guild_id, user_id) DO UPDATE SET
          voice_seconds = voice_seconds + excluded.voice_seconds,
-         last_active_at = MAX(COALESCE(last_active_at, 0), excluded.last_active_at)`,
-    ).run(row.guildId, row.userId, seconds, at);
+         last_active_at = MAX(COALESCE(last_active_at, 0), excluded.last_active_at),
+         last_seen_at = MAX(COALESCE(last_seen_at, 0), excluded.last_seen_at)`,
+    ).run(row.guildId, row.userId, seconds, at, at);
 
     db.prepare(
       `INSERT INTO activity_member_days (guild_id, user_id, day, messages, voice_seconds)
@@ -356,6 +369,7 @@ function rowOrZero(row) {
     firstMessageAt: row?.firstMessageAt ?? null,
     lastMessageAt: row?.lastMessageAt ?? null,
     lastActiveAt: row?.lastActiveAt ?? null,
+    lastSeenAt: row?.lastSeenAt ?? null,
   };
 }
 
@@ -371,7 +385,8 @@ export function memberStats(guildId, userId, since = null) {
       `SELECT messages, voice_seconds AS voiceSeconds,
               first_message_at AS firstMessageAt,
               last_message_at AS lastMessageAt,
-              last_active_at AS lastActiveAt
+              last_active_at AS lastActiveAt,
+              last_seen_at AS lastSeenAt
        FROM activity_members
        WHERE guild_id = ? AND user_id = ?`,
     )
@@ -546,17 +561,18 @@ export function recordBackfillPage({
 
     const memberStatement = db.prepare(
       `INSERT INTO activity_members
-         (guild_id, user_id, messages, voice_seconds, first_message_at, last_message_at, last_active_at)
-       VALUES (?, ?, ?, 0, ?, ?, ?)
+         (guild_id, user_id, messages, voice_seconds, first_message_at, last_message_at, last_active_at, last_seen_at)
+       VALUES (?, ?, ?, 0, ?, ?, ?, ?)
        ON CONFLICT (guild_id, user_id) DO UPDATE SET
          messages = messages + excluded.messages,
          first_message_at = MIN(COALESCE(first_message_at, excluded.first_message_at), excluded.first_message_at),
          last_message_at = MAX(COALESCE(last_message_at, 0), excluded.last_message_at),
-         last_active_at = MAX(COALESCE(last_active_at, 0), excluded.last_active_at)`,
+         last_active_at = MAX(COALESCE(last_active_at, 0), excluded.last_active_at),
+         last_seen_at = MAX(COALESCE(last_seen_at, 0), excluded.last_seen_at)`,
     );
 
     for (const [userId, user] of byUser) {
-      memberStatement.run(guildId, userId, user.count, user.first, user.last, user.last);
+      memberStatement.run(guildId, userId, user.count, user.first, user.last, user.last, user.last);
     }
 
     const memberDayStatement = db.prepare(

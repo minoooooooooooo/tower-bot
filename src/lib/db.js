@@ -408,6 +408,7 @@ const SCHEMA = `
     first_message_at INTEGER,
     last_message_at  INTEGER,
     last_active_at   INTEGER,
+    last_seen_at     INTEGER,
     PRIMARY KEY (guild_id, user_id)
   );
 
@@ -1018,6 +1019,9 @@ const COLUMN_MIGRATIONS = [
   ['welcome_settings', 'gif_url', 'TEXT'],
   ['activity_meta', 'messages_since', 'INTEGER'],
   ['activity_meta', 'voice_since', 'INTEGER'],
+  // Last real sighting in the server (message or voice join/leave), separate
+  // from last_active_at which also counts simply being online.
+  ['activity_members', 'last_seen_at', 'INTEGER'],
   ['ticket_settings', 'panel_channel_id', 'TEXT'],
   ['ticket_settings', 'panel_message_id', 'TEXT'],
   ['ticket_settings', 'panel_title', 'TEXT'],
@@ -1087,6 +1091,16 @@ function applyMigrations(db) {
 
     db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
     logger.info(`Migrated SQLite: added ${table}.${column}`);
+
+    // Seed the new server-sighting column from the last recorded message so
+    // existing members keep an honest baseline.
+    if (table === 'activity_members' && column === 'last_seen_at') {
+      db.exec(
+        `UPDATE activity_members
+         SET last_seen_at = last_message_at
+         WHERE last_seen_at IS NULL AND last_message_at IS NOT NULL`,
+      );
+    }
   }
 
   // One purchase row per auction win. The index is created after the ALTER so

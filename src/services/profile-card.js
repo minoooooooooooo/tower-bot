@@ -110,6 +110,7 @@ async function renderCacheKey({ member, stats, status, background }) {
     status: status
       ? [
           status.presence,
+          status.lastSeenAt,
           status.joinedAt,
           status.createdAt,
           status.roles,
@@ -883,10 +884,9 @@ function drawStatusPanel(ctx, status) {
   const presenceStatus = PRESENCE[status.presence?.status] ? status.presence.status : 'offline';
   const streaming = Boolean(status.presence?.streaming);
   const presence = PRESENCE[streaming ? 'streaming' : presenceStatus];
-  const active = presenceStatus !== 'offline';
-  const lastSeen = active
-    ? 'نشط الآن'
-    : formatAgo(status.lastActiveAt ?? status.lastMessageAt, now);
+  // Last time the member was actually seen in the server (message or voice),
+  // not merely online. Even an online member shows their last real sighting.
+  const lastSeen = formatAgo(status.lastSeenAt ?? status.lastMessageAt, now);
 
   drawInkText(ctx, 'حالة العضو', STATUS_LEFT, 346, {
     size: 19,

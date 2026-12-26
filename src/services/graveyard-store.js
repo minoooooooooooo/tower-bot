@@ -252,14 +252,16 @@ export function lastGraveyardReleaseAt(guildId, userId) {
 }
 
 /**
- * Last sighting per member: messages/presence live in activity_members and an
- * open voice session keeps last_seen_at fresh through the activity heartbeat.
+ * Last real server sighting per member: messages and voice joins live in
+ * activity_members.last_seen_at, and an open voice session keeps its row fresh
+ * through the activity heartbeat. Being merely online (last_active_at) does not
+ * count, so a member who never writes or joins voice is still buried.
  */
 export function memberLastSeenMap(guildId) {
   const rows = getDb()
     .prepare(
       `SELECT user_id AS userId, MAX(seen_at) AS lastSeenAt FROM (
-         SELECT user_id, last_active_at AS seen_at
+         SELECT user_id, last_seen_at AS seen_at
          FROM activity_members WHERE guild_id = ?
          UNION ALL
          SELECT user_id, last_seen_at AS seen_at
