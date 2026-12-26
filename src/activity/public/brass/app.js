@@ -1947,7 +1947,9 @@ function openCustomBackgroundSheet(background) {
       ...background,
       type: 'background',
       summary: background.hasImage
-        ? `خلفيتك المرفوعة ${background.selected ? 'على بطاقتك.' : 'جاهزة للتفعيل.'} تقدر تبدّلها من هنا.`
+        ? background.canUpload
+          ? `خلفيتك المرفوعة ${background.selected ? 'على بطاقتك.' : 'جاهزة للتفعيل.'} تقدر تبدّلها من هنا.`
+          : `خلفيتك المرفوعة ${background.selected ? 'على بطاقتك.' : 'جاهزة للتفعيل.'} تبقى متاحة لك، وتبديلها يفتح عند المستوى ${level}.`
         : background.canUpload
           ? `ارفع صورة PNG أو JPEG أو WebP أو GIF (الحد 10 ميجابايت). الخلفيات المخصصة تنفتح عند المستوى ${level}.`
           : `الخلفيات المخصصة تنفتح عند المستوى ${level}. تقدر ترفع وحدة لما توصل له.`,
@@ -1955,7 +1957,7 @@ function openCustomBackgroundSheet(background) {
     'background',
   );
 
-  if (background.canUpload || background.hasImage) {
+  if (background.canUpload) {
     sheetEls.controls.innerHTML = `<div class="field">
       <label for="custom-image">${background.hasImage ? 'تبديل الصورة' : 'صورة الخلفية'}</label>
       <input id="custom-image" type="file" accept="image/png,image/jpeg,image/webp,image/gif">

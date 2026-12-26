@@ -448,7 +448,9 @@ export async function storefront(client, guild, member, user) {
   const manager = Boolean(member?.permissions?.has?.(PermissionFlagsBits.ManageGuild));
   const hasCustom = hasCustomWallpaper(guildId, userId);
   const customArt = hasCustom ? await customPreview(guildId, userId) : null;
-  const canUploadCustom = manager || hasCustom || level >= CUSTOM_LEVEL;
+  // Uploading/replacing needs the level gate or Manage Server. An existing
+  // wallpaper (e.g. gifted by staff) stays selectable but cannot be replaced.
+  const canUploadCustom = manager || level >= CUSTOM_LEVEL;
   const ownedCharacters = ownedCharacterIds(guildId, userId);
   const pendingOrders = pendingCharacterOrders(guildId);
   const pendingByCharacter = new Map();
@@ -882,11 +884,12 @@ export async function saveCustomFromActivity({ client, guildId, user, image, ima
   }
 
   const manager = Boolean(context.member.permissions?.has?.(PermissionFlagsBits.ManageGuild));
-  const hasCustom = hasCustomWallpaper(guildId, user.id);
   const linked = await linkedPoints(client, guildId);
   const level = profileLevel(guildId, user.id, linked);
 
-  if (!manager && !hasCustom && level < CUSTOM_LEVEL) {
+  // Only the level gate or Manage Server allows uploading or replacing a
+  // custom wallpaper; already having one does not grant that right.
+  if (!manager && level < CUSTOM_LEVEL) {
     return {
       ok: false,
       reason: 'level',

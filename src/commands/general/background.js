@@ -185,11 +185,16 @@ function listEmbed(ctx, level, stored, hasCustom, owned, manager = false, page =
     (ownedNames ? ` · ${ownedNames}${paidOwned.length > 6 ? '…' : ''}` : '') +
     `\nتصفّحها وتشتريها من \`${ctx.isSlash ? '/store' : `${config.prefix}store`}\` ← **الخلفيات**.`;
 
+  const canUploadCustom = manager || level >= CUSTOM_LEVEL;
   const customMark =
-    stored.background === CUSTOM_ID ? '➡️' : hasCustom || level >= CUSTOM_LEVEL || manager ? '✅' : '🔒';
+    stored.background === CUSTOM_ID ? '➡️' : hasCustom || canUploadCustom ? '✅' : '🔒';
+  // An uploaded wallpaper stays usable, but replacing it still needs the
+  // level gate (or Manage Server). Being gifted one never unlocks uploads.
   const customText = hasCustom
-    ? 'مضبوطة — ارفق صورة جديدة عشان تبدّلها'
-    : level >= CUSTOM_LEVEL || manager
+    ? canUploadCustom
+      ? 'مضبوطة — ارفق صورة جديدة عشان تبدّلها'
+      : `مضبوطة — تبقى متاحة لك، والتبديل يفتح عند المستوى ${CUSTOM_LEVEL}`
+    : canUploadCustom
       ? `مفتوحة — ارفعها بـ \`${ctx.isSlash ? '/background custom' : ':-background custom'}\``
       : `المستوى ${CUSTOM_LEVEL} · ${formatPoints(pointsForLevel(CUSTOM_LEVEL))} نقطة`;
 
@@ -382,11 +387,14 @@ async function targetOf(ctx, client) {
   return { target: target ?? null, unknown: !target };
 }
 
-function lockedCustomMessage(level, self) {
+function lockedCustomMessage(level, self, hasCustom = false) {
   return (
     `الخلفيات الخاصة تنفتح عند المستوى **${CUSTOM_LEVEL}** ` +
     `(${formatPoints(pointsForLevel(CUSTOM_LEVEL))} نقطة). ` +
     (self ? `أنت في المستوى ${level}.` : `هذا العضو في المستوى ${level}.`) +
+    (hasCustom
+      ? ' الخلفية الحالية تبقى متاحة، لكن تبديلها يحتاج توصل للمستوى.'
+      : '') +
     ' وأصحاب **إدارة السيرفر** يرفعونها في أي مستوى.'
   );
 }
@@ -416,8 +424,9 @@ async function handleCustom(ctx, client, attachment) {
   const level = await levelOf(ctx, client, target.id);
   const hasCustom = hasCustomWallpaper(ctx.guildId, target.id);
   // Manage Server bypasses the level gate, for the author and for the member
-  // they are setting it for.
-  const unlocked = manager || level >= CUSTOM_LEVEL || hasCustom;
+  // they are setting it for. Having a wallpaper already (for example one a
+  // manager uploaded for them) does NOT unlock uploading/replacing it.
+  const unlocked = manager || level >= CUSTOM_LEVEL;
 
   if (!attachment) {
     const hint = hasCustom
@@ -428,13 +437,13 @@ async function handleCustom(ctx, client, attachment) {
       ctx,
       unlocked
         ? infoReply('خلفية خاصة', hint)
-        : errorReply('لسا مقفول', lockedCustomMessage(level, self)),
+        : errorReply('لسا مقفول', lockedCustomMessage(level, self, hasCustom)),
     );
     return;
   }
 
   if (!unlocked) {
-    await respond(ctx, errorReply('لسا مقفول', lockedCustomMessage(level, self)));
+    await respond(ctx, errorReply('لسا مقفول', lockedCustomMessage(level, self, hasCustom)));
     return;
   }
 
