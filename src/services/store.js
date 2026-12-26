@@ -106,6 +106,21 @@ export function storeCatalog(guildId) {
   });
 }
 
+/**
+ * Background designs that have been put up for auction in this guild. They
+ * leave the store for good: no rotation pick, no shop listing, no purchase.
+ */
+export function auctionedBackgroundKeys(guildId) {
+  const rows = db()
+    .prepare(
+      `SELECT DISTINCT item_key FROM auction_lots
+        WHERE guild_id = ? AND lot_type = 'catalog' AND item_key LIKE 'design:%'`,
+    )
+    .all(String(guildId));
+
+  return new Set(rows.map((row) => row.item_key));
+}
+
 export function storeItem(guildId, key) {
   return storeCatalog(guildId).find((item) => item.key === key) ?? null;
 }
@@ -595,6 +610,12 @@ export async function buyStoreItem({
   const renewal = Boolean(
     liveRental && liveRental.status === 'active' && liveRental.expiresAt > Date.now(),
   );
+
+  // Auctioned backgrounds are not sold in the store. An existing rental may
+  // still renew; nothing can be bought or newly rented after the auction.
+  if (item.type === 'background' && !renewal && auctionedBackgroundKeys(id).has(item.key)) {
+    return { ok: false, reason: 'hidden', item };
+  }
 
   // Renting something already owned permanently would burn coins for nothing.
   if (rentalMode && !renewal) {

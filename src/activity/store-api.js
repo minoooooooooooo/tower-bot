@@ -57,6 +57,7 @@ import {
 } from '../services/rentals.js';
 import {
   MAX_STACK,
+  auctionedBackgroundKeys,
   buyStoreItem,
   clearStoreOverride,
   designItemKey,
@@ -435,6 +436,7 @@ export async function storefront(client, guild, member, user) {
   const profile = getProfile(guildId, userId);
   const selected = profile.background ?? 'default';
   const catalog = storeCatalog(guildId);
+  const auctionedBackgrounds = auctionedBackgroundKeys(guildId);
   const designItems = new Map(
     catalog
       .filter((item) => item.type === 'background' && item.backgroundId)
@@ -506,6 +508,16 @@ export async function storefront(client, guild, member, user) {
       .filter((background) => {
         const design = designItems.get(background.id) ?? null;
         const effectivePrice = design?.price ?? background.price;
+
+        // Auctioned backgrounds leave the shop for good. Members who already
+        // own (or won) one keep it in their collection so they can equip it.
+        if (design && auctionedBackgrounds.has(design.key)) {
+          return (
+            owned.has(background.id) ||
+            selected === background.id ||
+            rentedKeys.has(design.key)
+          );
+        }
 
         // Free ladder designs and the selected/owned ones are never hidden.
         if (effectivePrice <= 0) return true;
@@ -609,6 +621,8 @@ export async function storefront(client, guild, member, user) {
     items: catalog
       .filter((item) => item.enabled)
       .filter((item) => {
+        // Auction-exclusive backgrounds are not sold in the store any more.
+        if (item.type === 'background' && auctionedBackgrounds.has(item.key)) return false;
         // A background priced at 0 (free, or overridden free) is never hidden.
         if (item.type === 'background' && Number(item.price) <= 0) return true;
 

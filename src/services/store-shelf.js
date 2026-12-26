@@ -1,5 +1,5 @@
 import { CHARACTERS, characterItemKey, lockedCharacterIds } from './character-store.js';
-import { storeCatalog } from './store.js';
+import { auctionedBackgroundKeys, storeCatalog } from './store.js';
 
 /**
  * The pool a rotation may draw from. This lives outside both the rotation
@@ -13,8 +13,10 @@ import { storeCatalog } from './store.js';
  * a confirmed sale is locked out of every future shelf.
  */
 export function rotationEligibleItems(guildId) {
+  const auctioned = auctionedBackgroundKeys(guildId);
   const catalog = storeCatalog(guildId)
     .filter((item) => item.enabled && Number(item.price) > 0)
+    .filter((item) => !(item.type === 'background' && auctioned.has(item.key)))
     .map((item) => ({
       key: item.key,
       type: item.type,

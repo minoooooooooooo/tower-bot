@@ -32,6 +32,7 @@ import {
   shelfDiscount,
 } from '../../services/store-rotation.js';
 import {
+  auctionedBackgroundKeys,
   memberPurchases,
   storeBalance,
   storeCatalog,
@@ -269,14 +270,17 @@ function heldItems(ctx) {
 async function handleBrowse(ctx) {
   const catalog = storeCatalog(ctx.guildId);
   const shelf = activeShelf(ctx.guildId);
+  const auctioned = auctionedBackgroundKeys(ctx.guildId);
   const { owned, rented } = heldItems(ctx);
 
   // Everything the shop shows this week. A free background (including one a
   // manager set to price 0) is always visible; everything else follows the
-  // shelf, and owned/rented items always pass.
+  // shelf, and owned/rented items always pass. Auctioned backgrounds never
+  // appear in the catalogue again.
   const items = orderedItems(
     catalog.filter((item) => {
       if (!item.enabled) return false;
+      if (item.type === 'background' && auctioned.has(item.key)) return false;
       if (item.type === 'background' && Number(item.price) <= 0) return true;
 
       return isItemVisible(shelf, {
