@@ -2,6 +2,7 @@ import { ActionRowBuilder, ButtonBuilder, ButtonStyle, MessageFlags } from 'disc
 import { COLORS, embed } from '../lib/embeds.js';
 import { createLogger } from '../lib/logger.js';
 import { chargeCoinsWithDebt } from './coin-debt.js';
+import { logGraveyardRevive } from './economy-log.js';
 import { reviveGraveyardMember } from './graveyard.js';
 import {
   getGraveyardSettings,
@@ -189,6 +190,16 @@ export async function handleGraveyardButton(interaction) {
       .catch(() => null);
     return true;
   }
+
+  void logGraveyardRevive({
+    guildId: guild.id,
+    userId: interaction.user.id,
+    amount: GRAVEYARD_REVIVE_COST,
+    paid: charge.paid,
+    debtAdded: charge.debtAdded,
+    balance: charge.balance,
+    debtTotal: charge.debtTotal,
+  });
 
   const lines = ['✅ رجعت من المقبرة.'];
 

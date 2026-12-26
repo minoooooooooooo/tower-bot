@@ -1136,7 +1136,9 @@ Behavior that must be preserved:
   part is deducted and the remainder is saved in `coin_debts`; every later coin credit
   (earnings, activity, transfers, refunds, auctions, admin/panel coin additions, level
   rewards) repays the debt first with a `debt_repay` ledger row. Ledger labels:
-  `graveyard_revive`, `debt_repay`.
+  `graveyard_revive`, `debt_repay`. Every paid/debt revival also posts to the
+  economy log channel via `logGraveyardRevive()` in `services/economy-log.js`
+  (paid amount, debt added, balance after and total debt).
 - **Burial is automatic and swaps to the graveyard role only.** `graveyard-scheduler.js`
   polls every 30 minutes (and once on ready). Eligible members and adopted existing
   holders are snapshotted (all held roles except `@everyone` and the graveyard role),

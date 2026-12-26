@@ -216,6 +216,54 @@ export function logAdminCoins({ guildId, userId, actorId, amount, balance = 0 })
   });
 }
 
+/** A paid revival from the graveyard: the paid part leaves circulation or becomes debt. */
+export function logGraveyardRevive({
+  guildId,
+  userId,
+  amount,
+  paid = 0,
+  debtAdded = 0,
+  balance = 0,
+  debtTotal = 0,
+}) {
+  const cost = Math.max(0, Math.trunc(Number(amount) || 0));
+  const paidValue = Math.max(0, Math.trunc(Number(paid) || 0));
+  const debtValue = Math.max(0, Math.trunc(Number(debtAdded) || 0));
+  const totalDebt = Math.max(0, Math.trunc(Number(debtTotal) || 0));
+  let description;
+
+  if (paidValue > 0 && debtValue > 0) {
+    description =
+      `<@${userId}> دفع **${formatNumber(paidValue)}** عملة عشان يطلع من المقبرة، ` +
+      `وتسجّل عليه **${formatNumber(debtValue)}** عملة دين من أصل **${formatNumber(cost)}**.`;
+  } else if (debtValue > 0) {
+    description =
+      `<@${userId}> طلع من المقبرة، وتسجّل عليه **${formatNumber(debtValue)}** عملة دين ` +
+      `من أصل **${formatNumber(cost)}** (ما كان عنده رصيد كافي).`;
+  } else {
+    description = `<@${userId}> دفع **${formatNumber(paidValue)}** عملة عشان يطلع من المقبرة.`;
+  }
+
+  const fields = [{ name: 'الرصيد بعدها', value: `**${formatNumber(balance)}**`, inline: true }];
+
+  if (totalDebt > 0) {
+    fields.push({ name: 'إجمالي الدين', value: `**${formatNumber(totalDebt)}**`, inline: true });
+  }
+
+  return deliver(guildId, {
+    ...mentionMembers([userId]),
+    embeds: [
+      embed({
+        title: '⚰️ إحياء من المقبرة',
+        description,
+        color: COLORS.warning,
+        fields,
+        footer: 'سجل الاقتصاد · إحياء من المقبرة',
+      }),
+    ],
+  });
+}
+
 /** A rental is about to lapse: remind the renter in the public log too. */
 export function logRentalReminder({ guildId, userId, itemName, itemKey, expiresAt, stageText }) {
   const name = String(itemName ?? '').trim() || String(itemKey ?? 'منتج');
