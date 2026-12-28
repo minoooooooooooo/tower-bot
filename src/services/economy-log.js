@@ -138,15 +138,16 @@ export function logPurchase({ guildId, userId, itemName, itemKey, price, quantit
   });
 }
 
-/** A character order moved through the manual delivery flow (public log). */
+/** A character purchase, order, or staff change (public log). */
 export function logCharacterOrder({
   guildId,
   kind,
-  userId,
+  userId = null,
   characterName,
   price = 0,
   actorId = null,
   cancelledByManager = false,
+  detail = null,
 }) {
   const name = String(characterName ?? '').trim() || 'شخصية';
   const amount = formatNumber(price);
@@ -167,6 +168,25 @@ export function logCharacterOrder({
       : `<@${userId}> ألغى طلب شخصية **${name}** وانرجعت له **${amount}** عملة.`;
     color = COLORS.danger;
     footer = 'سجل الاقتصاد · إلغاء واسترجاع';
+  } else if (kind === 'granted') {
+    title = '🎁 منح شخصية';
+    description = `المشرف <@${actorId}> منح <@${userId}> شخصية **${name}** مجانًا.`;
+    color = COLORS.success;
+    footer = 'سجل الاقتصاد · منح شخصية';
+  } else if (kind === 'revoked') {
+    title = '🚫 سحب شخصية';
+    description = Number(price) > 0
+      ? `المشرف <@${actorId}> سحب شخصية **${name}** من <@${userId}> وانرجعت له **${amount}** عملة.`
+      : `المشرف <@${actorId}> سحب شخصية **${name}** من <@${userId}> بدون استرجاع عملات.`;
+    color = COLORS.danger;
+    footer = 'سجل الاقتصاد · سحب شخصية';
+  } else if (kind === 'edited') {
+    title = '✏️ تعديل شخصية';
+    description =
+      `المشرف <@${actorId}> عدّل شخصية **${name}**` +
+      (detail ? ` — ${detail}` : '.');
+    color = COLORS.warning;
+    footer = 'سجل الاقتصاد · تعديل شخصية';
   } else {
     title = '🎭 طلب شراء شخصية';
     description =

@@ -75,7 +75,31 @@ import {
   shelfDiscount,
 } from '../services/store-rotation.js';
 import {
+  BACKGROUNDS,
+  MAX_WALLPAPER_BYTES,
+  WallpaperError,
+  backgroundArtUrl,
+  backgroundById,
+} from '../services/profile-backgrounds.js';
+import {
+  createBackground,
+  deleteBackground,
+  updateBackground,
+} from '../services/background-admin.js';
+import {
+  CHARACTERS,
+  archiveCharacter,
+  characterArtUrl,
+  characterOwnerCounts,
+  characterPrice,
+  createCharacter,
+  deleteCharacter,
+  restoreCharacter,
+  updateCharacter,
+} from '../services/character-store.js';
+import {
   clearStoreOverride,
+  designItemKey,
   setStoreOverride,
   storeCatalog,
 } from '../services/store.js';
@@ -116,6 +140,9 @@ const SESSION_MS = 12 * 60 * 60 * 1000;
 const LOGIN_WINDOW_MS = 5 * 60 * 1000;
 const LOGIN_MAX_ATTEMPTS = 8;
 const MAX_BODY = 128 * 1024;
+const MAX_IMAGE_BODY = 16 * 1024 * 1024;
+const MAX_CHARACTER_PRICE = 100_000;
+const IMAGE_MIME_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif']);
 
 const TRANSFER_FIELDS = ['weeklyCap', 'receiveCap', 'minAgeDays', 'alertThreshold'];
 const WELCOME_STYLE_KEYS = new Set(WELCOME_STYLES.map((style) => style.key));
@@ -220,7 +247,7 @@ function cookieHeader(req, token, maxAgeSeconds) {
   return `panel_session=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${maxAgeSeconds}${secure}`;
 }
 
-function readBody(req) {
+function readBody(req, limit = MAX_BODY) {
   return new Promise((resolve, reject) => {
     let size = 0;
     const chunks = [];
@@ -228,7 +255,7 @@ function readBody(req) {
     req.on('data', (chunk) => {
       size += chunk.length;
 
-      if (size > MAX_BODY) {
+      if (size > limit) {
         reject(Object.assign(new Error('body too large'), { status: 413 }));
         req.destroy();
         return;
@@ -380,6 +407,146 @@ function storeItemView(item) {
       ? item.channels.map((entry) => ({ channelId: entry.channelId, roleId: entry.roleId ?? null }))
       : null,
   };
+}
+
+function imageSignatureMatches(buffer, contentType) {
+  if (!buffer || buffer.length < 4) return false;
+
+  if (contentType === 'image/png') {
+    return (
+      buffer.length >= 8 &&
+      buffer[0] === 0x89 &&
+      buffer[1] === 0x50 &&
+      buffer[2] === 0x4e &&
+      buffer[3] === 0x47
+    );
+  }
+
+  if (contentType === 'image/jpeg') {
+    return buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff;
+  }
+
+  if (contentType === 'image/gif') {
+    const header = buffer.toString('ascii', 0, 6);
+    return header === 'GIF87a' || header === 'GIF89a';
+  }
+
+  if (contentType === 'image/webp') {
+    return (
+      buffer.length >= 12 &&
+      buffer.toString('ascii', 0, 4) === 'RIFF' &&
+      buffer.toString('ascii', 8, 12) === 'WEBP'
+    );
+  }
+
+  return false;
+}
+
+function parsePanelImage(raw, name, defaultName = 'image.jpg') {
+  const text = String(raw ?? '').trim();
+
+  if (!text) return { error: null, attachment: null };
+
+  const match = /^data:([^;,]+);base64,(.+)$/is.exec(text);
+
+  if (!match) {
+    return { error: { reason: 'image', message: 'ما قدرنا نقرأ الصورة.' } };
+  }
+
+  const contentType = match[1].toLowerCase();
+
+  if (!IMAGE_MIME_TYPES.has(contentType)) {
+    return {
+      error: { reason: 'image', message: 'استخدم صورة PNG أو JPEG أو WebP أو GIF.' },
+    };
+  }
+
+  let buffer;
+
+  try {
+    buffer = Buffer.from(match[2], 'base64');
+  } catch {
+    return { error: { reason: 'image', message: 'ما قدرنا نقرأ الصورة.' } };
+  }
+
+  if (buffer.length === 0) {
+    return { error: { reason: 'image', message: 'الصورة فاضية.' } };
+  }
+
+  if (buffer.length > MAX_WALLPAPER_BYTES) {
+    const limit = Math.round(MAX_WALLPAPER_BYTES / (1024 * 1024));
+    return {
+      error: {
+        reason: 'size',
+        message: `حجم الصورة ${Math.ceil(buffer.length / 1024)} كيلوبايت، والحد ${limit} ميجابايت.`,
+      },
+    };
+  }
+
+  if (!imageSignatureMatches(buffer, contentType)) {
+    return { error: { reason: 'image', message: 'صيغة الصورة ما تطابق الملف.' } };
+  }
+
+  return {
+    error: null,
+    attachment: {
+      buffer,
+      size: buffer.length,
+      contentType,
+      name: String(name ?? defaultName).slice(0, 100),
+    },
+  };
+}
+
+function characterPanelView(guildId, character, counts = null) {
+  const ownerCounts = counts ?? characterOwnerCounts(guildId);
+  const id = String(character?.id ?? '').trim().toLowerCase();
+
+  return {
+    id,
+    name: character?.name ?? '',
+    series: character?.series ?? null,
+    price: Number(character?.price) || 0,
+    basePrice: Number(character?.price) || 0,
+    effectivePrice: characterPrice(guildId, character),
+    archived: Boolean(character?.archived),
+    archivedAt: character?.archivedAt ?? null,
+    art: characterArtUrl(id),
+    owners: ownerCounts.get(id) ?? 0,
+  };
+}
+
+function characterPanelViews(guildId) {
+  const counts = characterOwnerCounts(guildId);
+  return CHARACTERS.map((character) => characterPanelView(guildId, character, counts));
+}
+
+function backgroundPanelViews(guildId) {
+  const catalog = new Map(storeCatalog(guildId).map((item) => [item.key, item]));
+
+  return BACKGROUNDS.map((background) => {
+    const key = designItemKey(background.id);
+    const item = catalog.get(key) ?? null;
+    const basePrice = Number(background.price) || 0;
+    const editable = background.id !== 'default' && background.id !== 'custom';
+
+    return {
+      id: background.id,
+      name: background.name,
+      level: background.level,
+      basePrice,
+      price: item ? item.price : basePrice,
+      effectivePrice: item ? item.price : basePrice,
+      listPrice: item ? item.listPrice : basePrice,
+      art: backgroundArtUrl(background.id),
+      editable,
+      storeKey: key,
+      hasStoreItem: Boolean(item),
+      enabled: item ? Boolean(item.enabled) : true,
+      priceOverridden: Boolean(item?.priceOverridden),
+      enabledOverridden: Boolean(item?.enabledOverridden),
+    };
+  });
 }
 
 function shelfView(guildId) {
@@ -555,6 +722,309 @@ async function handleOverview(client, res) {
   });
 }
 
+function readPanelPrice(value, max = MAX_CHARACTER_PRICE) {
+  if (value === undefined || value === null || value === '') return { provided: false, invalid: false };
+
+  const number = Math.trunc(Number(value));
+
+  if (!Number.isFinite(number) || number < 0 || number > max) {
+    return { provided: true, invalid: true };
+  }
+
+  return { provided: true, invalid: false, value: number };
+}
+
+function readPanelLevel(value) {
+  if (value === undefined || value === null || value === '') return { provided: false, invalid: false };
+
+  const number = Math.trunc(Number(value));
+
+  if (!Number.isFinite(number) || number < 1 || number > 999) {
+    return { provided: true, invalid: true };
+  }
+
+  return { provided: true, invalid: false, value: number };
+}
+
+function handleCharactersGet(client, res) {
+  const guild = resolveGuild(client);
+  if (!guild) return sendJson(res, 503, { ok: false, reason: 'guild' });
+
+  sendJson(res, 200, {
+    ok: true,
+    characters: characterPanelViews(guild.id),
+    model: { ...priceModelState(guild.id), names: PRICE_MODEL_NAMES },
+  });
+}
+
+async function handleCharacterSave(req, res, client) {
+  const guild = resolveGuild(client);
+  if (!guild) return sendJson(res, 503, { ok: false, reason: 'guild' });
+
+  const body = await readBody(req, MAX_IMAGE_BODY);
+  const action = String(body.action ?? '').trim().toLowerCase() || (body.id ? 'update' : 'create');
+  const id = String(body.id ?? '').trim().toLowerCase();
+  const hasSeries = Object.prototype.hasOwnProperty.call(body, 'series');
+  const priceField = readPanelPrice(body.price);
+  const imageRaw = body.image;
+  const parsed = imageRaw
+    ? parsePanelImage(imageRaw, body.imageName, 'character.jpg')
+    : { error: null, attachment: null };
+
+  if (parsed.error) return sendJson(res, 400, { ok: false, ...parsed.error });
+
+  if (priceField.invalid) {
+    return sendJson(res, 400, {
+      ok: false,
+      reason: 'price',
+      message: `السعر لازم يكون بين 0 و ${MAX_CHARACTER_PRICE}.`,
+    });
+  }
+
+  try {
+    if (action === 'create') {
+      if (!String(body.name ?? '').trim()) {
+        return sendJson(res, 400, {
+          ok: false,
+          reason: 'name',
+          message: 'عط الشخصية اسم من 1 إلى 40 حرف.',
+        });
+      }
+
+      if (!parsed.attachment) {
+        return sendJson(res, 400, {
+          ok: false,
+          reason: 'image',
+          message: 'أرفق صورة للشخصية.',
+        });
+      }
+
+      const created = await createCharacter({
+        name: body.name,
+        price: priceField.provided ? priceField.value : 100,
+        series: hasSeries ? body.series : null,
+        image: parsed.attachment.buffer,
+      });
+
+      return sendJson(res, 200, {
+        ok: true,
+        character: characterPanelView(guild.id, created),
+        characters: characterPanelViews(guild.id),
+        animated: created.animated ?? null,
+        animationWarning: created.animationWarning ?? null,
+      });
+    }
+
+    if (action === 'update') {
+      if (!id) return sendJson(res, 400, { ok: false, reason: 'id' });
+
+      const updated = await updateCharacter(id, {
+        name: body.name === undefined || body.name === null ? undefined : String(body.name),
+        price: priceField.provided ? priceField.value : undefined,
+        series: hasSeries ? body.series : undefined,
+        image: parsed.attachment?.buffer ?? null,
+      });
+
+      return sendJson(res, 200, {
+        ok: true,
+        character: characterPanelView(guild.id, updated),
+        characters: characterPanelViews(guild.id),
+        animated: updated.animated ?? null,
+        animationWarning: updated.animationWarning ?? null,
+      });
+    }
+
+    if (action === 'archive') {
+      if (!id) return sendJson(res, 400, { ok: false, reason: 'id' });
+      const archived = await archiveCharacter(id);
+      return sendJson(res, 200, {
+        ok: true,
+        character: characterPanelView(guild.id, archived),
+        characters: characterPanelViews(guild.id),
+      });
+    }
+
+    if (action === 'restore') {
+      if (!id) return sendJson(res, 400, { ok: false, reason: 'id' });
+      const restored = await restoreCharacter(id);
+      return sendJson(res, 200, {
+        ok: true,
+        character: characterPanelView(guild.id, restored),
+        characters: characterPanelViews(guild.id),
+      });
+    }
+
+    if (action === 'delete') {
+      if (!id) return sendJson(res, 400, { ok: false, reason: 'id' });
+      const deleted = await deleteCharacter(id);
+      return sendJson(res, 200, {
+        ok: true,
+        ...deleted,
+        characters: characterPanelViews(guild.id),
+      });
+    }
+
+    return sendJson(res, 400, { ok: false, reason: 'action' });
+  } catch (error) {
+    if (error instanceof WallpaperError) {
+      return sendJson(res, 400, { ok: false, reason: error.code, message: error.message });
+    }
+
+    logger.warn(`Character panel action ${action} failed: ${error?.message ?? error}`);
+    return sendJson(res, 500, {
+      ok: false,
+      reason: 'server',
+      message: 'ما انحفظت الشخصية. جرّب مرة ثانية.',
+    });
+  }
+}
+
+function handleBackgroundsGet(client, res) {
+  const guild = resolveGuild(client);
+  if (!guild) return sendJson(res, 503, { ok: false, reason: 'guild' });
+
+  sendJson(res, 200, {
+    ok: true,
+    backgrounds: backgroundPanelViews(guild.id),
+    model: { ...priceModelState(guild.id), names: PRICE_MODEL_NAMES },
+  });
+}
+
+async function handleBackgroundSave(req, res, client) {
+  const guild = resolveGuild(client);
+  if (!guild) return sendJson(res, 503, { ok: false, reason: 'guild' });
+
+  const body = await readBody(req, MAX_IMAGE_BODY);
+  const action = String(body.action ?? '').trim().toLowerCase() || (body.id ? 'update' : 'create');
+  const id = String(body.id ?? '').trim().toLowerCase();
+  const priceField = readPanelPrice(body.price);
+  const levelField = readPanelLevel(body.level);
+  const imageRaw = body.image;
+  const parsed = imageRaw
+    ? parsePanelImage(imageRaw, body.imageName, 'background.jpg')
+    : { error: null, attachment: null };
+
+  if (parsed.error) return sendJson(res, 400, { ok: false, ...parsed.error });
+
+  if (priceField.invalid) {
+    return sendJson(res, 400, {
+      ok: false,
+      reason: 'price',
+      message: `السعر لازم يكون بين 0 و ${MAX_CHARACTER_PRICE}.`,
+    });
+  }
+
+  if (levelField.invalid) {
+    return sendJson(res, 400, {
+      ok: false,
+      reason: 'level',
+      message: 'المستوى لازم يكون بين 1 و 999.',
+    });
+  }
+
+  const views = () => backgroundPanelViews(guild.id);
+  const viewOf = (backgroundId) =>
+    views().find((background) => background.id === backgroundId) ?? null;
+
+  try {
+    if (action === 'create') {
+      if (!String(body.name ?? '').trim()) {
+        return sendJson(res, 400, {
+          ok: false,
+          reason: 'name',
+          message: 'عط الخلفية اسم من 1 إلى 40 حرف.',
+        });
+      }
+
+      if (!parsed.attachment) {
+        return sendJson(res, 400, {
+          ok: false,
+          reason: 'image',
+          message: 'أرفق صورة للخلفية.',
+        });
+      }
+
+      const created = await createBackground({
+        name: body.name,
+        price: priceField.provided ? priceField.value : 100,
+        level: levelField.provided ? levelField.value : 1,
+        image: parsed.attachment.buffer,
+      });
+
+      return sendJson(res, 200, {
+        ok: true,
+        background: viewOf(created.id),
+        backgrounds: views(),
+      });
+    }
+
+    if (action === 'update') {
+      if (!id) return sendJson(res, 400, { ok: false, reason: 'id' });
+
+      const updated = await updateBackground(id, {
+        name: body.name === undefined || body.name === null ? undefined : String(body.name),
+        price: priceField.provided ? priceField.value : undefined,
+        level: levelField.provided ? levelField.value : undefined,
+        image: parsed.attachment?.buffer ?? null,
+      });
+
+      if (priceField.provided) clearStoreOverride(guild.id, designItemKey(updated.id));
+
+      return sendJson(res, 200, {
+        ok: true,
+        background: viewOf(updated.id),
+        backgrounds: views(),
+      });
+    }
+
+    if (action === 'delete') {
+      if (!id) return sendJson(res, 400, { ok: false, reason: 'id' });
+      const deleted = await deleteBackground(id);
+      clearStoreOverride(guild.id, designItemKey(id));
+      return sendJson(res, 200, { ok: true, ...deleted, backgrounds: views() });
+    }
+
+    if (action === 'toggle' || action === 'enable' || action === 'disable') {
+      if (!id) return sendJson(res, 400, { ok: false, reason: 'id' });
+
+      const key = designItemKey(id);
+      const item = storeCatalog(guild.id).find((entry) => entry.key === key);
+
+      if (!item) return sendJson(res, 404, { ok: false, reason: 'item' });
+
+      if (body.enabled === null && action === 'toggle') {
+        clearStoreOverride(guild.id, key);
+      } else {
+        const enabled =
+          action === 'enable'
+            ? true
+            : action === 'disable'
+              ? false
+              : body.enabled === undefined
+                ? !item.enabled
+                : Boolean(body.enabled);
+
+        setStoreOverride(guild.id, key, { enabled });
+      }
+
+      return sendJson(res, 200, { ok: true, background: viewOf(id), backgrounds: views() });
+    }
+
+    return sendJson(res, 400, { ok: false, reason: 'action' });
+  } catch (error) {
+    if (error instanceof WallpaperError) {
+      return sendJson(res, 400, { ok: false, reason: error.code, message: error.message });
+    }
+
+    logger.warn(`Background panel action ${action} failed: ${error?.message ?? error}`);
+    return sendJson(res, 500, {
+      ok: false,
+      reason: 'server',
+      message: 'ما انحفظت الخلفية. جرّب مرة ثانية.',
+    });
+  }
+}
+
 function handleStoreGet(client, res) {
   const guild = resolveGuild(client);
   if (!guild) return sendJson(res, 503, { ok: false, reason: 'guild' });
@@ -562,6 +1032,8 @@ function handleStoreGet(client, res) {
   sendJson(res, 200, {
     ok: true,
     items: storeCatalog(guild.id).map(storeItemView),
+    characters: characterPanelViews(guild.id),
+    backgrounds: backgroundPanelViews(guild.id),
     model: { ...priceModelState(guild.id), names: PRICE_MODEL_NAMES },
     channels: textChannels(guild),
     roles: roles(guild),
@@ -1868,6 +2340,32 @@ export async function handlePanelApi(req, res, client, route, url) {
 
     if (route === '/api/panel/store/pricemodel' && req.method === 'POST') {
       await handlePriceModel(req, res, client);
+      return true;
+    }
+
+    if (route === '/api/panel/characters' && req.method === 'GET') {
+      handleCharactersGet(client, res);
+      return true;
+    }
+
+    if (
+      (route === '/api/panel/characters' || route === '/api/panel/character') &&
+      req.method === 'POST'
+    ) {
+      await handleCharacterSave(req, res, client);
+      return true;
+    }
+
+    if (route === '/api/panel/backgrounds' && req.method === 'GET') {
+      handleBackgroundsGet(client, res);
+      return true;
+    }
+
+    if (
+      (route === '/api/panel/backgrounds' || route === '/api/panel/background') &&
+      req.method === 'POST'
+    ) {
+      await handleBackgroundSave(req, res, client);
       return true;
     }
 

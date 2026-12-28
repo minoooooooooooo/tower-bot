@@ -1,4 +1,4 @@
-import { CHARACTERS, characterItemKey, lockedCharacterIds } from './character-store.js';
+import { activeCharacters, characterItemKey } from './character-store.js';
 import { auctionedBackgroundKeys, storeCatalog } from './store.js';
 
 /**
@@ -24,11 +24,9 @@ export function rotationEligibleItems(guildId) {
       price: Number(item.price),
     }));
 
-  const locked = lockedCharacterIds(guildId);
-
-  const characters = CHARACTERS.filter(
-    (character) => Number(character.price) > 0 && !locked.has(character.id),
-  ).map((character) => ({
+  const characters = activeCharacters()
+    .filter((character) => Number(character.price) > 0)
+    .map((character) => ({
     key: characterItemKey(character.id),
     type: 'character',
     name: character.name,

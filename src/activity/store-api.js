@@ -27,18 +27,19 @@ import {
   refreshLotMessage,
 } from '../services/auctions.js';
 import {
-  CHARACTERS,
+  activeCharacters,
+  archiveCharacter,
   cancelCharacterOrder,
   characterArtUrl,
   characterById,
   characterItemKey,
-  characterSales,
   confirmCharacterOrder,
   createCharacter,
   deleteCharacter,
+  ownedCharacterEntries,
   ownedCharacterIds,
-  pendingCharacterOrders,
-  requestCharacterPurchase,
+  purchaseCharacter,
+  restoreCharacter,
   updateCharacter,
 } from '../services/character-store.js';
 import { logCharacterOrder } from '../services/economy-log.js';
@@ -72,7 +73,6 @@ import {
   applyDiscount,
   getRotationSettings,
   isItemVisible,
-  rotationQuote,
   shelfDiscount,
 } from '../services/store-rotation.js';
 import { guildPrice } from '../services/price-models.js';
@@ -390,7 +390,15 @@ function shapeBackground(
 
 function shapeCharacter(
   character,
-  { owned = false, soldTo = null, order = null, viewerId = null, guildId, shelf = null } = {},
+  {
+    owned = false,
+    ownedAt = null,
+    soldTo = null,
+    order = null,
+    viewerId = null,
+    guildId,
+    shelf = null,
+  } = {},
 ) {
   const percent = shelfDiscount(shelf, `character:${character.id}`);
   const base = guildPrice(guildId, character.price);
@@ -400,20 +408,20 @@ function shapeCharacter(
   return {
     id: character.id,
     name: character.name,
+    series: character.series ?? null,
     price: percent > 0 ? applyDiscount(base, percent) : base,
     basePrice: base,
     discount: percent,
     rarity: rarityFor(character.price),
     art: characterArtUrl(character.id),
     owned,
-    // Pending manual delivery: shown as «محجوزة» to everyone until the manager
-    // confirms or either side cancels.
+    ownedAt: owned ? ownedAt : null,
+    // Legacy pending/sale fields stay in the payload for older clients; new
+    // instant purchases leave them false.
     reserved,
     reservedByMe: reserved && String(order.userId) === String(viewerId),
     orderId: reserved ? order.id : null,
     buyerName: reserved ? order.userName : sold ? soldTo.userName : null,
-    // Confirmed sale to someone else: stays visible with «مباعة» for the rest
-    // of the current shelf week and is excluded from next week's rotation.
     sold,
   };
 }
@@ -454,16 +462,9 @@ export async function storefront(client, guild, member, user) {
   // wallpaper (e.g. gifted by staff) stays selectable but cannot be replaced.
   const canUploadCustom = manager || level >= CUSTOM_LEVEL;
   const ownedCharacters = ownedCharacterIds(guildId, userId);
-  const pendingOrders = pendingCharacterOrders(guildId);
-  const pendingByCharacter = new Map();
-
-  for (const order of pendingOrders) {
-    if (order.characterId && !pendingByCharacter.has(order.characterId)) {
-      pendingByCharacter.set(order.characterId, order);
-    }
-  }
-
-  const salesByCharacter = characterSales(guildId);
+  const ownedAtByCharacter = new Map(
+    ownedCharacterEntries(guildId, userId).map((entry) => [entry.character.id, entry.ownedAt]),
+  );
   const rentedKeys = new Set(rentals.keys());
 
   // The visibility layer: owned and rented items always pass, the always-
@@ -553,31 +554,25 @@ export async function storefront(client, guild, member, user) {
   const characterTabOpen =
     manager || rotationSettings.categories.includes('character');
   const characters = characterTabOpen
-    ? CHARACTERS.filter((character) => {
-        if (manager) return true;
-        if (ownedCharacters.has(character.id)) return true;
+    ? activeCharacters()
+        .filter((character) => {
+          if (manager) return true;
+          if (ownedCharacters.has(character.id)) return true;
 
-        const order = pendingByCharacter.get(character.id);
+          // Everyone else sees this week's featured characters.
+          const key = characterItemKey(character.id);
 
-        // A buyer always sees their own pending request, even if the shelf
-        // changed while it waited.
-        if (order && String(order.userId) === String(userId)) return true;
-
-        // Everyone else sees a pending or sold character while it is still on
-        // this week's shelf; next week's pick excludes it.
-        const key = characterItemKey(character.id);
-
-        return Boolean(shelf && (shelf.keys.has(key) || shelf.forced.has(key)));
-      }).map((character) =>
-        shapeCharacter(character, {
-          owned: ownedCharacters.has(character.id),
-          soldTo: salesByCharacter.get(character.id) ?? null,
-          order: pendingByCharacter.get(character.id) ?? null,
-          viewerId: userId,
-          guildId,
-          shelf,
-        }),
-      )
+          return Boolean(shelf && (shelf.keys.has(key) || shelf.forced.has(key)));
+        })
+        .map((character) =>
+          shapeCharacter(character, {
+            owned: ownedCharacters.has(character.id),
+            ownedAt: ownedAtByCharacter.get(character.id) ?? null,
+            viewerId: userId,
+            guildId,
+            shelf,
+          }),
+        )
     : [];
 
   return {
@@ -631,22 +626,9 @@ export async function storefront(client, guild, member, user) {
       .map((item) => shapeItem(item, counts, { rentals, shelf })),
     backgrounds,
     characters,
-    // Manager-only list of pending character orders. Delivery and cancellation
-    // happen in the Store itself (no admin panel tab), so the Characters tab
-    // gets one always-visible management card.
-    characterOrders: manager
-      ? pendingOrders.map((order) => ({
-          id: order.id,
-          characterId: order.characterId,
-          characterName:
-            order.characterName ?? characterById(order.characterId)?.name ?? order.characterId,
-          price: order.price,
-          userId: order.userId,
-          userName: order.userName ?? 'عضو',
-          createdAt: order.createdAt,
-          art: order.characterId ? characterArtUrl(order.characterId) : null,
-        }))
-      : null,
+    // Manual character orders were replaced by instant ownership; this stays
+    // in the payload as an empty list for managers on older clients.
+    characterOrders: manager ? [] : null,
   };
 }
 
@@ -1071,20 +1053,26 @@ export async function buyCharacterFromActivity({ client, guildId, user, characte
     return { ok: false, reason: 'member', message: 'إنت مو عضو في هذا السيرفر.' };
   }
 
-  const character = CHARACTERS.find(
-    (entry) => entry.id === String(characterId ?? '').trim().toLowerCase(),
-  );
+  const character = characterById(characterId);
 
-  if (!character) return { ok: false, reason: 'unknown' };
+  if (!character || character.archived) return { ok: false, reason: 'unknown' };
 
   const key = characterItemKey(character.id);
   const manager = Boolean(context.member.permissions?.has?.(PermissionFlagsBits.ManageGuild));
   const owned = ownedCharacterIds(context.guild.id, user.id).has(character.id);
+
+  if (owned) {
+    return {
+      ok: false,
+      reason: 'owned',
+      message: 'عندك هذي الشخصية من قبل.',
+    };
+  }
+
   const categoryOpen = getRotationSettings(context.guild.id).categories.includes('character');
 
   if (
     !manager &&
-    !owned &&
     (!categoryOpen ||
       !isItemVisible(activeShelf(context.guild.id), { key, type: 'character' }))
   ) {
@@ -1095,32 +1083,23 @@ export async function buyCharacterFromActivity({ client, guildId, user, characte
     };
   }
 
-  const quote = rotationQuote(
-    context.guild.id,
-    { key, price: guildPrice(context.guild.id, character.price) },
-    { mode: 'permanent' },
-  );
-
-  const result = requestCharacterPurchase({
+  const result = purchaseCharacter({
     guildId: context.guild.id,
     userId: user.id,
     userName: context.member.displayName || user.global_name || user.username,
     characterId: character.id,
-    price: quote.unitPrice,
-    listPrice: quote.listPrice,
-    discountPercent: quote.percent,
   });
 
   if (!result.ok) {
-    if (result.reason === 'reserved') {
-      return {
-        ...result,
-        message: 'هذي الشخصية محجوزة عند عضو ثاني. ما تقدر تطلبها الحين.',
-      };
+    if (result.reason === 'owned') {
+      return { ...result, message: 'عندك هذي الشخصية من قبل.' };
     }
 
-    if (result.reason === 'sold') {
-      return { ...result, message: 'هذي الشخصية انباعت وما عادت تتطرح.' };
+    if (result.reason === 'funds') {
+      return {
+        ...result,
+        message: `ما عندك كفاية كوينز. تحتاج ${Number(result.price || 0).toLocaleString('en-US')}.`,
+      };
     }
 
     return result;
@@ -1128,13 +1107,13 @@ export async function buyCharacterFromActivity({ client, guildId, user, characte
 
   void logCharacterOrder({
     guildId: context.guild.id,
-    kind: 'requested',
+    kind: 'delivered',
     userId: user.id,
     characterName: character.name,
     price: result.price,
   });
 
-  return { ...result, pending: true };
+  return { ...result, pending: false, owned: true };
 }
 
 /* ── Character orders (manual delivery) ───────────────────────────────────── */
@@ -1268,7 +1247,7 @@ export async function cancelCharacterFromActivity({ client, guildId, user, order
   return result;
 }
 
-/** Manage Server only: add, edit or delete a character. */
+/** Manage Server only: add, edit, archive, restore or delete a character. */
 export async function adminCharacter({
   client,
   guildId,
@@ -1277,6 +1256,7 @@ export async function adminCharacter({
   id = null,
   name = null,
   price = null,
+  series = undefined,
   image = null,
   imageName = null,
 }) {
@@ -1309,20 +1289,30 @@ export async function adminCharacter({
   if (parsed.error) return { ok: false, ...parsed.error };
 
   const priceValue = price === null || price === undefined ? undefined : Number(price);
+  const view = (character) =>
+    character
+      ? {
+          id: character.id,
+          name: character.name,
+          price: character.price,
+          series: character.series ?? null,
+          archived: Boolean(character.archived),
+          archivedAt: character.archivedAt ?? null,
+        }
+      : null;
 
   try {
     if (action === 'create') {
       const created = await createCharacter({
         name,
         price: priceValue,
+        series: series ?? null,
         image: parsed.attachment?.buffer ?? null,
       });
 
       return {
         ok: true,
-        character: created
-          ? { id: created.id, name: created.name, price: created.price }
-          : null,
+        character: view(created),
         animated: created?.animated ?? null,
         animationWarning: created?.animationWarning ?? null,
       };
@@ -1332,15 +1322,26 @@ export async function adminCharacter({
       const updated = await updateCharacter(String(id ?? ''), {
         name: name === null ? undefined : name,
         price: priceValue,
+        series,
         image: parsed.attachment?.buffer ?? null,
       });
 
       return {
         ok: true,
-        character: { id: updated.id, name: updated.name, price: updated.price },
+        character: view(updated),
         animated: updated.animated ?? null,
         animationWarning: updated.animationWarning ?? null,
       };
+    }
+
+    if (action === 'archive') {
+      const archived = await archiveCharacter(String(id ?? ''));
+      return { ok: true, character: view(archived) };
+    }
+
+    if (action === 'restore') {
+      const restored = await restoreCharacter(String(id ?? ''));
+      return { ok: true, character: view(restored) };
     }
 
     if (action === 'delete') {

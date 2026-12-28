@@ -4,6 +4,10 @@ import { createLogger } from '../lib/logger.js';
 import { infoReply } from '../lib/replies.js';
 import { runCommand } from '../lib/run-command.js';
 import { EXPORT_BUTTON_PREFIX, handleExportInteraction } from '../services/report-runner.js';
+import {
+  CHARACTER_PAGE_PREFIX,
+  handleCharacterPageInteraction,
+} from '../services/character-display.js';
 import { GRAVEYARD_PREFIX, handleGraveyardButton } from '../services/graveyard-panel.js';
 import { QUIZ_PREFIX, handleQuizComponent } from '../services/quiz.js';
 import { RENTAL_PREFIX, handleRentalButton } from '../services/rental-buttons.js';
@@ -80,6 +84,12 @@ export default {
         } catch (error) {
           logger.error(`Quiz button failed for "${interaction.customId}"`, error);
         }
+      } else if (String(interaction.customId).startsWith(`${CHARACTER_PAGE_PREFIX}:`)) {
+        try {
+          await handleCharacterPageInteraction(interaction, client);
+        } catch (error) {
+          logger.error(`Character page button failed for "${interaction.customId}"`, error);
+        }
       } else if (String(interaction.customId).startsWith(TICKET_PREFIX)) {
         try {
           await handleTicketButton(interaction);
@@ -126,6 +136,16 @@ export default {
     }
 
     if (interaction.isModalSubmit()) {
+      if (String(interaction.customId).startsWith(`${CHARACTER_PAGE_PREFIX}:`)) {
+        try {
+          await handleCharacterPageInteraction(interaction, client);
+        } catch (error) {
+          logger.error(`Character page modal failed for "${interaction.customId}"`, error);
+        }
+
+        return;
+      }
+
       if (String(interaction.customId).startsWith(TICKET_PREFIX)) {
         try {
           await handleTicketModal(interaction);

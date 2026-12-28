@@ -61,8 +61,11 @@ function normalizeCharacters(raw) {
       0,
       Math.min(MAX_CHARACTER_PRICE, Math.trunc(Number(entry?.price) || 0)),
     );
+    const series = cleanSeries(entry?.series);
+    const archived = Boolean(entry?.archived);
+    const archivedAt = archived ? Number(entry?.archivedAt) || null : null;
 
-    characters.push(Object.freeze({ id, name, price }));
+    characters.push(Object.freeze({ id, name, price, series, archived, archivedAt }));
     seen.add(id);
   }
 
@@ -91,24 +94,101 @@ export function characterItemKey(id) {
   return `${CHARACTER_ITEM_PREFIX}${String(id ?? '').trim().toLowerCase()}`;
 }
 
+export function activeCharacters() {
+  return CHARACTERS.filter((character) => !character.archived);
+}
+
+/** Stored price is the base; the pricing model scales it for display and charge. */
+export function characterPrice(guildId, character) {
+  return guildPrice(guildId, character?.price ?? 0);
+}
+
 /** Design ids this member owns, used for the Owned badge and the buy guard. */
 export function ownedCharacterIds(guildId, userId) {
   const rows = getDb()
     .prepare(
-      `SELECT item_key FROM store_purchases
-        WHERE guild_id = ? AND user_id = ? AND status = 'fulfilled'
-          AND item_key LIKE 'character:%'`,
+      `SELECT character_id FROM character_owners
+        WHERE guild_id = ? AND user_id = ?`,
     )
     .all(guildId, userId);
 
   const ids = new Set();
 
   for (const row of rows) {
-    const id = String(row.item_key ?? '').slice(CHARACTER_ITEM_PREFIX.length);
+    const id = String(row.character_id ?? '').trim().toLowerCase();
     if (id) ids.add(id);
   }
 
   return ids;
+}
+
+/** Owned character catalogue entries with their purchase metadata, newest first. */
+export function ownedCharacterEntries(guildId, userId) {
+  const rows = getDb()
+    .prepare(
+      `SELECT character_id, owned_at, paid_price FROM character_owners
+        WHERE guild_id = ? AND user_id = ?
+        ORDER BY owned_at DESC, character_id ASC`,
+    )
+    .all(guildId, userId);
+
+  const entries = [];
+
+  for (const row of rows) {
+    const character = characterById(row.character_id);
+
+    if (!character) continue;
+
+    entries.push({
+      character,
+      ownedAt: Number(row.owned_at) || 0,
+      paidPrice: row.paid_price === null || row.paid_price === undefined
+        ? null
+        : Math.max(0, Number(row.paid_price) || 0),
+    });
+  }
+
+  return entries;
+}
+
+export function characterOwnership(guildId, userId, characterId) {
+  return (
+    getDb()
+      .prepare(
+        `SELECT guild_id, user_id, character_id, owned_at, paid_price
+           FROM character_owners
+          WHERE guild_id = ? AND user_id = ? AND character_id = ?`,
+      )
+      .get(guildId, userId, String(characterId ?? '').trim().toLowerCase()) ?? null
+  );
+}
+
+export function characterOwnerCount(guildId, characterId) {
+  const row = getDb()
+    .prepare(
+      `SELECT COUNT(*) AS count FROM character_owners
+        WHERE guild_id = ? AND character_id = ?`,
+    )
+    .get(guildId, String(characterId ?? '').trim().toLowerCase());
+
+  return Number(row?.count) || 0;
+}
+
+export function characterOwnerCounts(guildId) {
+  const rows = getDb()
+    .prepare(
+      `SELECT character_id, COUNT(*) AS count FROM character_owners
+        WHERE guild_id = ?
+        GROUP BY character_id`,
+    )
+    .all(guildId);
+  const counts = new Map();
+
+  for (const row of rows) {
+    counts.set(String(row.character_id ?? '').trim().toLowerCase(), Number(row.count) || 0);
+  }
+
+  return counts;
 }
 
 /* ── Artwork ──────────────────────────────────────────────────────────────── */
@@ -181,8 +261,19 @@ export function characterArtUrl(id) {
   return file ? `/assets/characters/${path.basename(file)}` : null;
 }
 
+/** Local artwork path for Discord attachment uploads (never a tunnel URL). */
+export function characterArtPath(id) {
+  return characterAnimatedFile(id) ?? characterArtFile(id);
+}
+
 function cleanName(value) {
   return String(value ?? '').replace(/\s+/g, ' ').trim().slice(0, 40);
+}
+
+function cleanSeries(value) {
+  if (value === null || value === undefined) return null;
+  const text = String(value).replace(/\s+/g, ' ').trim().slice(0, 80);
+  return text || null;
 }
 
 function cleanPrice(value, fallback = 0) {
@@ -222,7 +313,21 @@ async function writeManifest(characters) {
     MANIFEST,
     `${JSON.stringify(
       {
-        characters: characters.map(({ id, name, price }) => ({ id, name, price })),
+        characters: characters.map((entry) => {
+          const out = {
+            id: entry.id,
+            name: entry.name,
+            price: entry.price,
+          };
+
+          if (entry.series) out.series = entry.series;
+          if (entry.archived) {
+            out.archived = true;
+            if (entry.archivedAt) out.archivedAt = entry.archivedAt;
+          }
+
+          return out;
+        }),
       },
       null,
       2,
@@ -369,7 +474,7 @@ export async function deleteCharacterArt(id) {
 
 /* ── Admin edits ──────────────────────────────────────────────────────────── */
 
-export async function createCharacter({ name, price = 100, image }) {
+export async function createCharacter({ name, price = 100, series = null, image }) {
   const clean = cleanName(name);
 
   if (!clean) throw new WallpaperError('عط الشخصية اسم من 1 إلى 40 حرف.', 'name');
@@ -377,9 +482,17 @@ export async function createCharacter({ name, price = 100, image }) {
 
   const id = uniqueId(clean);
   const saved = await saveCharacterArt(id, image);
+  const entry = {
+    id,
+    name: clean,
+    price: cleanPrice(price, 100),
+    series: cleanSeries(series),
+    archived: false,
+    archivedAt: null,
+  };
 
   try {
-    await writeManifest(withEntry({ id, name: clean, price: cleanPrice(price, 100) }));
+    await writeManifest(withEntry(entry));
     reloadCharacters();
   } catch (error) {
     await deleteCharacterArt(id).catch(() => null);
@@ -394,7 +507,7 @@ export async function createCharacter({ name, price = 100, image }) {
   };
 }
 
-export async function updateCharacter(id, { name, price, image }) {
+export async function updateCharacter(id, { name, price, series, image }) {
   const text = String(id ?? '').trim().toLowerCase();
   const current = characterById(text);
 
@@ -405,6 +518,9 @@ export async function updateCharacter(id, { name, price, image }) {
     id: text,
     name: current.name,
     price: current.price,
+    series: current.series,
+    archived: current.archived,
+    archivedAt: current.archivedAt,
   };
 
   if (name !== undefined) {
@@ -414,6 +530,7 @@ export async function updateCharacter(id, { name, price, image }) {
   }
 
   if (price !== undefined) next.price = cleanPrice(price, current.price);
+  if (series !== undefined) next.series = cleanSeries(series);
 
   // Validate everything before touching the portrait, so a bad name cannot
   // leave new art behind while the catalogue keeps the old entry.
@@ -430,6 +547,56 @@ export async function updateCharacter(id, { name, price, image }) {
     animated: saved ? saved.animated : null,
     animationWarning: saved ? saved.animationWarning : null,
   };
+}
+
+export async function archiveCharacter(id) {
+  const text = String(id ?? '').trim().toLowerCase();
+  const current = characterById(text);
+
+  if (!current) throw new WallpaperError('هذي الشخصية ما عادت موجودة.', 'unknown');
+  if (!ID_PATTERN.test(text)) throw new WallpaperError('ما نقدر نؤرشف هذي الشخصية.', 'path');
+
+  if (!current.archived) {
+    await writeManifest(
+      withEntry({
+        id: current.id,
+        name: current.name,
+        price: current.price,
+        series: current.series,
+        archived: true,
+        archivedAt: Date.now(),
+      }),
+    );
+    reloadCharacters();
+    logger.info(`Character "${text}" archived from the Activity`);
+  }
+
+  return { ...characterById(text) };
+}
+
+export async function restoreCharacter(id) {
+  const text = String(id ?? '').trim().toLowerCase();
+  const current = characterById(text);
+
+  if (!current) throw new WallpaperError('هذي الشخصية ما عادت موجودة.', 'unknown');
+  if (!ID_PATTERN.test(text)) throw new WallpaperError('ما نقدر نسترجع هذي الشخصية.', 'path');
+
+  if (current.archived) {
+    await writeManifest(
+      withEntry({
+        id: current.id,
+        name: current.name,
+        price: current.price,
+        series: current.series,
+        archived: false,
+        archivedAt: null,
+      }),
+    );
+    reloadCharacters();
+    logger.info(`Character "${text}" restored from the Activity`);
+  }
+
+  return { ...characterById(text) };
 }
 
 export async function deleteCharacter(id) {
@@ -450,6 +617,348 @@ export async function deleteCharacter(id) {
 
   logger.info(`Character "${text}" deleted from the Activity`);
   return { id: text };
+}
+
+/* ── Ownership (instant purchase) ─────────────────────────────────────────── */
+
+function markCharacterOrdersMigrated(db, guildId, now) {
+  db.prepare(
+    `INSERT INTO store_settings (guild_id, character_orders_migrated, updated_at)
+     VALUES (?, 1, ?)
+     ON CONFLICT (guild_id) DO UPDATE SET
+       character_orders_migrated = 1,
+       updated_at = excluded.updated_at`,
+  ).run(guildId, now);
+}
+
+/**
+ * Buys a character outright: the effective price (base price scaled by the
+ * guild's pricing model) is deducted and ownership is granted immediately.
+ * Multiple members may own the same character; one member cannot buy it twice.
+ */
+export function purchaseCharacter({
+  guildId,
+  userId,
+  userName = null,
+  characterId,
+  now: nowInput = null,
+}) {
+  const character = characterById(characterId);
+
+  if (!character || character.archived) return { ok: false, reason: 'unknown' };
+
+  settleProfile(guildId, userId);
+
+  const db = getDb();
+  const now = Number(nowInput) || Date.now();
+  const key = characterItemKey(character.id);
+  const price = characterPrice(guildId, character);
+  const list = price;
+  const percent = 0;
+
+  db.exec('BEGIN');
+
+  try {
+    const owned = db
+      .prepare(
+        `SELECT 1 FROM character_owners
+          WHERE guild_id = ? AND user_id = ? AND character_id = ?`,
+      )
+      .get(guildId, userId, character.id);
+
+    if (owned) {
+      db.exec('ROLLBACK');
+      return { ok: false, reason: 'owned', character };
+    }
+
+    const row = db
+      .prepare('SELECT coins FROM profiles WHERE guild_id = ? AND user_id = ?')
+      .get(guildId, userId);
+    const balance = Number(row?.coins) || 0;
+
+    if (balance < price) {
+      db.exec('ROLLBACK');
+      return { ok: false, reason: 'funds', balance, price, character };
+    }
+
+    if (price > 0) {
+      db.prepare(
+        'UPDATE profiles SET coins = coins - ?, updated_at = ? WHERE guild_id = ? AND user_id = ?',
+      ).run(price, now, guildId, userId);
+    }
+
+    const detail = {
+      characterId: character.id,
+      characterName: character.name,
+      userName: userName ?? null,
+      purchasedAt: now,
+      instant: true,
+    };
+
+    const info = db
+      .prepare(
+        `INSERT INTO store_purchases
+           (guild_id, user_id, item_key, price, list_price, discount, status, mode, detail,
+            created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 'permanent', ?, ?, ?)`,
+      )
+      .run(
+        guildId,
+        userId,
+        key,
+        price,
+        list,
+        percent,
+        CHARACTER_ORDER_FULFILLED,
+        JSON.stringify(detail),
+        now,
+        now,
+      );
+
+    const purchaseId = Number(info.lastInsertRowid);
+
+    db.prepare(
+      `INSERT INTO character_owners (guild_id, user_id, character_id, owned_at, paid_price)
+       VALUES (?, ?, ?, ?, ?)`,
+    ).run(guildId, userId, character.id, now, price);
+
+    markCharacterOrdersMigrated(db, guildId, now);
+
+    if (price > 0) {
+      const ledgerId = recordCoinTransaction({
+        guildId,
+        userId,
+        amount: -price,
+        balanceAfter: balance - price,
+        type: 'purchase',
+        actorId: userId,
+        detail: {
+          purchaseId,
+          itemKey: key,
+          itemName: character.name,
+          itemType: 'character',
+          quantity: 1,
+          unitPrice: price,
+          listUnitPrice: list,
+          discountPercent: percent,
+          discountAmount: 0,
+        },
+      });
+
+      detail.ledgerId = ledgerId;
+      db.prepare('UPDATE store_purchases SET detail = ? WHERE id = ?').run(
+        JSON.stringify(detail),
+        purchaseId,
+      );
+    }
+
+    db.exec('COMMIT');
+
+    logger.info(
+      `Character purchase: ${userId} bought ${character.id} for ${price} coins in ${guildId} (purchase ${purchaseId})`,
+    );
+
+    return {
+      ok: true,
+      character,
+      price,
+      listPrice: list,
+      discountPercent: percent,
+      balance: balance - price,
+      purchaseId,
+      ownedAt: now,
+      owned: true,
+    };
+  } catch (error) {
+    db.exec('ROLLBACK');
+    logger.error(`Could not buy character ${character.id} for ${userId}`, error);
+    return { ok: false, reason: 'database', character };
+  }
+}
+
+/** Admin free grant. Refuses duplicates; ownership still belongs to one member. */
+export function grantCharacter({ guildId, userId, characterId, actorId = null }) {
+  const character = characterById(characterId);
+
+  if (!character) return { ok: false, reason: 'unknown' };
+
+  const db = getDb();
+  const now = Date.now();
+
+  db.exec('BEGIN');
+
+  try {
+    const owned = db
+      .prepare(
+        `SELECT 1 FROM character_owners
+          WHERE guild_id = ? AND user_id = ? AND character_id = ?`,
+      )
+      .get(guildId, userId, character.id);
+
+    if (owned) {
+      db.exec('ROLLBACK');
+      return { ok: false, reason: 'owned', character };
+    }
+
+    db.prepare(
+      `INSERT INTO character_owners (guild_id, user_id, character_id, owned_at, paid_price)
+       VALUES (?, ?, ?, ?, 0)`,
+    ).run(guildId, userId, character.id, now);
+
+    const key = characterItemKey(character.id);
+    const info = db
+      .prepare(
+        `INSERT INTO store_purchases
+           (guild_id, user_id, item_key, price, list_price, discount, status, mode, detail,
+            created_at, updated_at)
+         VALUES (?, ?, ?, 0, 0, 0, ?, 'permanent', ?, ?, ?)`,
+      )
+      .run(
+        guildId,
+        userId,
+        key,
+        CHARACTER_ORDER_FULFILLED,
+        JSON.stringify({
+          characterId: character.id,
+          characterName: character.name,
+          grantedBy: actorId,
+          grantedAt: now,
+          instant: true,
+        }),
+        now,
+        now,
+      );
+
+    markCharacterOrdersMigrated(db, guildId, now);
+    db.exec('COMMIT');
+
+    logger.info(
+      `Character grant: ${userId} received ${character.id} from ${actorId ?? 'admin'} in ${guildId}`,
+    );
+
+    return {
+      ok: true,
+      character,
+      userId,
+      ownedAt: now,
+      paidPrice: 0,
+      purchaseId: Number(info.lastInsertRowid),
+    };
+  } catch (error) {
+    db.exec('ROLLBACK');
+    logger.error(`Could not grant character ${character.id} to ${userId}`, error);
+    return { ok: false, reason: 'database', character };
+  }
+}
+
+/**
+ * Admin revoke. Optionally refunds what the member paid (or, when no paid
+ * amount is recorded, the character's current effective price).
+ */
+export function revokeCharacter({
+  guildId,
+  userId,
+  characterId,
+  refund = false,
+  actorId = null,
+}) {
+  const id = String(characterId ?? '').trim().toLowerCase();
+  const character = characterById(id);
+  const db = getDb();
+  const now = Date.now();
+
+  db.exec('BEGIN');
+
+  try {
+    const row = db
+      .prepare(
+        `SELECT guild_id, user_id, character_id, owned_at, paid_price
+           FROM character_owners
+          WHERE guild_id = ? AND user_id = ? AND character_id = ?`,
+      )
+      .get(guildId, userId, id);
+
+    if (!row) {
+      db.exec('ROLLBACK');
+      return { ok: false, reason: character ? 'not_owned' : 'unknown', character };
+    }
+
+    db.prepare(
+      `DELETE FROM character_owners
+        WHERE guild_id = ? AND user_id = ? AND character_id = ?`,
+    ).run(guildId, userId, id);
+
+    const recordedPaid =
+      row.paid_price === null || row.paid_price === undefined
+        ? null
+        : Math.max(0, Math.trunc(Number(row.paid_price) || 0));
+    const effective = characterPrice(guildId, character ?? { price: 0 });
+    const refundAmount = refund
+      ? recordedPaid === null
+        ? effective
+        : recordedPaid
+      : 0;
+
+    if (refundAmount > 0) {
+      db.prepare(
+        `INSERT INTO profiles (guild_id, user_id, created_at, updated_at)
+         VALUES (?, ?, ?, ?)
+         ON CONFLICT (guild_id, user_id) DO NOTHING`,
+      ).run(guildId, userId, now, now);
+      db.prepare(
+        'UPDATE profiles SET coins = coins + ?, updated_at = ? WHERE guild_id = ? AND user_id = ?',
+      ).run(refundAmount, now, guildId, userId);
+
+      const balanceRow = db
+        .prepare('SELECT coins FROM profiles WHERE guild_id = ? AND user_id = ?')
+        .get(guildId, userId);
+      const balance = Number(balanceRow?.coins) || 0;
+      const name = character?.name ?? id;
+
+      recordCoinTransaction({
+        guildId,
+        userId,
+        amount: refundAmount,
+        balanceAfter: balance,
+        type: 'refund',
+        actorId: actorId ?? userId,
+        detail: {
+          characterId: id,
+          itemKey: characterItemKey(id),
+          itemName: name,
+          itemType: 'character',
+          refund: refundAmount,
+          source: 'character_revoke',
+        },
+      });
+
+      repayCoinDebtInTransaction(db, guildId, userId, {
+        now,
+        detail: { source: 'character_revoke', characterId: id },
+      });
+    }
+
+    db.exec('COMMIT');
+
+    logger.info(
+      `Character revoke: ${id} removed from ${userId} by ${actorId ?? 'admin'} in ${guildId}` +
+        (refundAmount > 0 ? ` (refunded ${refundAmount})` : ''),
+    );
+
+    return {
+      ok: true,
+      character,
+      characterId: id,
+      characterName: character?.name ?? id,
+      userId,
+      refund: refundAmount,
+      paidPrice: recordedPaid,
+    };
+  } catch (error) {
+    db.exec('ROLLBACK');
+    logger.error(`Could not revoke character ${id} from ${userId}`, error);
+    return { ok: false, reason: 'database', character };
+  }
 }
 
 /* ── Character orders (manual delivery) ───────────────────────────────────── */
@@ -541,25 +1050,12 @@ export function characterSales(guildId) {
 }
 
 /**
- * Character ids that can no longer join a weekly shelf: pending orders are
- * locked and confirmed sales are owned forever. Used by the rotation pool.
+ * Kept for callers that still ask which characters are locked for rotation.
+ * Instant ownership allows several members to own the same character, so no
+ * character is permanently locked out of future shelves.
  */
 export function lockedCharacterIds(guildId) {
-  const rows = getDb()
-    .prepare(
-      `SELECT DISTINCT item_key FROM store_purchases
-        WHERE guild_id = ? AND status IN (?, ?) AND item_key LIKE 'character:%'`,
-    )
-    .all(guildId, CHARACTER_ORDER_PENDING, CHARACTER_ORDER_FULFILLED);
-
-  const ids = new Set();
-
-  for (const row of rows) {
-    const id = String(row.item_key ?? '').slice(CHARACTER_ITEM_PREFIX.length);
-    if (id) ids.add(id);
-  }
-
-  return ids;
+  return new Set();
 }
 
 /**

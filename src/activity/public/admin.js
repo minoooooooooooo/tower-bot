@@ -338,6 +338,71 @@ async function renderOverview() {
 
 /* ── Store ────────────────────────────────────────────────────────────────── */
 
+const storeUi = {
+  subtab: 'characters',
+  query: '',
+  status: 'all',
+  editing: null,
+};
+
+function normalizeArabic(value) {
+  return String(value ?? '')
+    .toLowerCase()
+    .replace(/[\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06ED\u0640]/g, '')
+    .replace(/[أإآ]/g, 'ا')
+    .replace(/ى/g, 'ي')
+    .replace(/ة/g, 'ه')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function inventoryMatches(query, ...parts) {
+  const needle = normalizeArabic(query);
+  if (!needle) return true;
+  return parts.some((part) => normalizeArabic(part).includes(needle));
+}
+
+function fileToDataUrl(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result ?? ''));
+    reader.onerror = () => reject(new Error('read'));
+    reader.readAsDataURL(file);
+  });
+}
+
+function statusMatches({ enabled, archived = false }) {
+  switch (storeUi.status) {
+    case 'enabled':
+      return enabled && !archived;
+    case 'disabled':
+      return !enabled && !archived;
+    case 'archived':
+      return archived;
+    default:
+      return true;
+  }
+}
+
+function characterStatusMatches(character) {
+  switch (storeUi.status) {
+    case 'enabled':
+      return !character.archived;
+    case 'disabled':
+      return false;
+    case 'archived':
+      return character.archived;
+    default:
+      return true;
+  }
+}
+
+function storeResultError(result) {
+  return result?.message || errorText(result);
+}
+
+/* ── Store inventory ──────────────────────────────────────────────────────── */
+
 async function renderStore() {
   const data = await api('/api/panel/store');
   const target = view();
@@ -347,14 +412,19 @@ async function renderStore() {
     return;
   }
 
-  const { items, model, channels = [] } = data;
-  const rooms = items.filter((item) => item.type === 'room');
-  const channelName = new Map(channels.map((channel) => [channel.id, channel.name]));
+  paintStore(data);
+}
+
+function paintStore(data) {
+  const target = view();
+  const { items = [], characters = [], backgrounds = [], model, channels = [] } = data;
+  const otherItems = items.filter((item) => item.type !== 'background');
+  const subtab = storeUi.subtab;
 
   target.innerHTML = `
     <div class="card">
       <h2>نموذج الأسعار</h2>
-      <p class="muted">يضرب الأسعار الأساسية كلها. التعديل اليدوي لصنف معيّن ما يتأثر.</p>
+      <p class="muted">يضرب الأسعار الأساسية كلها (بما فيها الشخصيات). التعديل اليدوي لصنف معيّن ما يتأثر.</p>
       <div class="row">
         <label>النموذج الفعّال
           <select id="model-active">
@@ -381,109 +451,26 @@ async function renderStore() {
         <button id="model-save-pcts">حفظ النسب</button>
       </div>
     </div>
-    <div class="card">
-      <h2>الأصناف (${items.length})</h2>
-      <div class="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>الصنف</th>
-              <th>السعر</th>
-              <th>الإيجار</th>
-              <th>مفعّل</th>
-              <th></th>
-            </tr>
-          </thead>
-          <tbody>
-            ${items
-              .map(
-                (item) => `
-              <tr data-key="${esc(item.key)}">
-                <td>
-                  <div>${esc(item.name)}</div>
-                  <div class="muted">${esc(item.key)} · ${esc(STORE_TYPE_LABELS[item.type] ?? item.type)}</div>
-                </td>
-                <td>
-                  <input type="number" min="0" class="price" placeholder="${item.defaultPrice}" value="${item.priceOverridden ? item.price : ''}" />
-                </td>
-                <td>${
-                  item.rentable
-                    ? `<input type="number" min="0" class="rent" placeholder="افتراضي" value="${item.rentPriceOverridden && item.rentPrice !== null ? item.rentPrice : ''}" />`
-                    : '<span class="muted">—</span>'
-                }</td>
-                <td>
-                  <select class="enabled">
-                    <option value="" ${!item.enabledOverridden ? 'selected' : ''}>افتراضي</option>
-                    <option value="1" ${item.enabledOverridden && item.enabled ? 'selected' : ''}>مفعّل</option>
-                    <option value="0" ${item.enabledOverridden && !item.enabled ? 'selected' : ''}>معطّل</option>
-                  </select>
-                </td>
-                <td>
-                  <button class="small save-item">حفظ</button>
-                  <button class="small secondary reset-item">استعادة</button>
-                </td>
-              </tr>`,
-              )
-              .join('')}
-          </tbody>
-        </table>
+    <div class="card inventory-card">
+      <div class="inventory-head">
+        <h2>المخزون</h2>
+        <div class="subtabs" role="tablist">
+          <button type="button" class="subtab ${subtab === 'characters' ? 'active' : ''}" data-store-subtab="characters">الشخصيات (${characters.length})</button>
+          <button type="button" class="subtab ${subtab === 'backgrounds' ? 'active' : ''}" data-store-subtab="backgrounds">الخلفيات (${backgrounds.length})</button>
+          <button type="button" class="subtab ${subtab === 'items' ? 'active' : ''}" data-store-subtab="items">الأصناف الأخرى (${otherItems.length})</button>
+        </div>
       </div>
+      <div class="inventory-toolbar">
+        <input id="inventory-search" type="search" placeholder="ابحث بالاسم أو العمل أو الآيدي..." value="${esc(storeUi.query)}" />
+        <select id="inventory-status">
+          <option value="all" ${storeUi.status === 'all' ? 'selected' : ''}>كل الحالات</option>
+          <option value="enabled" ${storeUi.status === 'enabled' ? 'selected' : ''}>مفعّل</option>
+          <option value="disabled" ${storeUi.status === 'disabled' ? 'selected' : ''}>معطّل</option>
+          <option value="archived" ${storeUi.status === 'archived' ? 'selected' : ''}>مؤرشف</option>
+        </select>
+      </div>
+      <div id="inventory-body"></div>
     </div>
-    ${
-      rooms.length
-        ? `<div class="card">
-      <h2>تأجير الرومات (${rooms.length})</h2>
-      <p class="muted">المدة بالساعات، و«مميز» يضيف الشريط الذهبي. القنوات اكتب أرقامها مفصولة بفاصلة (ترتيبها ثابت لكل روم).</p>
-      <datalist id="room-channel-list">
-        ${channels.map((channel) => `<option value="${esc(channel.id)}">${esc(channel.name)}</option>`).join('')}
-      </datalist>
-      <div class="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>الروم</th>
-              <th>المدة (ساعات)</th>
-              <th>مميز</th>
-              <th>القنوات</th>
-              <th></th>
-            </tr>
-          </thead>
-          <tbody>
-            ${rooms
-              .map(
-                (item) => `
-              <tr data-room="${esc(item.key)}">
-                <td>
-                  <div>${esc(item.name)}</div>
-                  <div class="muted">${esc(item.key)}</div>
-                </td>
-                <td>
-                  <input type="number" min="1" max="720" class="room-hours" placeholder="${item.rentHours ?? 24}" value="${item.hoursOverridden ? item.rentHours : ''}" />
-                </td>
-                <td>
-                  <select class="room-featured">
-                    <option value="" ${!item.featuredOverridden ? 'selected' : ''}>افتراضي</option>
-                    <option value="1" ${item.featuredOverridden && item.featured ? 'selected' : ''}>مميز</option>
-                    <option value="0" ${item.featuredOverridden && !item.featured ? 'selected' : ''}>عادي</option>
-                  </select>
-                </td>
-                <td>
-                  <input type="text" class="room-channels" list="room-channel-list" value="${esc((item.channels ?? []).map((entry) => entry.channelId).join(', '))}" />
-                  <div class="muted">${esc((item.channels ?? []).map((entry) => channelName.get(entry.channelId) ?? entry.channelId).join(' · '))}</div>
-                </td>
-                <td>
-                  <button class="small save-room">حفظ</button>
-                  <button class="small secondary reset-room">استعادة</button>
-                </td>
-              </tr>`,
-              )
-              .join('')}
-          </tbody>
-        </table>
-      </div>
-    </div>`
-        : ''
-    }
   `;
 
   document.getElementById('model-apply').addEventListener('click', async () => {
@@ -509,21 +496,524 @@ async function renderStore() {
         method: 'POST',
         body: { number, percent },
       });
-      if (!result.ok) return toast(`${input.previousElementSibling?.textContent ?? ''} ${errorText(result)}`, 'bad');
+      if (!result.ok) return toast(errorText(result), 'bad');
     }
 
     toast('انحفظت النسب.');
     renderStore();
   });
 
-  target.querySelectorAll('.save-item').forEach((button) => {
+  target.querySelectorAll('[data-store-subtab]').forEach((button) => {
+    button.addEventListener('click', () => {
+      storeUi.subtab = button.dataset.storeSubtab;
+      storeUi.editing = null;
+      paintStore(data);
+    });
+  });
+
+  target.querySelector('#inventory-search')?.addEventListener('input', (event) => {
+    storeUi.query = event.target.value;
+    paintInventory(data);
+  });
+
+  target.querySelector('#inventory-status')?.addEventListener('change', (event) => {
+    storeUi.status = event.target.value;
+    paintInventory(data);
+  });
+
+  paintInventory(data);
+}
+
+function paintInventory(data) {
+  const container = view().querySelector('#inventory-body');
+  if (!container) return;
+
+  if (storeUi.subtab === 'backgrounds') paintBackgrounds(container, data);
+  else if (storeUi.subtab === 'items') paintOtherItems(container, data);
+  else paintCharacters(container, data);
+}
+
+function paintCharacters(container, data) {
+  const editing = storeUi.editing?.kind === 'character' ? storeUi.editing : null;
+  const editCharacter = editing?.id
+    ? data.characters.find((character) => character.id === editing.id) ?? null
+    : null;
+  const list = data.characters.filter(
+    (character) =>
+      characterStatusMatches(character) &&
+      inventoryMatches(storeUi.query, character.name, character.series ?? '', character.id),
+  );
+
+  container.innerHTML = `
+    <div class="inventory-actions">
+      ${editing ? '' : '<button type="button" id="character-add" class="small">+ إضافة شخصية</button>'}
+    </div>
+    ${
+      editing
+        ? `<form id="character-form" class="subcard">
+      <h3>${editCharacter ? `تعديل شخصية: ${esc(editCharacter.name)}` : 'إضافة شخصية جديدة'}</h3>
+      <div class="form-grid">
+        <label>الاسم
+          <input id="character-name" type="text" maxlength="40" required value="${esc(editCharacter?.name ?? '')}" />
+        </label>
+        <label>اسم العمل (اختياري)
+          <input id="character-series" type="text" maxlength="80" value="${esc(editCharacter?.series ?? '')}" />
+        </label>
+        <label>السعر الأساسي (قبل مضاعف نموذج الأسعار)
+          <input id="character-price" type="number" min="0" max="100000" step="1" value="${Number(editCharacter?.basePrice ?? editCharacter?.price ?? 100)}" />
+        </label>
+        <label>الصورة ${editCharacter ? '(اختياري للتبديل)' : ''}
+          <input id="character-image" type="file" accept="image/png,image/jpeg,image/webp,image/gif" ${editCharacter ? '' : 'required'} />
+        </label>
+      </div>
+      ${
+        editCharacter
+          ? `<div class="edit-preview">
+              ${editCharacter.art ? `<img class="thumb" src="${esc(editCharacter.art)}" alt="" />` : ''}
+              <span class="muted">السعر الفعلي الحالي: <strong>${Number(editCharacter.effectivePrice).toLocaleString('en-US')}</strong> عملة · المالكين: ${editCharacter.owners}</span>
+            </div>`
+          : '<p class="muted">السعر اللي تكتبه أساسي؛ السعر الفعلي يتحدد حسب نموذج الأسعار الفعّال.</p>'
+      }
+      <div class="row">
+        <button type="submit" class="small">حفظ الشخصية</button>
+        <button type="button" id="character-cancel" class="small secondary">إلغاء</button>
+      </div>
+    </form>`
+        : ''
+    }
+    ${
+      list.length
+        ? `<div class="table-wrap"><table>
+      <thead><tr><th>الصورة</th><th>الشخصية</th><th>السعر الأساسي</th><th>السعر الفعلي</th><th>المالكون</th><th>الحالة</th><th></th></tr></thead>
+      <tbody>
+        ${list
+          .map(
+            (character) => `
+          <tr>
+            <td>${character.art ? `<img class="thumb" src="${esc(character.art)}" alt="" />` : '<span class="thumb placeholder">—</span>'}</td>
+            <td>
+              <div>${esc(character.name)}</div>
+              <div class="muted">${esc(character.series || 'بدون عمل')} · ${esc(character.id)}</div>
+            </td>
+            <td>${Number(character.basePrice).toLocaleString('en-US')}</td>
+            <td>${Number(character.effectivePrice).toLocaleString('en-US')}</td>
+            <td>${character.owners}</td>
+            <td>${character.archived ? '<span class="pill bad">مؤرشفة</span>' : '<span class="pill good">مفعّلة</span>'}</td>
+            <td class="actions-cell">
+              <button type="button" class="small edit-character" data-id="${esc(character.id)}">تعديل</button>
+              ${
+                character.archived
+                  ? `<button type="button" class="small restore-character" data-id="${esc(character.id)}">استرجاع</button>`
+                  : `<button type="button" class="small secondary archive-character" data-id="${esc(character.id)}">أرشفة</button>`
+              }
+              <button type="button" class="small danger delete-character" data-id="${esc(character.id)}">حذف</button>
+            </td>
+          </tr>`,
+          )
+          .join('')}
+      </tbody>
+    </table></div>`
+        : '<p class="muted empty-state">ما فيه شخصيات تطابق البحث.</p>'
+    }
+  `;
+
+  container.querySelector('#character-add')?.addEventListener('click', () => {
+    storeUi.editing = { kind: 'character', id: null };
+    paintInventory(data);
+  });
+
+  container.querySelector('#character-cancel')?.addEventListener('click', () => {
+    storeUi.editing = null;
+    paintInventory(data);
+  });
+
+  container.querySelectorAll('.edit-character').forEach((button) => {
+    button.addEventListener('click', () => {
+      storeUi.editing = { kind: 'character', id: button.dataset.id };
+      paintInventory(data);
+    });
+  });
+
+  container.querySelectorAll('.archive-character').forEach((button) => {
+    button.addEventListener('click', async () => {
+      const result = await api('/api/panel/characters', {
+        method: 'POST',
+        body: { action: 'archive', id: button.dataset.id },
+      });
+      if (!result.ok) return toast(storeResultError(result), 'bad');
+      toast('انأرشفت الشخصية.');
+      renderStore();
+    });
+  });
+
+  container.querySelectorAll('.restore-character').forEach((button) => {
+    button.addEventListener('click', async () => {
+      const result = await api('/api/panel/characters', {
+        method: 'POST',
+        body: { action: 'restore', id: button.dataset.id },
+      });
+      if (!result.ok) return toast(storeResultError(result), 'bad');
+      toast('ررجعت الشخصية للمتجر.');
+      renderStore();
+    });
+  });
+
+  container.querySelectorAll('.delete-character').forEach((button) => {
+    button.addEventListener('click', async () => {
+      if (!confirm('حذف الشخصية نهائيًا؟ المالكين الحاليين يفقدونها من السجل.')) return;
+      const result = await api('/api/panel/characters', {
+        method: 'POST',
+        body: { action: 'delete', id: button.dataset.id },
+      });
+      if (!result.ok) return toast(storeResultError(result), 'bad');
+      toast('انحذفت الشخصية.');
+      renderStore();
+    });
+  });
+
+  container.querySelector('#character-form')?.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const name = container.querySelector('#character-name').value.trim();
+    const series = container.querySelector('#character-series').value;
+    const price = Number(container.querySelector('#character-price').value);
+    const file = container.querySelector('#character-image').files?.[0] ?? null;
+
+    if (!name) return toast('اكتب اسم الشخصية.', 'bad');
+    if (!Number.isFinite(price) || price < 0 || price > 100000) {
+      return toast('السعر لازم يكون من 0 إلى 100000.', 'bad');
+    }
+    if (!editing.id && !file) return toast('اختر صورة للشخصية.', 'bad');
+
+    try {
+      const body = {
+        action: editing.id ? 'update' : 'create',
+        id: editing.id ?? undefined,
+        name,
+        series,
+        price,
+      };
+
+      if (file) {
+        body.image = await fileToDataUrl(file);
+        body.imageName = file.name;
+      }
+
+      const result = await api('/api/panel/characters', { method: 'POST', body });
+      if (!result.ok) return toast(storeResultError(result), 'bad');
+      if (result.animationWarning) toast(result.animationWarning, 'bad');
+      else toast(editCharacter ? 'انحفظت الشخصية.' : 'انضافت الشخصية.');
+      storeUi.editing = null;
+      renderStore();
+    } catch {
+      toast('ما قدرنا نقرأ الصورة.', 'bad');
+    }
+  });
+}
+
+function paintBackgrounds(container, data) {
+  const editing = storeUi.editing?.kind === 'background' ? storeUi.editing : null;
+  const editBackground = editing?.id
+    ? data.backgrounds.find((background) => background.id === editing.id) ?? null
+    : null;
+  const list = data.backgrounds.filter(
+    (background) =>
+      statusMatches({ enabled: background.enabled }) &&
+      inventoryMatches(storeUi.query, background.name, background.id),
+  );
+
+  container.innerHTML = `
+    <div class="inventory-actions">
+      ${editing ? '' : '<button type="button" id="background-add" class="small">+ إضافة خلفية</button>'}
+    </div>
+    ${
+      editing
+        ? `<form id="background-form" class="subcard">
+      <h3>${editBackground ? `تعديل خلفية: ${esc(editBackground.name)}` : 'إضافة خلفية جديدة'}</h3>
+      <div class="form-grid">
+        <label>الاسم
+          <input id="background-name" type="text" maxlength="40" required value="${esc(editBackground?.name ?? '')}" />
+        </label>
+        <label>السعر الأساسي (قبل نموذج الأسعار)
+          <input id="background-price" type="number" min="0" max="100000" step="1" value="${Number(editBackground?.basePrice ?? 100)}" />
+        </label>
+        <label>المستوى
+          <input id="background-level" type="number" min="1" max="999" step="1" value="${Number(editBackground?.level ?? 1)}" />
+        </label>
+        <label>الصورة ${editBackground ? '(اختياري للتبديل)' : ''}
+          <input id="background-image" type="file" accept="image/png,image/jpeg,image/webp,image/gif" ${editBackground ? '' : 'required'} />
+        </label>
+      </div>
+      ${
+        editBackground
+          ? `<div class="edit-preview">
+              ${editBackground.art ? `<img class="thumb" src="${esc(editBackground.art)}" alt="" />` : ''}
+              <span class="muted">السعر الفعلي الحالي: <strong>${Number(editBackground.effectivePrice).toLocaleString('en-US')}</strong></span>
+            </div>`
+          : ''
+      }
+      <div class="row">
+        <button type="submit" class="small">حفظ الخلفية</button>
+        <button type="button" id="background-cancel" class="small secondary">إلغاء</button>
+      </div>
+    </form>`
+        : ''
+    }
+    ${
+      list.length
+        ? `<div class="table-wrap"><table>
+      <thead><tr><th>الصورة</th><th>الخلفية</th><th>المستوى</th><th>السعر الأساسي</th><th>السعر الفعلي</th><th>الحالة</th><th></th></tr></thead>
+      <tbody>
+        ${list
+          .map(
+            (background) => `
+          <tr>
+            <td>${background.art ? `<img class="thumb wide" src="${esc(background.art)}" alt="" />` : '<span class="thumb placeholder">—</span>'}</td>
+            <td>
+              <div>${esc(background.name)}</div>
+              <div class="muted">${esc(background.id)}</div>
+            </td>
+            <td>${background.level}</td>
+            <td>${Number(background.basePrice).toLocaleString('en-US')}</td>
+            <td>${Number(background.effectivePrice).toLocaleString('en-US')}${background.priceOverridden ? ' <span class="pill warn">سعر مخصص</span>' : ''}</td>
+            <td>${background.enabled ? '<span class="pill good">مفعّلة</span>' : '<span class="pill bad">معطّلة</span>'}</td>
+            <td class="actions-cell">
+              ${
+                background.hasStoreItem
+                  ? `<button type="button" class="small toggle-background" data-key="${esc(background.storeKey)}" data-enabled="${background.enabled ? '0' : '1'}">${background.enabled ? 'تعطيل' : 'تفعيل'}</button>`
+                  : ''
+              }
+              ${
+                background.hasStoreItem && (background.enabledOverridden || background.priceOverridden)
+                  ? `<button type="button" class="small secondary reset-background" data-key="${esc(background.storeKey)}">استعادة</button>`
+                  : ''
+              }
+              ${
+                background.editable
+                  ? `<button type="button" class="small edit-background" data-id="${esc(background.id)}">تعديل</button>
+                     <button type="button" class="small danger delete-background" data-id="${esc(background.id)}">حذف</button>`
+                  : '<span class="muted">أساسية</span>'
+              }
+            </td>
+          </tr>`,
+          )
+          .join('')}
+      </tbody>
+    </table></div>`
+        : '<p class="muted empty-state">ما فيه خلفيات تطابق البحث.</p>'
+    }
+  `;
+
+  container.querySelector('#background-add')?.addEventListener('click', () => {
+    storeUi.editing = { kind: 'background', id: null };
+    paintInventory(data);
+  });
+
+  container.querySelector('#background-cancel')?.addEventListener('click', () => {
+    storeUi.editing = null;
+    paintInventory(data);
+  });
+
+  container.querySelectorAll('.edit-background').forEach((button) => {
+    button.addEventListener('click', () => {
+      storeUi.editing = { kind: 'background', id: button.dataset.id };
+      paintInventory(data);
+    });
+  });
+
+  container.querySelectorAll('.toggle-background').forEach((button) => {
+    button.addEventListener('click', async () => {
+      const result = await api('/api/panel/store/item', {
+        method: 'POST',
+        body: { key: button.dataset.key, enabled: button.dataset.enabled === '1' },
+      });
+      if (!result.ok) return toast(errorText(result), 'bad');
+      toast('تغيّرت حالة الخلفية.');
+      renderStore();
+    });
+  });
+
+  container.querySelectorAll('.reset-background').forEach((button) => {
+    button.addEventListener('click', async () => {
+      const result = await api('/api/panel/store/item', {
+        method: 'POST',
+        body: { key: button.dataset.key, price: null, rentPrice: null, enabled: null },
+      });
+      if (!result.ok) return toast(errorText(result), 'bad');
+      toast('رجعت الخلفية للافتراضي.');
+      renderStore();
+    });
+  });
+
+  container.querySelectorAll('.delete-background').forEach((button) => {
+    button.addEventListener('click', async () => {
+      if (!confirm('حذف الخلفية؟')) return;
+      const result = await api('/api/panel/backgrounds', {
+        method: 'POST',
+        body: { action: 'delete', id: button.dataset.id },
+      });
+      if (!result.ok) return toast(storeResultError(result), 'bad');
+      toast('انحذفت الخلفية.');
+      renderStore();
+    });
+  });
+
+  container.querySelector('#background-form')?.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const name = container.querySelector('#background-name').value.trim();
+    const price = Number(container.querySelector('#background-price').value);
+    const level = Number(container.querySelector('#background-level').value);
+    const file = container.querySelector('#background-image').files?.[0] ?? null;
+
+    if (!name) return toast('اكتب اسم الخلفية.', 'bad');
+    if (!Number.isFinite(price) || price < 0 || price > 100000) {
+      return toast('السعر لازم يكون من 0 إلى 100000.', 'bad');
+    }
+    if (!Number.isInteger(level) || level < 1 || level > 999) {
+      return toast('المستوى لازم يكون من 1 إلى 999.', 'bad');
+    }
+    if (!editing.id && !file) return toast('اختر صورة للخلفية.', 'bad');
+
+    try {
+      const body = {
+        action: editing.id ? 'update' : 'create',
+        id: editing.id ?? undefined,
+        name,
+        price,
+        level,
+      };
+
+      if (file) {
+        body.image = await fileToDataUrl(file);
+        body.imageName = file.name;
+      }
+
+      const result = await api('/api/panel/backgrounds', { method: 'POST', body });
+      if (!result.ok) return toast(storeResultError(result), 'bad');
+      toast(editBackground ? 'انحفظت الخلفية.' : 'انضافت الخلفية.');
+      storeUi.editing = null;
+      renderStore();
+    } catch {
+      toast('ما قدرنا نقرأ الصورة.', 'bad');
+    }
+  });
+}
+
+function paintOtherItems(container, data) {
+  const { items = [], channels = [] } = data;
+  const otherItems = items.filter(
+    (item) =>
+      item.type !== 'background' &&
+      statusMatches({ enabled: item.enabled }) &&
+      inventoryMatches(storeUi.query, item.name, item.key),
+  );
+  const rooms = otherItems.filter((item) => item.type === 'room');
+  const channelName = new Map(channels.map((channel) => [channel.id, channel.name]));
+
+  container.innerHTML = `
+    <h3>الأصناف الأخرى (${otherItems.length})</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>الصنف</th>
+            <th>السعر</th>
+            <th>الإيجار</th>
+            <th>مفعّل</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody>
+          ${otherItems
+            .map(
+              (item) => `
+            <tr data-key="${esc(item.key)}">
+              <td>
+                <div>${esc(item.name)}</div>
+                <div class="muted">${esc(item.key)} · ${esc(STORE_TYPE_LABELS[item.type] ?? item.type)}</div>
+              </td>
+              <td>
+                <input type="number" min="0" class="price" placeholder="${item.defaultPrice}" value="${item.priceOverridden ? item.price : ''}" />
+              </td>
+              <td>${
+                item.rentable
+                  ? `<input type="number" min="0" class="rent" placeholder="افتراضي" value="${item.rentPriceOverridden && item.rentPrice !== null ? item.rentPrice : ''}" />`
+                  : '<span class="muted">—</span>'
+              }</td>
+              <td>
+                <select class="enabled">
+                  <option value="" ${!item.enabledOverridden ? 'selected' : ''}>افتراضي</option>
+                  <option value="1" ${item.enabledOverridden && item.enabled ? 'selected' : ''}>مفعّل</option>
+                  <option value="0" ${item.enabledOverridden && !item.enabled ? 'selected' : ''}>معطّل</option>
+                </select>
+              </td>
+              <td>
+                <button type="button" class="small save-item">حفظ</button>
+                <button type="button" class="small secondary reset-item">استعادة</button>
+              </td>
+            </tr>`,
+            )
+            .join('')}
+        </tbody>
+      </table>
+    </div>
+    ${
+      rooms.length
+        ? `<div class="subcard">
+      <h3>تأجير الرومات (${rooms.length})</h3>
+      <p class="muted">المدة بالساعات، و«مميز» يضيف الشريط الذهبي. القنوات اكتب أرقامها مفصولة بفاصلة (ترتيبها ثابت لكل روم).</p>
+      <datalist id="room-channel-list">
+        ${channels.map((channel) => `<option value="${esc(channel.id)}">${esc(channel.name)}</option>`).join('')}
+      </datalist>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>الروم</th><th>المدة (ساعات)</th><th>مميز</th><th>القنوات</th><th></th></tr>
+          </thead>
+          <tbody>
+            ${rooms
+              .map(
+                (item) => `
+              <tr data-room="${esc(item.key)}">
+                <td>
+                  <div>${esc(item.name)}</div>
+                  <div class="muted">${esc(item.key)}</div>
+                </td>
+                <td>
+                  <input type="number" min="1" max="720" class="room-hours" placeholder="${item.rentHours ?? 24}" value="${item.hoursOverridden ? item.rentHours : ''}" />
+                </td>
+                <td>
+                  <select class="room-featured">
+                    <option value="" ${!item.featuredOverridden ? 'selected' : ''}>افتراضي</option>
+                    <option value="1" ${item.featuredOverridden && item.featured ? 'selected' : ''}>مميز</option>
+                    <option value="0" ${item.featuredOverridden && !item.featured ? 'selected' : ''}>عادي</option>
+                  </select>
+                </td>
+                <td>
+                  <input type="text" class="room-channels" list="room-channel-list" value="${esc((item.channels ?? []).map((entry) => entry.channelId).join(', '))}" />
+                  <div class="muted">${esc((item.channels ?? []).map((entry) => channelName.get(entry.channelId) ?? entry.channelId).join(' · '))}</div>
+                </td>
+                <td>
+                  <button type="button" class="small save-room">حفظ</button>
+                  <button type="button" class="small secondary reset-room">استعادة</button>
+                </td>
+              </tr>`,
+              )
+              .join('')}
+          </tbody>
+        </table>
+      </div>
+    </div>`
+        : ''
+    }
+  `;
+
+  container.querySelectorAll('.save-item').forEach((button) => {
     button.addEventListener('click', async () => {
       const row = button.closest('tr');
       const key = row.dataset.key;
       const priceInput = row.querySelector('.price');
       const rentInput = row.querySelector('.rent');
       const enabledSelect = row.querySelector('.enabled');
-
       const body = {
         key,
         price: priceInput.value === '' ? null : Number(priceInput.value),
@@ -539,13 +1029,25 @@ async function renderStore() {
     });
   });
 
-  target.querySelectorAll('.save-room').forEach((button) => {
+  container.querySelectorAll('.reset-item').forEach((button) => {
+    button.addEventListener('click', async () => {
+      const row = button.closest('tr');
+      const result = await api('/api/panel/store/item', {
+        method: 'POST',
+        body: { key: row.dataset.key, price: null, rentPrice: null, enabled: null },
+      });
+      if (!result.ok) return toast(errorText(result), 'bad');
+      toast('رجع الصنف للافتراضي.');
+      renderStore();
+    });
+  });
+
+  container.querySelectorAll('.save-room').forEach((button) => {
     button.addEventListener('click', async () => {
       const row = button.closest('tr');
       const hoursInput = row.querySelector('.room-hours');
       const featuredSelect = row.querySelector('.room-featured');
       const channelsInput = row.querySelector('.room-channels');
-
       const result = await api('/api/panel/store/item', {
         method: 'POST',
         body: {
@@ -561,7 +1063,7 @@ async function renderStore() {
     });
   });
 
-  target.querySelectorAll('.reset-room').forEach((button) => {
+  container.querySelectorAll('.reset-room').forEach((button) => {
     button.addEventListener('click', async () => {
       const row = button.closest('tr');
       const result = await api('/api/panel/store/item', {
@@ -570,19 +1072,6 @@ async function renderStore() {
       });
       if (!result.ok) return toast(errorText(result), 'bad');
       toast('رجع الروم للافتراضي.');
-      renderStore();
-    });
-  });
-
-  target.querySelectorAll('.reset-item').forEach((button) => {
-    button.addEventListener('click', async () => {
-      const row = button.closest('tr');
-      const result = await api('/api/panel/store/item', {
-        method: 'POST',
-        body: { key: row.dataset.key, price: null, rentPrice: null, enabled: null },
-      });
-      if (!result.ok) return toast(errorText(result), 'bad');
-      toast('رجع الصنف للافتراضي.');
       renderStore();
     });
   });

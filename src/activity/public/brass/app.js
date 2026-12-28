@@ -152,12 +152,28 @@ function escapeHtml(value) {
     .replaceAll("'", '&#39;');
 }
 
+function normalizeSearchText(value) {
+  return String(value ?? '')
+    .toLowerCase()
+    .replace(/[\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06ED\u0640]/g, '')
+    .replace(/[أإآ]/g, 'ا')
+    .replace(/ى/g, 'ي')
+    .replace(/ة/g, 'ه')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 function searchQuery() {
-  return String(state.search ?? '').trim().toLowerCase();
+  return normalizeSearchText(state.search ?? '');
 }
 
 function matchesSearch(name, query = searchQuery()) {
-  return !query || String(name ?? '').toLowerCase().includes(query);
+  return !query || normalizeSearchText(name).includes(query);
+}
+
+function characterMatchesSearch(character, query = searchQuery()) {
+  if (!query) return true;
+  return matchesSearch(character.name, query) || matchesSearch(character.series ?? '', query);
 }
 
 function coinSvg() {
@@ -1383,28 +1399,27 @@ function wireItemCards() {
 /* ── Characters ───────────────────────────────────────────────────────────── */
 
 function characterCard(character, index = 0) {
-  const badge = character.owned
+  const owned = Boolean(character.owned);
+  const badge = owned
     ? '<span class="badge owned">مملوكة</span>'
-    : character.reserved
-      ? '<span class="badge equipped">محجوزة</span>'
-      : character.sold
-        ? '<span class="badge rented">مباعة</span>'
-        : character.price === 0
-          ? '<span class="badge">مجانية</span>'
-          : '';
-  const price = character.owned
-    ? '<span class="price free">مملوكة</span>'
-    : character.reserved
-      ? `<span class="price free">${character.reservedByMe ? 'طلبك معلّق' : 'محجوزة'}</span>`
-      : character.sold
-        ? '<span class="price free">مباعة</span>'
-        : character.price > 0
-          ? priceMarkup(character.price, character.basePrice, character.discount)
-          : '<span class="price free">مجانية</span>';
+    : character.price === 0
+      ? '<span class="badge">مجانية</span>'
+      : '';
+  const effectivePrice = Number(character.price) || 0;
+  const price = owned
+    ? `<span class="price free owned-label">مملوكة</span>${
+        effectivePrice > 0
+          ? `<span class="owned-effective">${coinSvg()}<span>${format(effectivePrice)}</span></span>`
+          : ''
+      }`
+    : effectivePrice > 0
+      ? priceMarkup(character.price, character.basePrice, character.discount)
+      : '<span class="price free">مجانية</span>';
 
   const ribbon = cardRibbon(character.discount, characterFeatured(character));
+  const series = String(character.series ?? '').trim();
 
-  return `<button class="card character-card rarity-${character.rarity}${ribbon ? ' has-ribbon' : ''}" data-character="${escapeHtml(character.id)}"${staggerAttr(index)}>
+  return `<button class="card character-card rarity-${character.rarity}${ribbon ? ' has-ribbon' : ''}${owned ? ' is-owned' : ''}" data-character="${escapeHtml(character.id)}"${owned ? ' data-owned="true"' : ''}${staggerAttr(index)}>
     ${ribbon ? `<span class="ribbon" aria-hidden="true">${escapeHtml(ribbon)}</span>` : ''}
     <div class="art portrait${character.art ? '' : ' has-glyph'}">
       ${character.art ? `<img src="${escapeHtml(character.art)}" alt="" loading="lazy" decoding="async">` : glyphMedallion('character')}
@@ -1413,7 +1428,7 @@ function characterCard(character, index = 0) {
     </div>
     <div class="card-body">
       <h3>${escapeHtml(character.name)}</h3>
-      <span class="card-meta">للجمع</span>
+      <span class="card-meta character-series"${series ? ` title="${escapeHtml(series)}"` : ' aria-hidden="true"'}>${series ? escapeHtml(series) : '&#160;'}</span>
       <div class="price-dock">
         ${price}
       </div>
@@ -1434,25 +1449,11 @@ function addCharacterCard(index = 0) {
   </button>`;
 }
 
-function characterOrdersCard(count, index = 0) {
-  return `<button class="card add-card" id="character-orders"${staggerAttr(index)}>
-    <div class="art portrait has-glyph">${glyphMedallion('character')}</div>
-    <div class="card-body">
-      <h3>طلبات الشخصيات</h3>
-      <span class="card-meta">إدارة السيرفر</span>
-      <div class="price-dock">
-        <span class="price free">${format(count)} معلّق</span>
-      </div>
-    </div>
-  </button>`;
-}
-
 function renderCharacters() {
   const data = state.data;
-  const orders = data.characterOrders ?? [];
   const query = searchQuery();
   const list = query
-    ? (data.characters ?? []).filter((character) => matchesSearch(character.name, query))
+    ? (data.characters ?? []).filter((character) => characterMatchesSearch(character, query))
     : data.characters ?? [];
   const grid = $('#grid');
   const empty = $('#empty');
@@ -1460,7 +1461,6 @@ function renderCharacters() {
 
   if (data.canManage && !query) {
     cards.push(addCharacterCard(cards.length));
-    cards.push(characterOrdersCard(orders.length, cards.length));
   }
 
   const offset = cards.length;
@@ -1484,7 +1484,6 @@ function renderCharacters() {
   }
 
   $('#add-character')?.addEventListener('click', openCharacterCreator);
-  $('#character-orders')?.addEventListener('click', openCharacterOrdersSheet);
 }
 
 function wireBackgroundCards() {
@@ -2374,52 +2373,36 @@ async function buyBackground(background, mode = 'permanent') {
 /* ── Character sheets ─────────────────────────────────────────────────────── */
 
 function openCharacterSheet(character) {
-  const manager = Boolean(state.data.canManage);
-  const reservedByMe = Boolean(character.reserved && character.reservedByMe);
-  let summary;
+  const owned = Boolean(character.owned);
+  const price = Number(character.price) || 0;
+  const lines = [];
 
-  if (character.owned) {
-    summary = 'هذي الشخصية في مجموعتك.';
-  } else if (character.reserved) {
-    summary = reservedByMe
-      ? 'طلبت هذي الشخصية. المبلغ محجوز من رصيدك لين المشرف يأكد التسليم، وتقدر تلغي الطلب وترجع لك الكوينز كاملة.'
-      : `هذي الشخصية محجوزة${character.buyerName ? ` عند ${character.buyerName}` : ''} بانتظار تأكيد التسليم.`;
-  } else if (character.sold) {
-    summary = 'هذي الشخصية انباعت هذا الأسبوع.';
-  } else if (character.price > 0) {
-    summary =
-      'اطلب هذي الشخصية. المبلغ ينحجز من رصيدك، والمشرف يسلمها بعدها. الشخصيات ما تحتاج مستوى.';
+  if (character.series) lines.push(`العمل: ${character.series}`);
+
+  if (owned) {
+    lines.push('هذي الشخصية في مجموعتك.');
+    if (price > 0) lines.push(`السعر الفعلي: ${format(price)} كوينز.`);
+  } else if (price > 0) {
+    lines.push(
+      `السعر الفعلي: ${format(price)} كوينز. الشراء فوري ويضيف الشخصية لمجموعتك مباشرة. الشخصيات ما تحتاج مستوى.`,
+    );
   } else {
-    summary = 'هذي الشخصية مجانية.';
+    lines.push('هذي الشخصية مجانية، وتنضاف لمجموعتك مباشرة.');
   }
 
-  openSheet({ ...character, type: 'character', summary }, 'character');
+  openSheet({ ...character, type: 'character', summary: lines.join('\n') }, 'character');
 
-  if (character.owned) {
+  if (owned) {
     setAction('مملوكة', { disabled: true, secondary: true });
-  } else if (character.reserved) {
-    if (reservedByMe) {
-      setAction('إلغاء الطلب واسترجاع الكوينز', {
-        onClick: () => runCharacterOrderAction('cancel', character.orderId, character.name),
-      });
-    } else if (manager && character.orderId) {
-      setAction('تأكيد التسليم', {
-        onClick: () => runCharacterOrderAction('confirm', character.orderId, character.name),
-      });
-    } else {
-      setAction('محجوزة', { disabled: true, secondary: true });
-    }
-  } else if (character.sold) {
-    setAction('مباعة', { disabled: true, secondary: true });
-  } else if (character.price > 0) {
-    const short = balanceNote(character.price);
+  } else if (price > 0) {
+    const short = balanceNote(price);
 
-    setAction(`طلب شراء · ${format(character.price)} كوينز`, {
+    setAction(`شراء · ${format(price)} كوينز`, {
       disabled: short,
       onClick: () => buyCharacter(character),
     });
   } else {
-    setAction('اطلبها مجانًا', { onClick: () => buyCharacter(character) });
+    setAction('خذها مجانًا', { onClick: () => buyCharacter(character) });
   }
 
   if (state.data.canManage) addCharacterAdminControls(character);
@@ -2433,7 +2416,7 @@ async function buyCharacter(character) {
 
   if (state.busy) return;
   state.busy = true;
-  setAction('نرسل الطلب…', { disabled: true });
+  setAction('نشتري…', { disabled: true });
 
   try {
     const result = await api('/api/character/buy', {
@@ -2449,7 +2432,7 @@ async function buyCharacter(character) {
 
     state.data.balance = result.balance ?? state.data.balance;
     closeSheet();
-    toast(`${character.name} انطلب. المبلغ محجوز لين تأكيد التسليم.`, 'good');
+    toast(`${character.name} صارت لك.`, 'good');
     await loadStore();
   } catch (error) {
     setNote(error.message, 'error');
@@ -2548,8 +2531,13 @@ function openCharacterCreator() {
       <input id="character-name" type="text" maxlength="40" placeholder="المراقب" autocomplete="off">
     </div>
     <div class="field">
-      <label for="character-price">السعر (كوينز)</label>
+      <label for="character-series">اسم العمل (اختياري)</label>
+      <input id="character-series" type="text" maxlength="80" placeholder="مثال: One Piece" autocomplete="off">
+    </div>
+    <div class="field">
+      <label for="character-price">السعر الأساسي (قبل مضاعف نموذج الأسعار)</label>
       <input id="character-price" type="number" min="0" max="100000" value="100">
+      <span class="card-meta">السعر اللي تكتبه أساسي؛ السعر الفعلي يتحدد حسب نموذج الأسعار الفعّال.</span>
     </div>
     <div class="field">
       <label for="character-image">الصورة</label>
@@ -2600,8 +2588,13 @@ function openCharacterEditor(character) {
       <input id="character-name" type="text" maxlength="40" value="${escapeHtml(character.name)}" autocomplete="off">
     </div>
     <div class="field">
-      <label for="character-price">السعر (كوينز)</label>
-      <input id="character-price" type="number" min="0" max="100000" value="${Number(character.price) || 0}">
+      <label for="character-series">اسم العمل (اختياري)</label>
+      <input id="character-series" type="text" maxlength="80" value="${escapeHtml(character.series ?? '')}" autocomplete="off">
+    </div>
+    <div class="field">
+      <label for="character-price">السعر الأساسي (قبل مضاعف نموذج الأسعار)</label>
+      <input id="character-price" type="number" min="0" max="100000" value="${Number(character.basePrice ?? character.price) || 0}">
+      <span class="card-meta">السعر اللي تكتبه أساسي؛ السعر الفعلي يتحدد حسب نموذج الأسعار الفعّال.</span>
     </div>
     <div class="field">
       <label for="character-image">تبديل الصورة (اختياري)</label>
@@ -2676,6 +2669,7 @@ async function saveCharacterAdmin({ action, id = null }) {
   if (state.busy) return;
 
   const name = $('#character-name')?.value?.trim() || '';
+  const series = $('#character-series')?.value?.trim() || '';
   const price = Number($('#character-price')?.value);
 
   if (!name) {
@@ -2702,6 +2696,7 @@ async function saveCharacterAdmin({ action, id = null }) {
       action,
       id,
       name,
+      series,
       price,
     };
 

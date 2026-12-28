@@ -592,6 +592,20 @@ const SCHEMA = `
   CREATE INDEX IF NOT EXISTS store_purchases_member
     ON store_purchases (guild_id, user_id, item_key);
 
+  -- Instant character ownership. The same character may be owned by several
+  -- members, but a member can own it only once.
+  CREATE TABLE IF NOT EXISTS character_owners (
+    guild_id     TEXT    NOT NULL,
+    user_id      TEXT    NOT NULL,
+    character_id TEXT    NOT NULL,
+    owned_at     INTEGER NOT NULL,
+    paid_price   INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (guild_id, user_id, character_id)
+  );
+
+  CREATE INDEX IF NOT EXISTS character_owners_character
+    ON character_owners (guild_id, character_id);
+
   -- One live row per rented item per member. Renewal pushes expires_at forward
   -- in place, so "how long do I have left" is one row, not a chain. The money
   -- history stays in store_purchases; detail carries what to revoke at expiry.
