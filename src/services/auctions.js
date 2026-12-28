@@ -1315,6 +1315,16 @@ export async function refreshLotMessage(client, lotId) {
   );
 }
 
+/**
+ * The public one-liner posted in the bid channel when a bid is escrowed. Both
+ * the Activity and a typed number in the channel leave the same lasting record.
+ */
+export function bidAnnouncement({ userId, amount, lot, source = 'activity' }) {
+  const via = source === 'channel' ? ' (من قناة المزاد)' : ' (من متجر الأكتفتي)';
+
+  return `🔨 <@${userId}> زايد **${formatNumber(amount)}** عملة على **${lot.title}**${via}.`;
+}
+
 /** Posts a one-line announcement in the auction channel, if one is set. */
 export async function announce(client, guildId, content) {
   const channelId = auctionChannelId(guildId);

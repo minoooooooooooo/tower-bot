@@ -10,6 +10,7 @@ import { errorReply, okReply, warnReply } from '../lib/replies.js';
 import { settleProfile } from './profile-store.js';
 import {
   auctionChannelId,
+  bidAnnouncement,
   checkBid,
   liveLot,
   parseBidAmount,
@@ -188,6 +189,22 @@ export async function handleAuctionMessage(message) {
       }
 
       const updated = result.lot;
+
+      // Leave a lasting public record in the channel, exactly like a bid from
+      // the Activity. The typed number and the prompt are gone by now, so this
+      // line is the evidence of who bid what.
+      await channel
+        .send({
+          content: bidAnnouncement({
+            userId: message.author.id,
+            amount: result.bid.amount,
+            lot: updated,
+            source: 'channel',
+          }),
+          allowedMentions: { parse: [] },
+        })
+        .catch(() => null);
+
       const lines = [
         `انحجز **${formatNumber(result.bid.amount)}** عملة على **${updated.title}**.`,
         result.previous

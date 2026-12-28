@@ -22,6 +22,7 @@ import { createBackground, deleteBackground, updateBackground } from '../service
 import {
   announce,
   auctionShape,
+  bidAnnouncement,
   liveLot,
   placeBid,
   refreshLotMessage,
@@ -802,8 +803,12 @@ export async function bidFromActivity({ client, guildId, user, lotId = null, amo
   await announce(
     client,
     id,
-    `🔨 <@${user.id}> زايد **${result.bid.amount.toLocaleString('en-US')}** عملة ` +
-      `على **${result.lot.title}** (من متجر الأكتفتي).`,
+    bidAnnouncement({
+      userId: user.id,
+      amount: result.bid.amount,
+      lot: result.lot,
+      source: 'activity',
+    }),
   ).catch(() => {});
 
   await refreshLotMessage(client, result.lot.id).catch((error) =>
