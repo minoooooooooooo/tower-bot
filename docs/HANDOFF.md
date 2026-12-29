@@ -71,8 +71,25 @@ passed** - static page/headers, login/rate-limit/logout, CSRF/bad-JSON,
 every GET, store/price-model/rotation/economy/welcome/birthdays/tickets/member
 writes, 28-ticket transcript backfill/pagination/skip/regenerate, hosted
 transcript link buttons and `/transcript/<token>` pages, unconfigured
-mode), plus `loadtest` LOAD OK (59 commands / 54 slash) and
-the rotation (63), economy (23), rental (13) and hub (8) suites. `ensureDefaultRotations()` is now actually wired: the rotation scheduler seeds the shipped shelves before its pick, and the panel's rotation GET/pick seed them too (it had no callers after the economy merge, so a fresh DB picked an empty manual shelf). The panel does
+mode), the scoped-password test (`panel-scope-test.mjs`, **49 checks** — master
+vs section logins, server-side 403 per route, restricted overview, shared
+password opening two sections, logout revoke, section-only config), plus
+`loadtest` LOAD OK (59 commands / 54 slash) and
+the rotation (63), economy (23), rental (13) and hub (8) suites.
+
+**Panel section passwords (added 2026-12-29).** `PANEL_PASSWORD` stays the
+master password and opens every tab. Each tab can also have its own password via
+`PANEL_PASSWORD_<SECTION>`: `PANEL_PASSWORD_STORE`, `PANEL_PASSWORD_ROTATION`,
+`PANEL_PASSWORD_ECONOMY`, `PANEL_PASSWORD_WELCOME`, `PANEL_PASSWORD_BIRTHDAYS`,
+`PANEL_PASSWORD_QUIZ`, `PANEL_PASSWORD_TICKETS`, `PANEL_PASSWORD_MEMBERS`
+(section list is `PANEL_SECTIONS` in `config.js`). A section session sees only its
+tabs (overview is master-only and scoped `/api/panel/overview` returns a reduced
+payload without ticket/rotation stats); every panel API route is gated
+server-side in `panel.js` (`SECTION_ROUTES`, 403 `reason: "forbidden"`) and the
+client hides the other tabs. Setting the same value on several section variables
+opens all of those sections. Store scope covers store, characters and
+backgrounds endpoints. Passwords still live only in `.env` (not the DB); on
+Wispbyte add the new lines over SFTP or download/edit/upload `.env`. `ensureDefaultRotations()` is now actually wired: the rotation scheduler seeds the shipped shelves before its pick, and the panel's rotation GET/pick seed them too (it had no callers after the economy merge, so a fresh DB picked an empty manual shelf). The panel does
 not backfill birthdays; it edits the same settings as the
 commands. Deploying needs `PANEL_PASSWORD=...` added to the server's `.env`
 (Wispbyte Files editor refuses dotfiles; use SFTP or download/edit/upload).

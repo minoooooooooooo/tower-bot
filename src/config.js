@@ -53,6 +53,27 @@ const activityEnabled = /^(1|true|yes|on)$/i.test(process.env.ACTIVITY_ENABLED?.
 
 const tunnelEnabled = /^(1|true|yes|on)$/i.test(process.env.TUNNEL_ENABLED?.trim() ?? '');
 
+// Section passwords for the /admin control panel. Each one opens only its
+// section; PANEL_PASSWORD stays the master password that opens every section.
+// The key is the panel tab id and the env var is PANEL_PASSWORD_<KEY>.
+export const PANEL_SECTIONS = [
+  'store',
+  'rotation',
+  'economy',
+  'welcome',
+  'birthdays',
+  'quiz',
+  'tickets',
+  'members',
+];
+
+const panelSectionPasswords = Object.fromEntries(
+  PANEL_SECTIONS.map((section) => [
+    section,
+    process.env[`PANEL_PASSWORD_${section.toUpperCase()}`]?.trim() || '',
+  ]).filter(([, password]) => Boolean(password)),
+);
+
 export const config = {
   token,
   clientId: process.env.CLIENT_ID?.trim() || null,
@@ -77,8 +98,12 @@ export const config = {
     // the portal mapping can be updated without opening the panel console.
     urlChannelId: process.env.ACTIVITY_URL_CHANNEL_ID?.trim() || '',
     // Password for the /admin control panel served by the activity server.
-    // Empty keeps the panel off (it answers "not configured").
+    // Empty keeps the panel off (it answers "not configured"). This is the
+    // master password: it opens every panel section.
     panelPassword: process.env.PANEL_PASSWORD?.trim() || '',
+    // Section-scoped passwords (PANEL_PASSWORD_<SECTION>), e.g.
+    // PANEL_PASSWORD_TICKETS opens only the tickets tab.
+    panelSectionPasswords,
   },
   // A free public HTTPS address for the activity, run as part of the bot. Off
   // unless TUNNEL_ENABLED=1. See docs/activity-store.md.

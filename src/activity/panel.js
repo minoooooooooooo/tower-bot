@@ -1,5 +1,5 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
-import { config } from '../config.js';
+import { config, PANEL_SECTIONS } from '../config.js';
 import { buildInfo } from '../lib/build-info.js';
 import { isValidTimeZone } from '../lib/dates.js';
 import { createLogger } from '../lib/logger.js';
@@ -167,7 +167,7 @@ const TICKET_TYPE_FIELDS = [
   'buttonStyle',
 ];
 
-/** Active sessions: token -> expiry ms. Restarting the bot signs everyone out. */
+/** Active sessions: token -> { expiresAt, all, tabs }. Restarting the bot signs everyone out. */
 const sessions = new Map();
 const loginAttempts = new Map();
 
@@ -176,7 +176,10 @@ function now() {
 }
 
 export function panelConfigured() {
-  return Boolean(config.activity.panelPassword);
+  return Boolean(
+    config.activity.panelPassword ||
+      Object.values(config.activity.panelSectionPasswords ?? {}).some(Boolean),
+  );
 }
 
 /* ── Small HTTP helpers ───────────────────────────────────────────────────── */
@@ -226,20 +229,25 @@ function sessionToken(req) {
   return parseCookies(req.headers.cookie).panel_session ?? null;
 }
 
-function isAuthed(req) {
+function activeSession(req) {
   const token = sessionToken(req);
 
-  if (!token) return false;
+  if (!token) return null;
 
-  const expiresAt = sessions.get(token);
+  const session = sessions.get(token);
 
-  if (!expiresAt || expiresAt <= now()) {
+  if (!session || session.expiresAt <= now()) {
     sessions.delete(token);
-    return false;
+    return null;
   }
 
-  sessions.set(token, now() + SESSION_MS);
-  return true;
+  session.expiresAt = now() + SESSION_MS;
+  return session;
+}
+
+function canAccessSection(session, section) {
+  if (!session) return false;
+  return Boolean(session.all) || session.tabs.includes(section);
 }
 
 function cookieHeader(req, token, maxAgeSeconds) {
@@ -279,15 +287,38 @@ function readBody(req, limit = MAX_BODY) {
   });
 }
 
-function passwordMatches(input) {
-  const expected = config.activity.panelPassword;
+function hashPassword(value) {
+  return createHash('sha256').update(String(value ?? '')).digest();
+}
 
+function passwordHashMatches(suppliedHash, expected) {
   if (!expected) return false;
 
-  const a = createHash('sha256').update(String(input ?? '')).digest();
-  const b = createHash('sha256').update(expected).digest();
+  return timingSafeEqual(suppliedHash, hashPassword(expected));
+}
 
-  return timingSafeEqual(a, b);
+/**
+ * Returns the access granted by a password, or null when it matches nothing.
+ * The master password (PANEL_PASSWORD) opens every section; each
+ * PANEL_PASSWORD_<SECTION> opens only its own section. The same value set on
+ * several section variables opens all of those sections.
+ */
+function matchPassword(input) {
+  const suppliedHash = hashPassword(input);
+  const tabs = [];
+  let all = false;
+
+  if (passwordHashMatches(suppliedHash, config.activity.panelPassword)) all = true;
+
+  for (const [section, password] of Object.entries(config.activity.panelSectionPasswords ?? {})) {
+    if (passwordHashMatches(suppliedHash, password) && !tabs.includes(section)) {
+      tabs.push(section);
+    }
+  }
+
+  if (all) return { all: true, tabs: [...PANEL_SECTIONS] };
+  if (tabs.length > 0) return { all: false, tabs };
+  return null;
 }
 
 function clientIp(req) {
@@ -666,8 +697,9 @@ async function handleLogin(req, res) {
 
   const body = await readBody(req);
   const supplied = String(body.password ?? '');
+  const access = matchPassword(supplied);
 
-  if (!passwordMatches(supplied)) {
+  if (!access) {
     recordLoginFailure(ip);
     sendJson(res, 401, { ok: false, reason: 'password' });
     return;
@@ -675,14 +707,36 @@ async function handleLogin(req, res) {
 
   loginAttempts.delete(ip);
 
-  for (const [tokenKey, expiresAt] of sessions) {
-    if (expiresAt <= now()) sessions.delete(tokenKey);
+  for (const [tokenKey, session] of sessions) {
+    if (session.expiresAt <= now()) sessions.delete(tokenKey);
   }
 
   const token = randomBytes(32).toString('hex');
-  sessions.set(token, now() + SESSION_MS);
+  sessions.set(token, {
+    expiresAt: now() + SESSION_MS,
+    all: access.all,
+    tabs: access.tabs,
+  });
 
-  sendJson(res, 200, { ok: true }, { 'Set-Cookie': cookieHeader(req, token, SESSION_MS / 1000) });
+  sendJson(
+    res,
+    200,
+    { ok: true, all: access.all, tabs: access.tabs },
+    { 'Set-Cookie': cookieHeader(req, token, SESSION_MS / 1000) },
+  );
+}
+
+function handleSession(req, res) {
+  const configured = panelConfigured();
+  const session = configured ? activeSession(req) : null;
+
+  sendJson(res, 200, {
+    ok: true,
+    configured,
+    authenticated: Boolean(session),
+    all: Boolean(session?.all),
+    tabs: session?.tabs ?? [],
+  });
 }
 
 function handleLogout(req, res) {
@@ -691,14 +745,11 @@ function handleLogout(req, res) {
   sendJson(res, 200, { ok: true }, { 'Set-Cookie': cookieHeader(req, '', 0) });
 }
 
-async function handleOverview(client, res) {
+async function handleOverview(client, res, session) {
   const guild = resolveGuild(client);
   if (!guild) return sendJson(res, 503, { ok: false, reason: 'guild' });
 
-  const ticketTypes = listTicketTypes(guild.id);
-  const settings = getRotationSettings(guild.id);
-
-  sendJson(res, 200, {
+  const payload = {
     ok: true,
     guild: {
       id: guild.id,
@@ -708,6 +759,20 @@ async function handleOverview(client, res) {
     },
     build: buildInfo(),
     uptimeSeconds: Math.round(process.uptime()),
+  };
+
+  // Scoped sessions only see their own tab; the overview statistics (ticket
+  // counts, rotation status) stay master-only.
+  if (!session?.all) {
+    sendJson(res, 200, { ...payload, restricted: true, tabs: session?.tabs ?? [] });
+    return;
+  }
+
+  const ticketTypes = listTicketTypes(guild.id);
+  const settings = getRotationSettings(guild.id);
+
+  sendJson(res, 200, {
+    ...payload,
     tickets: ticketCounts(guild.id),
     ticketsOpen: openTicketCount(guild.id),
     ticketTypes: ticketTypes.length,
@@ -2284,16 +2349,34 @@ async function handleMemberEdit(req, res, client) {
   sendJson(res, 200, { ok: true, member: { ...memberSummary(member), profile: after }, before, after });
 }
 
+/** Which panel section a route belongs to. Overview is handled separately. */
+const SECTION_ROUTES = [
+  [/^\/api\/panel\/store(?:\/|$)/, 'store'],
+  [/^\/api\/panel\/characters?(?:\/|$)/, 'store'],
+  [/^\/api\/panel\/backgrounds?(?:\/|$)/, 'store'],
+  [/^\/api\/panel\/rotation(?:\/|$)/, 'rotation'],
+  [/^\/api\/panel\/economy(?:\/|$)/, 'economy'],
+  [/^\/api\/panel\/welcome(?:\/|$)/, 'welcome'],
+  [/^\/api\/panel\/birthdays(?:\/|$)/, 'birthdays'],
+  [/^\/api\/panel\/quiz(?:\/|$)/, 'quiz'],
+  [/^\/api\/panel\/tickets(?:\/|$)/, 'tickets'],
+  [/^\/api\/panel\/members?(?:\/|$)/, 'members'],
+];
+
+function sectionForRoute(route) {
+  for (const [pattern, section] of SECTION_ROUTES) {
+    if (pattern.test(route)) return section;
+  }
+
+  return null;
+}
+
 /* ── Router ───────────────────────────────────────────────────────────────── */
 
 export async function handlePanelApi(req, res, client, route, url) {
   try {
     if (route === '/api/panel/session' && req.method === 'GET') {
-      sendJson(res, 200, {
-        ok: true,
-        configured: panelConfigured(),
-        authenticated: panelConfigured() && isAuthed(req),
-      });
+      handleSession(req, res);
       return true;
     }
 
@@ -2312,7 +2395,9 @@ export async function handlePanelApi(req, res, client, route, url) {
       return true;
     }
 
-    if (!isAuthed(req)) {
+    const session = activeSession(req);
+
+    if (!session) {
       sendJson(res, 401, { ok: false, reason: 'auth' });
       return true;
     }
@@ -2323,8 +2408,15 @@ export async function handlePanelApi(req, res, client, route, url) {
       return true;
     }
 
+    const requiredSection = sectionForRoute(route);
+
+    if (requiredSection && !canAccessSection(session, requiredSection)) {
+      sendJson(res, 403, { ok: false, reason: 'forbidden', section: requiredSection });
+      return true;
+    }
+
     if (route === '/api/panel/overview' && req.method === 'GET') {
-      await handleOverview(client, res);
+      await handleOverview(client, res, session);
       return true;
     }
 

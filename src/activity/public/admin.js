@@ -3,6 +3,8 @@ const toastEl = document.getElementById('toast');
 
 const state = {
   tab: 'overview',
+  all: false,
+  tabs: [],
   guild: null,
   channels: [],
   categories: [],
@@ -106,6 +108,7 @@ async function api(path, { method = 'GET', body } = {}) {
 function errorText(data) {
   const reasons = {
     auth: 'انتهت الجلسة. سجّل دخول مرة ثانية.',
+    forbidden: 'هذا القسم مو ضمن صلاحيتك.',
     network: 'تعذّر الاتصال بالبوت.',
     password: 'كلمة المرور غلط.',
     rate_limited: 'محاولات كثيرة. انتظر دقيقة.',
@@ -151,7 +154,7 @@ function renderLogin() {
   app.innerHTML = `
     <div class="login card">
       <h1>لوحة تحكم Tower Assistant</h1>
-      <p class="muted">اكتب كلمة المرور اللي في <code>PANEL_PASSWORD</code>.</p>
+      <p class="muted">اكتب كلمة المرور — كلمة الإدارة تفتح كل الأقسام، وكلمة القسم تفتح قسمها بس.</p>
       <form id="login-form">
         <input type="password" id="login-password" autocomplete="current-password" placeholder="كلمة المرور" />
         <button type="submit">دخول</button>
@@ -177,6 +180,8 @@ function renderLogin() {
 
     if (result.ok) {
       input.value = '';
+      state.all = Boolean(result.all);
+      state.tabs = Array.isArray(result.tabs) ? result.tabs : [];
       await renderShell();
       return;
     }
@@ -198,7 +203,20 @@ const TABS = [
   ['members', 'الأعضاء'],
 ];
 
+const TAB_LABELS = Object.fromEntries(TABS.map(([id, label]) => [id, label]));
+
+function allowedTabs() {
+  if (state.all) return TABS;
+  return TABS.filter(([id]) => id !== 'overview' && state.tabs.includes(id));
+}
+
 async function renderShell() {
+  const tabs = allowedTabs();
+
+  if (!tabs.some(([id]) => id === state.tab)) {
+    state.tab = tabs[0]?.[0] ?? 'overview';
+  }
+
   app.innerHTML = `
     <div class="topbar">
       <div class="brand">
@@ -211,7 +229,7 @@ async function renderShell() {
       <button id="logout" class="secondary small">خروج</button>
     </div>
     <nav class="tabs" id="tabs">
-      ${TABS.map(([id, label]) => `<button class="tab${id === state.tab ? ' active' : ''}" data-tab="${id}">${esc(label)}</button>`).join('')}
+      ${tabs.map(([id, label]) => `<button class="tab${id === state.tab ? ' active' : ''}" data-tab="${id}">${esc(label)}</button>`).join('')}
     </nav>
     <main id="view"></main>
   `;
@@ -248,6 +266,13 @@ async function loadHeader() {
   state.roles = data.roles ?? [];
 
   document.getElementById('brand-title').textContent = data.guild.name;
+
+  if (data.restricted) {
+    const labels = state.tabs.map((id) => TAB_LABELS[id]).filter(Boolean);
+    document.getElementById('brand-sub').textContent = `وصول محدود: ${labels.join(' · ') || '—'}`;
+    return;
+  }
+
   document.getElementById('brand-sub').textContent = `التذاكر المفتوحة: ${data.ticketsOpen} · الدوران: ${
     data.rotation.enabled ? (data.rotation.mode === 'manual' ? 'يدوي' : 'تلقائي') : 'مقفل'
   }`;
@@ -261,6 +286,14 @@ async function renderTab() {
   const target = view();
 
   if (!target) return;
+
+  if (!state.all && (state.tab === 'overview' || !state.tabs.includes(state.tab))) {
+    state.tab = allowedTabs()[0]?.[0] ?? 'overview';
+
+    for (const tab of document.querySelectorAll('.tab')) {
+      tab.classList.toggle('active', tab.dataset.tab === state.tab);
+    }
+  }
 
   target.innerHTML = '<p class="muted">جاري التحميل…</p>';
 
@@ -2361,6 +2394,9 @@ async function boot() {
     renderLogin();
     return;
   }
+
+  state.all = Boolean(session.all);
+  state.tabs = Array.isArray(session.tabs) ? session.tabs : [];
 
   await renderShell();
 }
