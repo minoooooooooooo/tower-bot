@@ -122,13 +122,15 @@ Two things to know:
 
 **When a fresh name never appears in DNS:** Cloudflare sometimes registers a
 quick tunnel but never publishes its hostname (community reports of
-`trycloudflare.com` names returning `NXDOMAIN` / `530`). The bot therefore
-checks the hostname against two public resolvers (1.1.1.1 and 8.8.8.8) once the
-address is printed. If it is still unresolvable after ~6 minutes
-(`TUNNEL_DNS_WAIT_MS`), the tunnel process is killed and started again for a
-new address, up to 12 attempts; each new address is logged and announced in the
-channel the same way. Nothing else changes: the bot keeps serving while this
-happens.
+`trycloudflare.com` names returning `NXDOMAIN` / `530`), and a name that did
+answer can stop answering later. The bot therefore probes
+`https://<name>/healthz` through the public edge after the address is printed.
+If the address still does not answer after ~6 minutes
+(`TUNNEL_DNS_WAIT_MS`; two failed probes in a row), the tunnel process is killed
+and started again for a new address, up to 12 attempts; each new address is
+logged and announced in the channel the same way. Once an address has answered
+it is kept even if a later probe fails. Nothing else changes: the bot keeps
+serving while this happens.
 
 ### Option A2: named tunnel — one fixed hostname (recommended)
 

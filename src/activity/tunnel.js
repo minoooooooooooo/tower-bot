@@ -23,27 +23,30 @@ const logger = createLogger('tunnel');
  *   is configured once and forgotten. `TUNNEL_PUBLIC_URL` tells the bot which
  *   hostname to log and announce; the process is restarted when it exits.
  * - **Quick tunnel** (default): a random `*.trycloudflare.com` hostname that
- *   changes on every start. Cloudflare occasionally registers a quick tunnel
- *   but never publishes its hostname in DNS (community reports since
- *   2026-12-16: the name stays NXDOMAIN and the edge answers 530). When that
- *   happens the address is dead weight, so the supervisor checks DNS after the
- *   hostname appears and swaps in a fresh tunnel when it never resolves.
+ *   changes on every start. Cloudflare sometimes registers a quick tunnel but
+ *   never publishes its hostname in DNS (community reports since 2026-12-16:
+ *   the name stays NXDOMAIN and the edge answers 530), and a name that did
+ *   answer can stop answering later. The address is dead weight in that case,
+ *   so after the hostname appears the supervisor probes
+ *   `https://<name>/healthz` through the public edge; an address that still
+ *   does not answer after the grace window is replaced with a fresh tunnel.
  */
 
 const RELEASE_BASE = 'https://github.com/cloudflare/cloudflared/releases/latest/download';
 const PUBLIC_URL = /https:\/\/[a-z0-9-]+\.trycloudflare\.com/i;
 const MIN_BINARY_BYTES = 5 * 1024 * 1024;
 const URL_TIMEOUT_MS = 60_000;
+
 function envMs(name, fallback) {
   const value = Number.parseInt(process.env[name] ?? '', 10);
   return Number.isFinite(value) && value >= 100 ? value : fallback;
 }
 
-// How long a fresh quick hostname gets to appear in DNS before the tunnel is
-// replaced, and how often it is checked. Both are env-tunable so the supervisor
-// can be exercised quickly (scripts/tunnel-supervisor-test.mjs).
-const DNS_WAIT_MS = envMs('TUNNEL_DNS_WAIT_MS', 6 * 60 * 1000);
-const DNS_POLL_MS = envMs('TUNNEL_DNS_POLL_MS', 10_000);
+// How long a fresh quick hostname gets to answer through the public edge
+// before the tunnel is replaced, and how often it is checked. Both are
+// env-tunable so the supervisor can be exercised quickly.
+const HEALTH_WAIT_MS = envMs('TUNNEL_DNS_WAIT_MS', 6 * 60 * 1000);
+const HEALTH_POLL_MS = envMs('TUNNEL_DNS_POLL_MS', 10_000);
 const RETRY_DELAY_MS = envMs('TUNNEL_RETRY_MS', 5_000);
 const MAX_QUICK_ATTEMPTS = 12;
 
@@ -53,7 +56,7 @@ let stopping = false;
 let onUrl = null;
 let attempt = 0;
 let retryTimer = null;
-let dnsTimer = null;
+let healthTimer = null;
 
 function now() {
   return Date.now();
@@ -168,9 +171,9 @@ function watch(stream, onFound) {
 
 function clearTimers() {
   if (retryTimer) clearTimeout(retryTimer);
-  if (dnsTimer) clearInterval(dnsTimer);
+  if (healthTimer) clearInterval(healthTimer);
   retryTimer = null;
-  dnsTimer = null;
+  healthTimer = null;
 }
 
 /* ── Named tunnel ─────────────────────────────────────────────────────────── */
@@ -224,34 +227,23 @@ function startNamedTunnel(file) {
 /* ── Quick tunnel ─────────────────────────────────────────────────────────── */
 
 /**
- * Asks two independent public resolvers whether a hostname exists. A quick
- * tunnel can register fine and still stay NXDOMAIN on Cloudflare's own
- * resolver, which is the failure this guards against.
+ * The real test of a quick tunnel is end to end: does the address in front of
+ * our own activity server answer `/healthz`? A name can resolve and still fail
+ * (edge 530, tunnel not connected), and it can resolve for a moment and then
+ * disappear, so DNS alone is not proof either way.
  */
-async function hostnameResolves(hostname) {
-  // Callers pass the full public URL; a DNS query wants just the host.
-  const host = String(hostname).replace(/^https?:\/\//i, '').replace(/[/:].*$/, '');
+async function tunnelAnswers(url) {
+  try {
+    const response = await fetch(`${url}/healthz`, { signal: AbortSignal.timeout(8_000) });
 
-  const endpoints = [
-    ['https://cloudflare-dns.com/dns-query?type=A&name=', { accept: 'application/dns-json' }],
-    ['https://dns.google/resolve?type=A&name=', null],
-  ];
+    if (!response.ok) return false;
 
-  for (const [prefix, headers] of endpoints) {
-    try {
-      const response = await fetch(`${prefix}${encodeURIComponent(host)}`, headers ? { headers } : undefined);
+    const body = await response.text();
 
-      if (!response.ok) return false;
-
-      const payload = await response.json();
-
-      if (!Array.isArray(payload?.Answer) || payload.Answer.length === 0) return false;
-    } catch {
-      return false;
-    }
+    return body.includes('"ok":true');
+  } catch {
+    return false;
   }
-
-  return true;
 }
 
 function scheduleQuickAttempt(port, file) {
@@ -292,6 +284,8 @@ function scheduleQuickAttempt(port, file) {
 
   let announced = false;
   let failing = false;
+  let healthy = false;
+  let misses = 0;
   let url = null;
   let announcedAt = 0;
 
@@ -299,9 +293,9 @@ function scheduleQuickAttempt(port, file) {
     if (failing || stopping) return;
     failing = true;
 
-    if (dnsTimer) {
-      clearInterval(dnsTimer);
-      dnsTimer = null;
+    if (healthTimer) {
+      clearInterval(healthTimer);
+      healthTimer = null;
     }
 
     if (reason) logger.warn(`Quick tunnel attempt ${attempt} failed (${reason}); trying another address.`);
@@ -328,7 +322,7 @@ function scheduleQuickAttempt(port, file) {
   const onFound = (found) => {
     if (failing || stopping) return;
     // cloudflared can print the same address on more than one line; ignore
-    // repeats so the DNS grace window is not restarted every time.
+    // repeats so the health grace window is not restarted every time.
     if (announced && found === url) return;
 
     const changed = announced && found !== url;
@@ -336,37 +330,52 @@ function scheduleQuickAttempt(port, file) {
     url = found;
     announced = true;
     announcedAt = now();
+    misses = 0;
 
     rememberUrl(found, 'Paste that into the Developer Portal URL mapping.');
 
-    // A new hostname from a live process gets a fresh DNS grace window.
-    if (changed && dnsTimer) {
-      clearInterval(dnsTimer);
-      dnsTimer = null;
+    // A new hostname from a live process gets a fresh grace window.
+    if (changed && healthTimer) {
+      clearInterval(healthTimer);
+      healthTimer = null;
     }
 
-    if (dnsTimer) return;
+    if (healthTimer) return;
 
-    dnsTimer = setInterval(() => {
+    const stopChecking = () => {
+      if (healthTimer) clearInterval(healthTimer);
+      healthTimer = null;
+    };
+
+    healthTimer = setInterval(() => {
       void (async () => {
         if (failing || stopping || child !== started) {
-          if (dnsTimer) clearInterval(dnsTimer);
-          dnsTimer = null;
+          stopChecking();
           return;
         }
 
-        if (now() - announcedAt < DNS_WAIT_MS) return;
+        if (now() - announcedAt < HEALTH_WAIT_MS) return;
 
-        if (await hostnameResolves(url)) {
-          if (dnsTimer) clearInterval(dnsTimer);
-          dnsTimer = null;
+        // A name that answered once keeps the tunnel even if a later probe
+        // fails (a transient edge hiccup is not worth a new hostname); only an
+        // address that never answered is replaced, and only after two failed
+        // probes in a row so one slow request does not cost the tunnel.
+        if (healthy || (await tunnelAnswers(url))) {
+          healthy = true;
+          stopChecking();
           return;
         }
 
-        replace(`hostname ${url} was not published in DNS after ${Math.max(1, Math.round(DNS_WAIT_MS / 60000))} minutes`);
+        misses += 1;
+
+        if (misses < 2) return;
+
+        replace(
+          `hostname ${url} did not answer /healthz after ${Math.max(1, Math.round(HEALTH_WAIT_MS / 60000))} minutes`,
+        );
       })();
-    }, DNS_POLL_MS);
-    dnsTimer.unref?.();
+    }, HEALTH_POLL_MS);
+    healthTimer.unref?.();
   };
 
   watch(started.stdout, onFound);
