@@ -443,7 +443,7 @@ function buildListPayload(ctx, order) {
     const isLast = index === chunks.length - 1;
 
     return embed({
-      title: index === 0 ? '🎂 قائمة أعياد الميلاد' : undefined,
+      title: index === 0 ? '🎂 قائمة أيام الميلاد' : undefined,
       description: isLast && notice ? `${chunk}\n\n${notice}` : chunk,
       footer:
         index === 0
