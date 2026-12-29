@@ -17,6 +17,10 @@ const ID_PATTERN = /^\d{15,20}$/;
  * failure only logs a warning and never touches the tunnel or the bot.
  */
 export async function announceActivityUrl(client, url) {
+  // A named tunnel keeps one hostname forever, so the mapping is configured
+  // once and there is nothing to announce on every start.
+  if (config.tunnel.token) return;
+
   const channelId = config.activity.urlChannelId;
 
   if (!channelId) return;

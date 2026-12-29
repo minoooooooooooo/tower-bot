@@ -231,9 +231,11 @@ try {
   logger.error('Store activity failed to start (the bot continues without it)', error);
 }
 
-// Optional free public HTTPS address for that activity, started by the bot
-// itself. Off unless TUNNEL_ENABLED=1; a failure only logs a warning. With
-// ACTIVITY_URL_CHANNEL_ID set, the fresh address is also posted to that channel.
+// Optional public HTTPS address for that activity, started by the bot itself.
+// Off unless TUNNEL_ENABLED=1 or TUNNEL_TOKEN is set (a token is a named tunnel
+// with a fixed hostname); a failure only logs a warning. With
+// ACTIVITY_URL_CHANNEL_ID set, a quick tunnel's fresh address is also posted to
+// that channel.
 if (activityServer) {
   try {
     const [{ startActivityTunnel }, { announceActivityUrl }] = await Promise.all([

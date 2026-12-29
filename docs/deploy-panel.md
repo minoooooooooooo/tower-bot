@@ -203,7 +203,7 @@ push, without waiting for the user to ask:
 |---|---|
 | 1. Push | `git push origin main` (only after committing the update; never commit `.env` or `data/`). Wispbyte pulls on start. |
 | 2. Restart | Built-in browser (already logged in) → <https://wispbyte.com/client/servers/10e3e7fb/console>. Press **Start** if Offline, **Restart** if Online. A rewarded-ad prompt may appear; click through/Cancel and wait ~15–20 s. |
-| 3. Read the new URL | Console line `[tunnel] Store activity public URL: https://<name>.trycloudflare.com` (also in `data/tunnel-url.txt`). The hostname changes on every restart. |
+| 3. Read the new URL | Console line `[tunnel] Store activity public URL: https://<name>.trycloudflare.com` (also in `data/tunnel-url.txt`). The hostname changes on every restart. **Exception:** with a named tunnel (`TUNNEL_TOKEN` + `TUNNEL_PUBLIC_URL`) the hostname is fixed — skip step 5, and the quick-tunnel DNS watchdog is off. |
 | 4. Verify | `GET https://<host>/healthz` and `GET https://<host>/.proxy/healthz` → `200 {"ok":true,"activity":true}`. A brand-new name can need 1–2 min of DNS. |
 | 5. Update the portal | <https://discord.com/developers/applications/1558788065873371138/embedded/url-mappings> → Root Mapping `/` → **Target** = hostname **without `https://`** → **Save Changes** → confirm "All your edits have been carefully recorded." → reload and verify it persisted. |
 

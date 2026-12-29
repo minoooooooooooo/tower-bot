@@ -652,7 +652,11 @@ export function transcriptPublicBase() {
   if (publicUrl) return publicUrl.replace(/\/+$/, '');
 
   if (!config.clientId || !config.activity.clientSecret) return null;
-  if (config.tunnel.enabled && !activityTunnelUrl()) return null;
+
+  // A named tunnel answers on its fixed hostname immediately; a quick tunnel
+  // only counts once it has published an address (the mapping would be dead
+  // before that).
+  if (!config.tunnel.token && config.tunnel.enabled && !activityTunnelUrl()) return null;
 
   return `https://${config.clientId}.discordsays.com`;
 }

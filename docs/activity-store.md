@@ -17,7 +17,7 @@ HTTP server never starts and `/store` behaves exactly as before.
 | Per-guild storefront theme switch | `src/services/store-ui.js`, `src/commands/moderation/store-ui.js` |
 | Per-guild store open/closed switch | `src/services/store-access.js`, `src/commands/moderation/store-toggle.js` |
 | Bundled Embedded App SDK (no CDN) | `src/activity/public/vendor/discord-sdk.js` |
-| Optional free tunnel (`TUNNEL_ENABLED=1`) | `src/activity/tunnel.js` |
+| Optional free tunnel (`TUNNEL_ENABLED=1`), or a fixed-hostname named tunnel (`TUNNEL_TOKEN`) | `src/activity/tunnel.js` |
 | Optional channel post of the address (`ACTIVITY_URL_CHANNEL_ID`) | `src/activity/announce.js` |
 
 The Activity reuses `src/services/store.js`, so prices, per-guild overrides,
@@ -119,6 +119,46 @@ Two things to know:
   restarts** — update the URL mapping afterwards. Nothing else needs touching.
 - A brand-new address can take a minute or two before DNS answers. If the portal
   rejects it, wait and save again; `curl` the `/healthz` until it returns JSON.
+
+**When a fresh name never appears in DNS:** Cloudflare sometimes registers a
+quick tunnel but never publishes its hostname (community reports of
+`trycloudflare.com` names returning `NXDOMAIN` / `530`). The bot therefore
+checks the hostname against two public resolvers (1.1.1.1 and 8.8.8.8) once the
+address is printed. If it is still unresolvable after ~6 minutes
+(`TUNNEL_DNS_WAIT_MS`), the tunnel process is killed and started again for a
+new address, up to 12 attempts; each new address is logged and announced in the
+channel the same way. Nothing else changes: the bot keeps serving while this
+happens.
+
+### Option A2: named tunnel — one fixed hostname (recommended)
+
+A quick tunnel's address is random, so the portal mapping has to be re-entered
+after every restart. A **named** (remotely managed) Cloudflare tunnel keeps a
+hostname you choose, so the mapping is configured once and forgotten. It needs a
+Cloudflare account and a domain on it (free plan is fine); the bot itself still
+needs no inbound port.
+
+1. In <https://one.dash.cloudflare.com> go to **Networks → Tunnels → Create a
+   tunnel → Cloudflared** and copy the tunnel **token**.
+2. Open the tunnel's **Public Hostname** tab and add e.g. `store.example.com`
+   pointing at **HTTP** `localhost:3000`.
+3. Put both values in `.env` and restart:
+
+```ini
+ACTIVITY_ENABLED=1
+DISCORD_CLIENT_SECRET=...
+TUNNEL_TOKEN=eyJhIjoi...            # turns the tunnel on by itself
+TUNNEL_PUBLIC_URL=https://store.example.com
+```
+
+`TUNNEL_ENABLED` is not needed with a token. The token is passed to
+`cloudflared` through the environment (`TUNNEL_TOKEN`), never as an argument, so
+it does not appear in a process listing. The log prints
+`Store activity public URL: https://store.example.com` at once (no waiting on
+DNS because the name is already yours), the `ACTIVITY_URL_CHANNEL_ID` post is
+skipped, and the DNS watchdog is off. If cloudflared exits, it is restarted
+after 5 s (`TUNNEL_RETRY_MS`). Paste the same hostname into the portal mapping
+once — no `https://`, so `store.example.com`.
 
 If the download or the process fails (a host that blocks it, an unsupported
 architecture), the bot logs a warning and carries on; no command is affected.
@@ -401,4 +441,5 @@ npm run build:activity     # rewrites src/activity/public/vendor/discord-sdk.js
 | No `Store activity public URL` line | `TUNNEL_ENABLED` unset, the activity server is off, or the 35 MB download failed — check the warning just above it. |
 | Portal rejects the tunnel address | A fresh `trycloudflare.com` name can take a minute or two to resolve. Wait, then save again. |
 | Activity broke after a restart | The tunnel address changed. Copy the new one from the channel message, the log or `data/tunnel-url.txt` into the URL mapping. |
-| The address was not posted in the channel | `ACTIVITY_URL_CHANNEL_ID` unset or wrong, the bot lacks View Channel / Send Messages there, or the channel is not text. The warning above the activity log names the reason. |
+| The address keeps changing and the mapping keeps going stale | Use a named tunnel: set `TUNNEL_TOKEN` and `TUNNEL_PUBLIC_URL` (Option A2) and paste that hostname into the portal once. |
+| The address was not posted in the channel | `ACTIVITY_URL_CHANNEL_ID` unset or wrong, the bot lacks View Channel / Send Messages there, or the channel is not text. The warning above the activity log names the reason. Also skipped with a named tunnel. |

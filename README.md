@@ -298,6 +298,8 @@ TUNNEL_ENABLED=1
 
 The bot downloads Cloudflare's tunnel client once (about 35 MB, into `data/`) and prints `Store activity public URL: https://…trycloudflare.com`. Paste that into **Activities → URL Mappings** in the Developer Portal and create the entry-point command. The address changes when the bot restarts — copy the new one into the portal whenever that happens, or set `ACTIVITY_URL_CHANNEL_ID` and let the bot post the new address in a channel each time it starts.
 
+Two rough edges are handled for you: if the quick address never shows up in DNS (Cloudflare sometimes publishes the tunnel but not its name), the bot replaces it with a fresh tunnel by itself after ~6 minutes and announces the new one; and a **named tunnel** (`TUNNEL_TOKEN` + `TUNNEL_PUBLIC_URL`, needs a Cloudflare account and a domain) gives one fixed hostname that never changes, so the portal mapping is set once and never touched again. Details in [`docs/activity-store.md`](docs/activity-store.md).
+
 With `ACTIVITY_ENABLED` unset the bot, `/store` and every other command behave exactly as before; the button is simply not shown. Setup, your own domain/proxy alternatives and the API are in [`docs/activity-store.md`](docs/activity-store.md), and `?demo=1` renders the storefront with mock data for layout checks. The wallet and every coin price use the same official mark as the profile card, and the design ladder counts linked E Bot 1 / Al-Kabus points, so a design unlocked on `/background` is also unlocked in the Activity.
 
 #### Admin control panel (optional)

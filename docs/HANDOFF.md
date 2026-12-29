@@ -422,6 +422,30 @@ When off, only members with **Manage Server** can open the store: `/store`, the
 "`المتجر راجع قريبًا`" message (`reason: "store_off"` from the API). The classic
 store engine, endpoints and payload fields are unchanged while the store is on.
 
+**Fixed hostname and self-healing tunnel (added 2026-12-29).** Cloudflare's
+quick tunnel started returning `NXDOMAIN` / `530` for freshly assigned
+`trycloudflare.com` names (community reports since 2026-12-16), so a restart
+could leave the store unreachable no matter how fast the portal mapping was
+updated. `src/activity/tunnel.js` now has two modes:
+
+- **Named tunnel** — `TUNNEL_TOKEN` (remotely managed Cloudflare tunnel, fixed
+  hostname from the dashboard) turns the tunnel on by itself and
+  `TUNNEL_PUBLIC_URL` is what the bot logs, saves and announces. The token is
+  passed to cloudflared through the environment, not argv, so it stays out of
+  process listings. No quick-tunnel watchdog, no per-restart portal edit, and
+  `announceActivityUrl` stays silent. Exits are restarted after 5 s.
+- **Quick tunnel** — when a fresh hostname does not resolve through 1.1.1.1
+  *and* 8.8.8.8 within ~6 min (`TUNNEL_DNS_WAIT_MS`, polled every
+  `TUNNEL_DNS_POLL_MS`), the supervisor kills cloudflared and starts another
+  attempt (up to 12), clearing the cached URL so the new address is announced.
+  It also replaces a process that exits before printing an address or prints
+  none within 60 s.
+
+`ticket.js` `transcriptPublicBase()` treats a named tunnel's URL as ready
+immediately. Tests: `scripts`-style temp harnesses
+`tunnel-test.mjs` / `tunnel-named-test.mjs` in the opencode temp dir (fake
+cloudflared = a copy of node.exe plus a `tunnel` script, DoH stubbed).
+
 **Free public address (added 2026-11-18).** `TUNNEL_ENABLED=1` makes the bot
 run Cloudflare's quick tunnel itself: `src/activity/tunnel.js` downloads the
 cloudflared binary once into `data/tunnel/` (about 35 MB), spawns it against the

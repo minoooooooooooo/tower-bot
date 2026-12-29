@@ -19,6 +19,7 @@ An update is not finished until it is live on the Wispbyte host **and** the Disc
    - Wait for these console lines: `[boot] Runtime Node …`, `[ready] Logged in as …`, `[ready] Build <new hash>`, and
      `[tunnel] Store activity public URL: https://<name>.trycloudflare.com`.
    - **The trycloudflare hostname changes on every restart** — always use the freshly logged URL.
+   - **Exception:** if `TUNNEL_TOKEN` is set (named tunnel with `TUNNEL_PUBLIC_URL`) the hostname is fixed: the mapping needs no edit on restarts, and steps 4–5 are skipped.
 3. **Verify the new tunnel** before touching the portal: `GET https://<host>/healthz` and `GET https://<host>/.proxy/healthz` should both return `200 {"ok":true,"activity":true}` (a brand-new name can take 1–2 minutes for DNS; retry).
 4. **Update the Discord Developer Portal** in the same in-app browser:
    - URL mappings: <https://discord.com/developers/applications/1558788065873371138/embedded/url-mappings> (route is `embedded`, not `activities`).

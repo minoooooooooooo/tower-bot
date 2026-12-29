@@ -106,9 +106,14 @@ export const config = {
     panelSectionPasswords,
   },
   // A free public HTTPS address for the activity, run as part of the bot. Off
-  // unless TUNNEL_ENABLED=1. See docs/activity-store.md.
+  // unless TUNNEL_ENABLED=1 or TUNNEL_TOKEN is set. See docs/activity-store.md.
   tunnel: {
     enabled: tunnelEnabled,
+    // Named (remotely managed) Cloudflare tunnel. The public hostname is fixed
+    // in the tunnel's dashboard config, so the portal URL mapping never needs
+    // updating again. Setting the token turns the tunnel on by itself.
+    token: process.env.TUNNEL_TOKEN?.trim() || '',
+    publicUrl: (process.env.TUNNEL_PUBLIC_URL?.trim() || '').replace(/\/+$/, '') || null,
   },
   // Any OpenAI-compatible endpoint works: Google's compatibility layer, OpenAI,
   // OpenRouter, Groq, DeepSeek, or a local server. Only the key is mandatory;
