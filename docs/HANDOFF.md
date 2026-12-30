@@ -22,8 +22,15 @@ session refusal, active cancel restores roles, aborted row, no double cancel, a
 cancelled session never grades on recovery, pending cancel, and a 50013 restore
 failure kept retryable) plus `node --check` and the 75-command load test.
 
+**Freed the `متجر` word (2026-12-31).** `متجر` was a hard-coded alias of
+`/game-store` in `src/commands/general/game-store.js`, which made
+`/alias add متجر …` refuse it ("اسم أمر أصلًا"). It was never a
+`command_aliases` row, so nothing was deleted from the database; the alias was
+just removed from the array (`game-shop`, `minishop`, `العاب` stay). The word is
+now free for a server alias, and `/game-store` is still reachable by its name.
+
 **Game shop (added 2026-12-30).** A second, separate shop ships under
-`/game-store` (prefix aliases `game-shop`, `minishop`, `متجر`, `العاب`;
+`/game-store` (prefix aliases `game-shop`, `minishop`, `العاب`;
 subcommands `browse`/`buy <item>`/`owned`, plus the undocumented-in-slash
 `status`). Its six team-challenge items are `src/services/game-store-catalog.js`
 (`game:lens` عدسة 6, `game:key` مفتاح ذهبي 15, `game:heal` جرعة شفاء 8,
@@ -744,7 +751,7 @@ Two slash commands replace most of the economy slash commands; the old files kee
 | `/coins-config …` (prefix) | `coin-config`, `coinsconfig` | Turn coin transfers on/off through `/economy` (Manage Server, grantable) |
 | `/store [browse\|owned]` | `shop` | Read-only catalogue with the weekly shelf; buying happens in the Activity |
 | `/store-config <sub>` | `store-admin`, `shop-config` | Prices, visibility, rentals, weekly rotation and `reset-user` (Manage Server, grantable) |
-| `/game-store [browse\|buy\|owned]` | `game-shop`, `minishop`, `متجر`, `العاب` | Team-challenge shop (عدسة 6، مفتاح 15، شفاء 8، ساعة رملية 10، دليل 20، إحياء 30); orders post to room 1585001594536075354 |
+| `/game-store [browse\|buy\|owned]` | `game-shop`, `minishop`, `العاب` | Team-challenge shop (عدسة 6، مفتاح 15، شفاء 8، ساعة رملية 10، دليل 20، إحياء 30); orders post to room 1585001594536075354 |
 | `/game-store-toggle [on\|off\|status]` | `minishop-toggle`, `game-shop-toggle` | Opens/closes the game shop only, separately from `/store-toggle` (Manage Server, grantable) |
 | `/banner [user]` | `userbanner` | Profile banner, fetched fresh |
 | `/server-avatar [server]` | `serverav`, `servericon`, `sicon` | Server icon; another server only if the bot is in it |

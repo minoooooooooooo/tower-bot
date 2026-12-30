@@ -258,7 +258,7 @@ export default {
     .addSubcommand((sub) => sub.setName('owned').setDescription('اعرض طلباتك السابقة')),
 
   name: 'game-store',
-  aliases: ['game-shop', 'minishop', 'متجر', 'العاب'],
+  aliases: ['game-shop', 'minishop', 'العاب'],
   description: 'متجر أغراض التحديات: عدسة، مفتاح، جرعات، ساعة رملية ودليل سري',
   category: 'Economy',
   usage: 'game-store [browse | buy <item> | owned]',
