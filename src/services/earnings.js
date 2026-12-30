@@ -4,6 +4,7 @@ import { createLogger } from '../lib/logger.js';
 import { activityDay } from './activity-store.js';
 import { recordCoinTransaction } from './coin-ledger.js';
 import { repayCoinDebtInTransaction } from './coin-debt.js';
+import { addWalletCoins, setWalletBalance, walletBalance } from './wallet.js';
 import { economyTimeZone, previousMonth } from './economy.js';
 import { isBirthdayToday, zonedDate, zonedMidnightUnix } from '../lib/dates.js';
 import { rotationPeriod } from './store-rotation.js';
@@ -211,12 +212,7 @@ export function grantCoins(guildId, userId, amount, type, { detail = null, actor
            ON CONFLICT (guild_id, user_id) DO NOTHING`,
         )
         .run(guildId, userId, now, now);
-      database
-        .prepare('UPDATE profiles SET coins = coins + ?, updated_at = ? WHERE guild_id = ? AND user_id = ?')
-        .run(value, now, guildId, userId);
-      balance = Number(
-        database.prepare('SELECT coins FROM profiles WHERE guild_id = ? AND user_id = ?').get(guildId, userId)?.coins,
-      ) || 0;
+      balance = addWalletCoins(userId, value, { now, database });
 
       recordCoinTransaction({ guildId, userId, amount: value, balanceAfter: balance, type, actorId, detail });
     }
@@ -226,12 +222,7 @@ export function grantCoins(guildId, userId, amount, type, { detail = null, actor
     const debt = repayCoinDebtInTransaction(database, guildId, userId, { now });
 
     if (debt.repaid > 0) {
-      balance =
-        Number(
-          database
-            .prepare('SELECT coins FROM profiles WHERE guild_id = ? AND user_id = ?')
-            .get(guildId, userId)?.coins,
-        ) || 0;
+      balance = walletBalance(userId, database);
     }
 
     database.exec('COMMIT');
@@ -288,19 +279,12 @@ export function settleQuizCoins(guildId, userId, { sessionId, amount, detail = n
       )
       .run(guildId, userId, now, now);
 
-    const balance =
-      Number(
-        database
-          .prepare('SELECT coins FROM profiles WHERE guild_id = ? AND user_id = ?')
-          .get(guildId, userId)?.coins,
-      ) || 0;
+    const balance = walletBalance(userId, database);
     const paid = Math.min(balance, cost);
     const shortfall = cost - paid;
 
     if (paid > 0) {
-      database
-        .prepare('UPDATE profiles SET coins = coins - ?, updated_at = ? WHERE guild_id = ? AND user_id = ?')
-        .run(paid, now, guildId, userId);
+      setWalletBalance(userId, balance - paid, { now, database });
       recordCoinTransaction({
         guildId,
         userId,
@@ -491,15 +475,7 @@ export function settleActivity(guildId, { now = Date.now(), createdAt = () => nu
              ON CONFLICT (guild_id, user_id) DO NOTHING`,
           )
           .run(guildId, row.user_id, at, at);
-        database
-          .prepare('UPDATE profiles SET coins = coins + ?, updated_at = ? WHERE guild_id = ? AND user_id = ?')
-          .run(delta, at, guildId, row.user_id);
-
-        const balance =
-          Number(
-            database.prepare('SELECT coins FROM profiles WHERE guild_id = ? AND user_id = ?').get(guildId, row.user_id)
-              ?.coins,
-          ) || 0;
+        const balance = addWalletCoins(row.user_id, delta, { now: at, database });
 
         recordCoinTransaction({
           guildId,

@@ -9,6 +9,7 @@ import { recordCoinTransaction } from './coin-ledger.js';
 import { repayCoinDebtInTransaction } from './coin-debt.js';
 import { WallpaperError } from './profile-backgrounds.js';
 import { settleProfile } from './profile-store.js';
+import { addWalletCoins, setWalletBalance, walletBalance } from './wallet.js';
 import { guildPrice } from './price-models.js';
 import { ANIMATED_MAX_BYTES, isGifBytes, normaliseAnimatedGif } from './wallpaper-gif.js';
 
@@ -671,10 +672,7 @@ export function purchaseCharacter({
       return { ok: false, reason: 'owned', character };
     }
 
-    const row = db
-      .prepare('SELECT coins FROM profiles WHERE guild_id = ? AND user_id = ?')
-      .get(guildId, userId);
-    const balance = Number(row?.coins) || 0;
+    const balance = walletBalance(userId, db);
 
     if (balance < price) {
       db.exec('ROLLBACK');
@@ -682,9 +680,7 @@ export function purchaseCharacter({
     }
 
     if (price > 0) {
-      db.prepare(
-        'UPDATE profiles SET coins = coins - ?, updated_at = ? WHERE guild_id = ? AND user_id = ?',
-      ).run(price, now, guildId, userId);
+      setWalletBalance(userId, balance - price, { now, database: db });
     }
 
     const detail = {
@@ -905,14 +901,9 @@ export function revokeCharacter({
          VALUES (?, ?, ?, ?)
          ON CONFLICT (guild_id, user_id) DO NOTHING`,
       ).run(guildId, userId, now, now);
-      db.prepare(
-        'UPDATE profiles SET coins = coins + ?, updated_at = ? WHERE guild_id = ? AND user_id = ?',
-      ).run(refundAmount, now, guildId, userId);
+      addWalletCoins(userId, refundAmount, { now, database: db });
 
-      const balanceRow = db
-        .prepare('SELECT coins FROM profiles WHERE guild_id = ? AND user_id = ?')
-        .get(guildId, userId);
-      const balance = Number(balanceRow?.coins) || 0;
+      const balance = walletBalance(userId, db);
       const name = character?.name ?? id;
 
       recordCoinTransaction({
@@ -1116,10 +1107,7 @@ export function requestCharacterPurchase({
       return { ok: false, reason: 'sold', character };
     }
 
-    const row = db
-      .prepare('SELECT coins FROM profiles WHERE guild_id = ? AND user_id = ?')
-      .get(guildId, userId);
-    const balance = Number(row?.coins) || 0;
+    const balance = walletBalance(userId, db);
 
     if (balance < price) {
       db.exec('ROLLBACK');
@@ -1127,9 +1115,7 @@ export function requestCharacterPurchase({
     }
 
     if (price > 0) {
-      db.prepare(
-        'UPDATE profiles SET coins = coins - ?, updated_at = ? WHERE guild_id = ? AND user_id = ?',
-      ).run(price, now, guildId, userId);
+      setWalletBalance(userId, balance - price, { now, database: db });
     }
 
     const detail = {
@@ -1357,14 +1343,9 @@ export function cancelCharacterOrder({ guildId, orderId, actorId = null, manager
     const characterName = detail.characterName ?? character?.name ?? null;
 
     if (refund > 0) {
-      db.prepare(
-        'UPDATE profiles SET coins = coins + ?, updated_at = ? WHERE guild_id = ? AND user_id = ?',
-      ).run(refund, now, guildId, row.user_id);
+      addWalletCoins(row.user_id, refund, { now, database: db });
 
-      const balanceRow = db
-        .prepare('SELECT coins FROM profiles WHERE guild_id = ? AND user_id = ?')
-        .get(guildId, row.user_id);
-      const balance = Number(balanceRow?.coins) || 0;
+      const balance = walletBalance(row.user_id, db);
 
       recordCoinTransaction({
         guildId,

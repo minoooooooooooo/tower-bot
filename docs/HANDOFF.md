@@ -65,6 +65,29 @@ with 2 stored coins + linked points settles to 600, browse returns
 `embeds` with 6 fields each carrying its description and 2 button rows, deferred
 reply via `editReply`) plus `node --check` and the 74-command load test.
 
+**Shared coin wallet (2026-12-30, after d7c7c29).** Coins are now one balance per
+member across every server. Cause of the "2 coins" report: `profiles.coins` was
+keyed by `(guild_id, user_id)`, so the 200+ earned in the old server stayed
+there and the new server showed its own small balance. New `wallets(user_id PK,
+coins, updated_at)` table (`src/services/wallet.js`: `walletBalance`,
+`setWalletBalance`, `addWalletCoins`) is the source of truth; `profiles.coins` is
+kept as a mirror rewritten on every change, and `wallet_meta(id=1, seeded_at)`
+marks the one-time merge (`migrateWallets` in `src/lib/db.js`): each member's
+merged balance is the **sum** of their `profiles.coins` rows across guilds, and
+every mirror row is rewritten to that total. `getProfile`, `rankedProfiles`,
+`topCoinHolders`, `settleProfile`/`writeSettlement`, `ensureCoinBackfill`,
+`addProfilePoints`, `transferCoins`, `chargeCoinsWithDebt`/repay,
+`store.js`, `game-store.js`, `auctions.js`/`auction-channel.js`,
+`character-store.js`, `earnings.js`, `economySnapshot` and the legacy refunds in
+`db.js` all read/write the wallet. Levels (`xp_seen`, `level_coins_paid`),
+points, backgrounds, the ledger `coin_transactions`, `coin_debts`, `/top`
+filtering (members of this guild), and `/coin-log`/`/spending`/`/income` stay
+per guild. Tested with a temp harness (`wallet-test.mjs`, 26 checks: migration
+sums two guilds 200+2→202, mirrors rewritten, idempotent reopen, cross-guild
+read/spend, backfill tops up once without doubling, level-up pays into the
+wallet, transfer, game-shop buy, economy supply) plus `node --check` and the
+74-command load test.
+
 ## Status (previous)
 
 The bot is **built and running locally** from `start.bat`. Sixty-seven commands are

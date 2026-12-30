@@ -3,6 +3,7 @@ import { createLogger } from '../lib/logger.js';
 import { recordCoinTransaction } from './coin-ledger.js';
 import { repayCoinDebtInTransaction } from './coin-debt.js';
 import { ensureCoinBackfill, settleProfile } from './profile-store.js';
+import { addWalletCoins, setWalletBalance } from './wallet.js';
 import { guildPrice } from './price-models.js';
 import {
   GAME_STORE_ITEMS,
@@ -152,21 +153,14 @@ export async function gameStoreChannel(guild) {
 function refund(guildId, userId, purchaseId, price) {
   const now = Date.now();
   const amount = Math.max(0, Math.trunc(Number(price) || 0));
-  const balanceRow = db()
-    .prepare('SELECT coins FROM profiles WHERE guild_id = ? AND user_id = ?')
-    .get(guildId, userId);
 
   db().exec('BEGIN');
 
   try {
-    db()
-      .prepare('UPDATE profiles SET coins = coins + ?, updated_at = ? WHERE guild_id = ? AND user_id = ?')
-      .run(amount, now, guildId, userId);
+    const after = addWalletCoins(userId, amount, { now, database: db() });
     db()
       .prepare('UPDATE store_purchases SET status = ?, updated_at = ? WHERE id = ?')
       .run(REFUNDED, now, purchaseId);
-
-    const after = (Number(balanceRow?.coins) || 0) + amount;
 
     if (amount > 0) {
       recordCoinTransaction({
@@ -267,8 +261,8 @@ export async function buyGameStoreItem({
 
   try {
     const row = db()
-      .prepare('SELECT coins FROM profiles WHERE guild_id = ? AND user_id = ?')
-      .get(guildId, userId);
+      .prepare('SELECT coins FROM wallets WHERE user_id = ?')
+      .get(userId);
 
     balance = Number(row?.coins) || 0;
 
@@ -277,9 +271,7 @@ export async function buyGameStoreItem({
       return { ok: false, reason: 'funds', item, balance };
     }
 
-    db()
-      .prepare('UPDATE profiles SET coins = coins - ?, updated_at = ? WHERE guild_id = ? AND user_id = ?')
-      .run(item.price, now, guildId, userId);
+    setWalletBalance(userId, balance - item.price, { now, database: db() });
 
     const info = db()
       .prepare(

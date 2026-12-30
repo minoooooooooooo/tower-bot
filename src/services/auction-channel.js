@@ -8,6 +8,7 @@ import { getDb } from '../lib/db.js';
 import { createLogger } from '../lib/logger.js';
 import { errorReply, okReply, warnReply } from '../lib/replies.js';
 import { settleProfile } from './profile-store.js';
+import { walletBalance } from './wallet.js';
 import {
   auctionChannelId,
   bidAnnouncement,
@@ -235,10 +236,6 @@ export async function handleAuctionMessage(message) {
   return true;
 }
 
-function balanceFor(guildId, userId) {
-  const row = getDb()
-    .prepare('SELECT coins FROM profiles WHERE guild_id = ? AND user_id = ?')
-    .get(String(guildId), String(userId));
-
-  return Number(row?.coins) || 0;
+function balanceFor(_guildId, userId) {
+  return walletBalance(String(userId), getDb());
 }

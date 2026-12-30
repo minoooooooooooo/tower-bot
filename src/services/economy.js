@@ -286,8 +286,8 @@ export function economySnapshot(guildId, { since, until } = {}) {
   const start = Number(since) || end - 30 * DAY_MS;
 
   const balances = db
-    .prepare('SELECT coins FROM profiles WHERE guild_id = ? AND coins > 0 ORDER BY coins DESC')
-    .all(guildId)
+    .prepare('SELECT coins FROM wallets WHERE coins > 0 ORDER BY coins DESC')
+    .all()
     .map((row) => Number(row.coins) || 0);
 
   const circulating = balances.reduce((total, value) => total + value, 0);

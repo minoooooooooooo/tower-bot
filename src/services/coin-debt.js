@@ -1,5 +1,6 @@
 import { getDb } from '../lib/db.js';
 import { recordCoinTransaction } from './coin-ledger.js';
+import { setWalletBalance, walletBalance } from './wallet.js';
 
 /**
  * Debt for charges a member could not cover from their current balance. The
@@ -41,19 +42,12 @@ export function chargeCoinsWithDebt({
        ON CONFLICT (guild_id, user_id) DO NOTHING`,
     ).run(guildId, userId, now, now);
 
-    const balance =
-      Number(
-        db
-          .prepare('SELECT coins FROM profiles WHERE guild_id = ? AND user_id = ?')
-          .get(guildId, userId)?.coins,
-      ) || 0;
+    const balance = walletBalance(userId, db);
     const paid = Math.max(0, Math.min(balance, cost));
     const debtAdded = Math.max(0, cost - paid);
 
     if (paid > 0) {
-      db.prepare(
-        'UPDATE profiles SET coins = coins - ?, updated_at = ? WHERE guild_id = ? AND user_id = ?',
-      ).run(paid, now, guildId, userId);
+      setWalletBalance(userId, balance - paid, { now, database: db });
 
       recordCoinTransaction({
         guildId,
@@ -117,12 +111,7 @@ export function repayCoinDebtInTransaction(
 
   if (debt <= 0) return { repaid: 0, remaining: 0 };
 
-  const balance =
-    Number(
-      database
-        .prepare('SELECT coins FROM profiles WHERE guild_id = ? AND user_id = ?')
-        .get(guildId, userId)?.coins,
-    ) || 0;
+  const balance = walletBalance(userId, database);
   const repaid = Math.max(0, Math.min(debt, balance));
 
   if (repaid <= 0) return { repaid: 0, remaining: debt };
@@ -130,9 +119,7 @@ export function repayCoinDebtInTransaction(
   const after = balance - repaid;
   const remaining = debt - repaid;
 
-  database
-    .prepare('UPDATE profiles SET coins = ?, updated_at = ? WHERE guild_id = ? AND user_id = ?')
-    .run(after, now, guildId, userId);
+  setWalletBalance(userId, after, { now, database });
 
   if (remaining > 0) {
     database

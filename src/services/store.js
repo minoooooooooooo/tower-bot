@@ -5,6 +5,7 @@ import { createLogger } from '../lib/logger.js';
 import { parseColor } from '../commands/general/color.js';
 import { recordCoinTransaction } from './coin-ledger.js';
 import { repayCoinDebtInTransaction } from './coin-debt.js';
+import { addWalletCoins, setWalletBalance, walletBalance } from './wallet.js';
 import { logPurchase } from './economy-log.js';
 import {
   grantRental,
@@ -488,18 +489,13 @@ function refundPurchase(guildId, userId, purchaseId, price) {
   db().exec('BEGIN');
 
   try {
-    db()
-      .prepare('UPDATE profiles SET coins = coins + ?, updated_at = ? WHERE guild_id = ? AND user_id = ?')
-      .run(refund, now, guildId, userId);
+    addWalletCoins(userId, refund, { now, database: db() });
     db()
       .prepare('UPDATE store_purchases SET status = ?, updated_at = ? WHERE id = ?')
       .run(REFUNDED, now, purchaseId);
 
     if (refund > 0) {
-      const balance = db()
-        .prepare('SELECT coins FROM profiles WHERE guild_id = ? AND user_id = ?')
-        .get(guildId, userId);
-      const after = Number(balance?.coins) || 0;
+      const after = walletBalance(userId, db());
 
       recordCoinTransaction({
         guildId,
@@ -824,20 +820,14 @@ export async function buyStoreItem({
   db().exec('BEGIN');
 
   try {
-    const row = db()
-      .prepare('SELECT coins FROM profiles WHERE guild_id = ? AND user_id = ?')
-      .get(id, userId);
-
-    balance = Number(row?.coins) || 0;
+    balance = walletBalance(userId, db());
 
     if (balance < totalPrice) {
       db().exec('ROLLBACK');
       return { ok: false, reason: 'funds', item, balance, quantity: qty, totalPrice };
     }
 
-    db()
-      .prepare('UPDATE profiles SET coins = coins - ?, updated_at = ? WHERE guild_id = ? AND user_id = ?')
-      .run(totalPrice, now, id, userId);
+    setWalletBalance(userId, balance - totalPrice, { now, database: db() });
 
     const info = db()
       .prepare(

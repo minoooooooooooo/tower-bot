@@ -525,6 +525,21 @@ const SCHEMA = `
     updated_at      INTEGER NOT NULL
   );
 
+  -- The shared coin wallet. One balance per member across every server: the
+  -- wallets table is the source of truth and profiles.coins only mirrors it.
+  CREATE TABLE IF NOT EXISTS wallets (
+    user_id    TEXT    PRIMARY KEY,
+    coins      INTEGER NOT NULL DEFAULT 0,
+    updated_at INTEGER NOT NULL
+  );
+
+  -- One row once the per-guild balances have been merged into the wallets
+  -- table, so the import never runs twice.
+  CREATE TABLE IF NOT EXISTS wallet_meta (
+    id         INTEGER PRIMARY KEY CHECK (id = 1),
+    seeded_at  INTEGER NOT NULL
+  );
+
   -- Coin transfers are on by default; a guild can turn them off.
   CREATE TABLE IF NOT EXISTS coin_settings (
     guild_id         TEXT PRIMARY KEY,
@@ -1314,22 +1329,19 @@ function creditLegacyRefund(db, guildId, userId, amount, detail, now) {
 
   if (refund <= 0) return;
 
-  const updated = db
-    .prepare('UPDATE profiles SET coins = coins + ?, updated_at = ? WHERE guild_id = ? AND user_id = ?')
-    .run(refund, now, guildId, userId);
+  const walletRow = db.prepare('SELECT coins FROM wallets WHERE user_id = ?').get(userId);
+  let balance = Math.max(0, Math.trunc(Number(walletRow?.coins) || 0)) + refund;
+  const setWallet = db.prepare(
+    `INSERT INTO wallets (user_id, coins, updated_at)
+     VALUES (?, ?, ?)
+     ON CONFLICT (user_id) DO UPDATE SET coins = excluded.coins, updated_at = excluded.updated_at`,
+  );
+  const mirrorWallet = db.prepare(
+    'UPDATE profiles SET coins = ?, updated_at = ? WHERE user_id = ?',
+  );
 
-  if (Number(updated.changes) === 0) {
-    db.prepare(
-      `INSERT INTO profiles (guild_id, user_id, coins, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?)`,
-    ).run(guildId, userId, refund, now, now);
-  }
-
-  let balance =
-    Number(
-      db.prepare('SELECT coins FROM profiles WHERE guild_id = ? AND user_id = ?').get(guildId, userId)
-        ?.coins,
-    ) || 0;
+  setWallet.run(userId, balance, now);
+  mirrorWallet.run(balance, now, userId);
 
   db.prepare(
     `INSERT INTO coin_transactions
@@ -1347,9 +1359,8 @@ function creditLegacyRefund(db, guildId, userId, amount, detail, now) {
     const after = balance - repaid;
     const remaining = debt - repaid;
 
-    db.prepare(
-      'UPDATE profiles SET coins = ?, updated_at = ? WHERE guild_id = ? AND user_id = ?',
-    ).run(after, now, guildId, userId);
+    setWallet.run(userId, after, now);
+    mirrorWallet.run(after, now, userId);
 
     if (remaining > 0) {
       db.prepare(
@@ -1526,6 +1537,55 @@ function migrateLegacyCharacterSales(db) {
 }
 
 /**
+ * Merges the old per-guild coin balances into the shared wallet table, once.
+ * Each member's merged balance is the sum of what they held in every guild, so
+ * coins earned in one server are not lost when the balance becomes global.
+ * Every profiles.coins mirror row is rewritten to the merged total too.
+ */
+function migrateWallets(db) {
+  const done = db.prepare('SELECT 1 AS done FROM wallet_meta WHERE id = 1').get();
+
+  if (done) return;
+
+  const rows = db.prepare('SELECT user_id, SUM(coins) AS coins FROM profiles GROUP BY user_id').all();
+  const now = Date.now();
+
+  db.exec('BEGIN');
+
+  try {
+    const upsert = db.prepare(
+      `INSERT INTO wallets (user_id, coins, updated_at)
+       VALUES (?, ?, ?)
+       ON CONFLICT (user_id) DO UPDATE SET coins = excluded.coins, updated_at = excluded.updated_at`,
+    );
+    let total = 0;
+
+    for (const row of rows) {
+      const coins = Math.max(0, Math.trunc(Number(row.coins) || 0));
+      total += coins;
+      upsert.run(row.user_id, coins, now);
+    }
+
+    db.prepare(
+      `UPDATE profiles
+          SET coins = COALESCE((SELECT coins FROM wallets WHERE wallets.user_id = profiles.user_id), 0)`,
+    ).run();
+    db.prepare('INSERT INTO wallet_meta (id, seeded_at) VALUES (1, ?)').run(now);
+
+    db.exec('COMMIT');
+
+    if (rows.length > 0) {
+      logger.info(
+        `Migrated SQLite: unified ${rows.length} wallet(s), ${total} coin(s) merged across guilds`,
+      );
+    }
+  } catch (error) {
+    db.exec('ROLLBACK');
+    throw error;
+  }
+}
+
+/**
  * Lazily opens the SQLite database and applies the schema.
  * Uses Node's built-in SQLite so there is no native build step.
  */
@@ -1541,6 +1601,7 @@ export function getDb() {
   database.exec('PRAGMA busy_timeout = 5000');
   database.exec(SCHEMA);
   applyMigrations(database);
+  migrateWallets(database);
   migrateTicketNumberScope(database);
   migrateActivitySince(database);
   migrateWatchTerms(database);

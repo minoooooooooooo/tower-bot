@@ -3,6 +3,7 @@ import { getDb } from '../lib/db.js';
 import { createLogger } from '../lib/logger.js';
 import { recordCoinTransaction } from './coin-ledger.js';
 import { repayCoinDebtInTransaction } from './coin-debt.js';
+import { setWalletBalance, walletBalance } from './wallet.js';
 import { logTransfer, logTransferAlert } from './economy-log.js';
 
 const logger = createLogger('profile');
@@ -140,27 +141,29 @@ export function getProfile(guildId, userId) {
   const row = getDb()
     .prepare(
       `SELECT title, nightmare, vex, punish_mini, good_behavior, show_birthday,
-              background, coins, level_coins_paid, xp_penalty, xp_seen, xp_adjust,
+              background, level_coins_paid, xp_penalty, xp_seen, xp_adjust,
               created_at, updated_at
          FROM profiles WHERE guild_id = ? AND user_id = ?`,
     )
     .get(guildId, userId);
 
-  return toProfile(row);
+  // Coins are shared across servers: the wallet is the balance, whatever this
+  // guild's mirror row still says.
+  return { ...toProfile(row), coins: walletBalance(userId) };
 }
 
 /** Current coin balances, richest first (positive balances only). */
-export function topCoinHolders(guildId, { limit = 500 } = {}) {
+export function topCoinHolders(_guildId, { limit = 500 } = {}) {
   const safeLimit = Math.max(1, Math.min(1000, Math.trunc(Number(limit) || 500)));
 
   return getDb()
     .prepare(
-      `SELECT user_id, coins FROM profiles
-        WHERE guild_id = ? AND coins > 0
+      `SELECT user_id, coins FROM wallets
+        WHERE coins > 0
         ORDER BY coins DESC, user_id ASC
         LIMIT ?`,
     )
-    .all(guildId, safeLimit)
+    .all(safeLimit)
     .map((row) => ({ userId: row.user_id, coins: Number(row.coins) || 0 }));
 }
 
@@ -200,10 +203,11 @@ export function addProfilePoints(
     upsertProfile(db, guildId, userId, now);
 
     const read = db.prepare(
-      `SELECT nightmare, vex, xp_adjust, coins
+      `SELECT nightmare, vex, xp_adjust
          FROM profiles WHERE guild_id = ? AND user_id = ?`,
     );
     const before = read.get(guildId, userId);
+    const balanceBefore = walletBalance(userId, db);
 
     db.prepare(
       `UPDATE profiles
@@ -211,7 +215,6 @@ export function addProfilePoints(
               vex = MAX(0, vex + ?),
               punish_mini = MAX(0, punish_mini + ?),
               good_behavior = MAX(0, good_behavior + ?),
-              coins = MAX(0, coins + ?),
               updated_at = ?
         WHERE guild_id = ? AND user_id = ?`,
     ).run(
@@ -219,11 +222,14 @@ export function addProfilePoints(
       deltas.vex,
       deltas.punish_mini,
       deltas.good_behavior,
-      deltas.coins,
       now,
       guildId,
       userId,
     );
+
+    if (deltas.coins !== 0) {
+      setWalletBalance(userId, balanceBefore + deltas.coins, { now, database: db });
+    }
 
     const after = read.get(guildId, userId);
 
@@ -248,8 +254,7 @@ export function addProfilePoints(
       ).run(newAdjust, now, guildId, userId);
     }
 
-    const balanceBefore = Number(before?.coins) || 0;
-    const balanceAfter = Number(after?.coins) || 0;
+    const balanceAfter = walletBalance(userId, db);
     const actual = balanceAfter - balanceBefore;
 
     if (actual !== 0) {
@@ -468,9 +473,6 @@ export function transferCoins(guildId, fromUserId, toUserId, amount, options = {
   const transferId = randomUUID();
   const fee = transferFee(value);
   const cost = value + fee;
-  const read = db.prepare(
-    'SELECT coins FROM profiles WHERE guild_id = ? AND user_id = ?',
-  );
   let fromBalance = 0;
   let toBalance = 0;
   let recipientDebtRepaid = 0;
@@ -481,21 +483,17 @@ export function transferCoins(guildId, fromUserId, toUserId, amount, options = {
     upsertProfile(db, guildId, fromUserId, now);
     upsertProfile(db, guildId, toUserId, now);
 
-    const balance = Number(read.get(guildId, fromUserId)?.coins) || 0;
+    const balance = walletBalance(fromUserId, db);
 
     if (balance < cost) {
       db.exec('ROLLBACK');
       return { ok: false, reason: 'funds', balance, fee, cost };
     }
 
-    const target = Number(read.get(guildId, toUserId)?.coins) || 0;
-    const update = db.prepare(
-      `UPDATE profiles SET coins = ?, updated_at = ?
-        WHERE guild_id = ? AND user_id = ?`,
-    );
+    const target = walletBalance(toUserId, db);
 
-    update.run(balance - cost, now, guildId, fromUserId);
-    update.run(target + value, now, guildId, toUserId);
+    setWalletBalance(fromUserId, balance - cost, { now, database: db });
+    setWalletBalance(toUserId, target + value, { now, database: db });
 
     recordCoinTransaction({
       guildId,
@@ -538,9 +536,7 @@ export function transferCoins(guildId, fromUserId, toUserId, amount, options = {
     db.exec('COMMIT');
     fromBalance = balance - cost;
     toBalance =
-      recipientDebtRepaid > 0
-        ? Number(read.get(guildId, toUserId)?.coins) || 0
-        : target + value;
+      recipientDebtRepaid > 0 ? walletBalance(toUserId, db) : target + value;
   } catch (error) {
     db.exec('ROLLBACK');
     throw error;
@@ -800,7 +796,7 @@ export function ensureCoinBackfill(guildId, linked = null) {
   const now = Date.now();
   const rows = db
     .prepare(
-      `SELECT user_id, nightmare, vex, coins, level_coins_paid, xp_adjust
+      `SELECT user_id, nightmare, vex, level_coins_paid, xp_adjust
          FROM profiles WHERE guild_id = ?`,
     )
     .all(guildId);
@@ -829,10 +825,12 @@ export function ensureCoinBackfill(guildId, linked = null) {
     if (!row && xp <= 0) continue;
 
     const level = levelFor(adjustedXp);
+    const previous = walletBalance(id, db);
 
     seeded.push({
       id,
-      coins: Math.max(Number(row?.coins) || 0, coinsForLevel(level)),
+      coins: Math.max(previous, coinsForLevel(level)),
+      previous,
       level,
       xp,
     });
@@ -840,7 +838,7 @@ export function ensureCoinBackfill(guildId, linked = null) {
 
   const update = db.prepare(
     `UPDATE profiles
-        SET coins = ?, level_coins_paid = ?, xp_seen = ?, updated_at = ?
+        SET level_coins_paid = ?, xp_seen = ?, updated_at = ?
       WHERE guild_id = ? AND user_id = ?`,
   );
 
@@ -857,10 +855,13 @@ export function ensureCoinBackfill(guildId, linked = null) {
 
     for (const entry of seeded) {
       upsertProfile(db, guildId, entry.id, now);
-      update.run(entry.coins, entry.level, entry.xp, now, guildId, entry.id);
+      update.run(entry.level, entry.xp, now, guildId, entry.id);
 
-      const previous = Number(stored.get(entry.id)?.coins) || 0;
-      const delta = entry.coins - previous;
+      if (entry.coins !== entry.previous) {
+        setWalletBalance(entry.id, entry.coins, { now, database: db });
+      }
+
+      const delta = entry.coins - entry.previous;
 
       if (delta !== 0) {
         recordCoinTransaction({
@@ -1008,18 +1009,11 @@ function writeSettlement(db, guildId, userId, profile, now) {
   upsertProfile(db, guildId, userId, now);
   db.prepare(
     `UPDATE profiles
-        SET coins = ?, level_coins_paid = ?, xp_penalty = ?, xp_seen = ?,
+        SET level_coins_paid = ?, xp_penalty = ?, xp_seen = ?,
             updated_at = ?
       WHERE guild_id = ? AND user_id = ?`,
-  ).run(
-    profile.coins,
-    profile.levelCoinsPaid,
-    profile.xpPenalty,
-    profile.xpSeen,
-    now,
-    guildId,
-    userId,
-  );
+  ).run(profile.levelCoinsPaid, profile.xpPenalty, profile.xpSeen, now, guildId, userId);
+  setWalletBalance(userId, profile.coins, { now, database: db });
 }
 
 /** Settles one member and stores the result. Never throws into a card render. */
@@ -1108,8 +1102,15 @@ export function profileLevel(guildId, userId, linked = null) {
  */
 export function rankedProfiles(guildId, memberIds, linked = null) {
   const present = new Set(memberIds);
+  const db = getDb();
+  const wallets = new Map(
+    db
+      .prepare('SELECT user_id, coins FROM wallets')
+      .all()
+      .map((row) => [row.user_id, Math.max(0, Math.trunc(Number(row.coins) || 0))]),
+  );
   const local = new Map(
-    getDb()
+    db
       .prepare(
         `SELECT title, user_id, nightmare, vex, punish_mini, good_behavior,
                 show_birthday, background, coins, level_coins_paid, xp_penalty,
@@ -1117,7 +1118,10 @@ export function rankedProfiles(guildId, memberIds, linked = null) {
            FROM profiles WHERE guild_id = ?`,
       )
       .all(guildId)
-      .map((row) => [row.user_id, toProfile(row)]),
+      .map((row) => [
+        row.user_id,
+        { ...toProfile(row), coins: wallets.get(row.user_id) ?? 0 },
+      ]),
   );
 
   const ids = new Set(local.keys());

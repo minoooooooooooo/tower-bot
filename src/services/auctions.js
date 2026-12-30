@@ -7,6 +7,7 @@ import { characterArtUrl, characterById, characterItemKey, ownedCharacterIds } f
 import { recordCoinTransaction } from './coin-ledger.js';
 import { repayCoinDebtInTransaction } from './coin-debt.js';
 import { setProfileTitle, settleProfile } from './profile-store.js';
+import { addWalletCoins, setWalletBalance, walletBalance } from './wallet.js';
 import { backgroundArtUrl } from './profile-backgrounds.js';
 import { syncRentalRole } from './rentals.js';
 import { backgroundIdFromKey, baseStoreItem } from './store-catalog.js';
@@ -272,10 +273,8 @@ function cleanText(value, max) {
 }
 
 /** The largest coin balance in the guild: the most any single bid can be. */
-export function richestBalance(guildId) {
-  const row = db()
-    .prepare('SELECT COALESCE(MAX(coins), 0) AS coins FROM profiles WHERE guild_id = ?')
-    .get(guildId);
+export function richestBalance(_guildId) {
+  const row = db().prepare('SELECT COALESCE(MAX(coins), 0) AS coins FROM wallets').get();
 
   return Number(row?.coins) || 0;
 }
@@ -477,12 +476,8 @@ export function attachLotMessage(guildId, lotId, channelId, messageId) {
 
 /* ── Bidding ──────────────────────────────────────────────────────────────── */
 
-function balanceOf(guildId, userId) {
-  const row = db()
-    .prepare('SELECT coins FROM profiles WHERE guild_id = ? AND user_id = ?')
-    .get(String(guildId), String(userId));
-
-  return Number(row?.coins) || 0;
+function balanceOf(_guildId, userId) {
+  return walletBalance(String(userId), db());
 }
 
 function ownsLotItem(lot, userId) {
@@ -580,9 +575,7 @@ export function placeBid({
 
     let after = balance - value;
 
-    db()
-      .prepare('UPDATE profiles SET coins = coins - ?, updated_at = ? WHERE guild_id = ? AND user_id = ?')
-      .run(value, now, String(guildId), String(userId));
+    setWalletBalance(String(userId), after, { now, database: db() });
 
     recordCoinTransaction({
       guildId,
@@ -598,9 +591,7 @@ export function placeBid({
     if (top) {
       const topBalance = balanceOf(guildId, top.userId) + top.amount;
 
-      db()
-        .prepare('UPDATE profiles SET coins = coins + ?, updated_at = ? WHERE guild_id = ? AND user_id = ?')
-        .run(top.amount, now, String(guildId), top.userId);
+      addWalletCoins(String(top.userId), top.amount, { now, database: db() });
 
       recordCoinTransaction({
         guildId,
@@ -690,9 +681,7 @@ function refundBid(bid, { reason, now = Date.now() } = {}) {
     const balance = balanceOf(bid.guildId, bid.userId);
     const after = balance + bid.amount;
 
-    db()
-      .prepare('UPDATE profiles SET coins = coins + ?, updated_at = ? WHERE guild_id = ? AND user_id = ?')
-      .run(bid.amount, now, bid.guildId, bid.userId);
+    setWalletBalance(String(bid.userId), after, { now, database: db() });
 
     recordCoinTransaction({
       guildId: bid.guildId,
