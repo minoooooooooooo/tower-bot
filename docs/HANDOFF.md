@@ -1,9 +1,53 @@
 # Handoff — Discord bot
 
-Last updated: 2026-12-26. Read this before continuing work. It exists so a fresh
+Last updated: 2026-12-30. Read this before continuing work. It exists so a fresh
 OpenCode session can resume without the original conversation.
 
 ## Status
+
+**Game shop (added 2026-12-30).** A second, separate shop ships under
+`/game-store` (prefix aliases `game-shop`, `minishop`, `متجر`, `العاب`;
+subcommands `browse`/`buy <item>`/`owned`, plus the undocumented-in-slash
+`status`). Its six team-challenge items are `src/services/game-store-catalog.js`
+(`game:lens` عدسة 6, `game:key` مفتاح ذهبي 15, `game:heal` جرعة شفاء 8,
+`game:hourglass` الساعة الرملية 10, `game:guide` دليل سري 20, `game:revive`
+جرعة إحياء 30) with the operator's Arabic summaries. They are **not** in
+`storeCatalog`, never join a weekly shelf, never go on sale, and stay out of
+`/store`, `/store owned` (`memberPurchases` filters `game:%`) and the Activity —
+`storeSales` filters them too so `/store-config list` totals stay cosmetic-only.
+
+Purchases are "charge, then post the order": `buyGameStoreItem` in
+`src/services/game-store.js` deducts the price (price model applied via
+`guildPrice`) and writes a `store_purchases` row with `item_key='game:…'`,
+`mode='permanent'`, ledger type `purchase`, so `/spending`, `/coin-log` and the
+economy report count it as normal spending. It then posts in the staff room
+**1585001594536075354** (`GAME_STORE_LOG_CHANNEL_ID`) as a plain message —
+`<@member>` — `<@&highest role>` — item + price + new balance, with
+`allowedMentions` limited to that member and that role. A missing room/50001
+refunds the coins and marks the row `refunded`; nothing is charged when the room
+cannot be reached. Every item is repeatable (no limit, quantity 1 per order).
+Delivery detail stores `channelId`, `messageId`, `roleId`, `roleName`.
+
+The section has its **own switch**, `/game-store-toggle [on|off|status]`
+(prefix aliases `minishop-toggle`, `game-shop-toggle`, Manage Server,
+grantable), stored as `store_settings.game_store_enabled` (1/absent = open,
+column migration added 2026-12-30). It is independent of `/store-toggle`: closing
+the game shop leaves the cosmetic store alone, and `/game-store` answers «قسم
+المتجر مقفل» to non-managers when either switch is off (managers keep access so
+they can buy for a member who asks). `store_settings` gains no other column.
+
+Buy also works by button (`game:buy:<key>` under the browse card, handled by
+`src/services/game-store-buttons.js` → `interactionCreate`) and by name from
+prefix (`:-game-store buy عدسة`, `hourglass`, `game:guide` all resolve through
+`matchGameStoreItem`). `/store browse` carries a one-line pointer to
+`/game-store` while the section is enabled. Tested with the temp harness
+`game-store-test.mjs` (34 checks: prices, both switches, room message shape and
+mention allow-list, repeat purchase, funds refusal, refund on a 50001, missing
+room, name matching, and that game rows never leak into `memberPurchases` /
+`storeCatalog`) plus `node --check` on every edited file and a 74-command load
+test.
+
+## Status (previous)
 
 The bot is **built and running locally** from `start.bat`. Sixty-seven commands are
 implemented: `/ping`, `/help`, `/botinfo`, `/color`, `/colors`, `/birthday`, `/welcome`,
@@ -642,6 +686,8 @@ Two slash commands replace most of the economy slash commands; the old files kee
 | `/coins-config …` (prefix) | `coin-config`, `coinsconfig` | Turn coin transfers on/off through `/economy` (Manage Server, grantable) |
 | `/store [browse\|owned]` | `shop` | Read-only catalogue with the weekly shelf; buying happens in the Activity |
 | `/store-config <sub>` | `store-admin`, `shop-config` | Prices, visibility, rentals, weekly rotation and `reset-user` (Manage Server, grantable) |
+| `/game-store [browse\|buy\|owned]` | `game-shop`, `minishop`, `متجر`, `العاب` | Team-challenge shop (عدسة 6، مفتاح 15، شفاء 8، ساعة رملية 10، دليل 20، إحياء 30); orders post to room 1585001594536075354 |
+| `/game-store-toggle [on\|off\|status]` | `minishop-toggle`, `game-shop-toggle` | Opens/closes the game shop only, separately from `/store-toggle` (Manage Server, grantable) |
 | `/banner [user]` | `userbanner` | Profile banner, fetched fresh |
 | `/server-avatar [server]` | `serverav`, `servericon`, `sicon` | Server icon; another server only if the bot is in it |
 | `/server-banner [server]` | `serverbanner`, `sbanner` | Server banner; another server only if the bot is in it |

@@ -1092,6 +1092,10 @@ const COLUMN_MIGRATIONS = [
   // store to members with Manage Server and shows others "coming soon".
   // Toggled with /store-toggle.
   ['store_settings', 'store_enabled', 'INTEGER NOT NULL DEFAULT 1'],
+  // Per-guild switch for the game shop (/game-store). 1/absent is open; 0
+  // turns the whole section off, independently of the cosmetic store.
+  // Toggled with /game-store-toggle.
+  ['store_settings', 'game_store_enabled', 'INTEGER NOT NULL DEFAULT 1'],
   // One-time flag: legacy instant character purchases and paid name
   // reservations were refunded and rolled back when manual delivery landed.
   ['store_settings', 'character_orders_migrated', 'INTEGER NOT NULL DEFAULT 0'],

@@ -9,6 +9,7 @@ import {
   handleCharacterPageInteraction,
 } from '../services/character-display.js';
 import { GRAVEYARD_PREFIX, handleGraveyardButton } from '../services/graveyard-panel.js';
+import { GAME_STORE_PREFIX, handleGameStoreButton } from '../services/game-store-buttons.js';
 import { QUIZ_PREFIX, handleQuizComponent } from '../services/quiz.js';
 import { RENTAL_PREFIX, handleRentalButton } from '../services/rental-buttons.js';
 import {
@@ -95,6 +96,12 @@ export default {
           await handleTicketButton(interaction);
         } catch (error) {
           logger.error(`Ticket button failed for "${interaction.customId}"`, error);
+        }
+      } else if (String(interaction.customId).startsWith(GAME_STORE_PREFIX)) {
+        try {
+          await handleGameStoreButton(interaction);
+        } catch (error) {
+          logger.error(`Game store button failed for "${interaction.customId}"`, error);
         }
       } else if (String(interaction.customId).startsWith('auction:')) {
         try {

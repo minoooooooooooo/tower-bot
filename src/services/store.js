@@ -188,7 +188,7 @@ export function storeSales(guildId) {
     .prepare(
       `SELECT item_key, COUNT(*) AS count, SUM(price) AS coins
          FROM store_purchases
-        WHERE guild_id = ? AND status = ?
+        WHERE guild_id = ? AND status = ? AND item_key NOT LIKE 'game:%'
         GROUP BY item_key`,
     )
     .all(guildId, FULFILLED);
@@ -233,6 +233,7 @@ export function memberPurchases(guildId, userId) {
          LEFT JOIN store_rentals r
            ON r.guild_id = p.guild_id AND r.user_id = p.user_id AND r.item_key = p.item_key
         WHERE p.guild_id = ? AND p.user_id = ? AND p.status = ?
+          AND p.item_key NOT LIKE 'game:%'
         ORDER BY p.created_at DESC, p.id DESC`,
     )
     .all(guildId, userId, FULFILLED);

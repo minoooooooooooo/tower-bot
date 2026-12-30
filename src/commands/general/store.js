@@ -25,6 +25,7 @@ import {
   STORE_COMING_SOON_TITLE,
   storeOpenFor,
 } from '../../services/store-access.js';
+import { gameStoreEnabled } from '../../services/game-store.js';
 import {
   activeShelf,
   applyDiscount,
@@ -186,7 +187,7 @@ function shelfField(shelf) {
   };
 }
 
-function browsePage(ctx, { items, balance, owned, page, pages, extraRows, shelf }) {
+function browsePage(ctx, { items, balance, owned, page, pages, extraRows, shelf, gameNote }) {
   const start = (page - 1) * PAGER_PAGE_SIZE;
   const slice = items.slice(start, start + PAGER_PAGE_SIZE);
   const fields = [{ name: 'رصيدك', value: `**${formatNumber(balance)}** عملة`, inline: true }];
@@ -220,6 +221,8 @@ function browsePage(ctx, { items, balance, owned, page, pages, extraRows, shelf 
 
     index = end;
   }
+
+  if (gameNote) fields.push({ name: '🛒 متجر', value: gameNote, inline: false });
 
   return withPager({
     id: 'store',
@@ -294,9 +297,13 @@ async function handleBrowse(ctx) {
   const balance = storeBalance(ctx.guildId, ctx.user.id);
   const extraRows = activityReady() ? [launchRow()] : [];
   const pages = Math.max(1, Math.ceil(items.length / PAGER_PAGE_SIZE));
+  const gameNote = gameStoreEnabled(ctx.guildId)
+    ? 'أغراض التحديات (عدسة، مفتاح ذهبي، جرعات، ساعة رملية، دليل سري) في `' +
+      `${ctx.isSlash ? '/game-store' : `${config.prefix}game-store`}\`.`
+    : null;
 
   const render = (page) =>
-    browsePage(ctx, { items, balance, owned, page, pages, extraRows, shelf });
+    browsePage(ctx, { items, balance, owned, page, pages, extraRows, shelf, gameNote });
   const sent = await respond(ctx, render(1));
 
   await attachPager({
