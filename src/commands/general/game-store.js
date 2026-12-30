@@ -98,7 +98,9 @@ async function handleOwned(ctx) {
     const item = catalog.get(row.item_key);
     const name = item?.name ?? row.item_key.replace(/^game:/, '');
 
-    return `• **${name}** — ${formatNumber(row.price)} عملة · ${stamp(row.created_at)}`;
+    return `• **${name}** — ${formatNumber(row.price)} عملة · ${stamp(row.created_at)}${
+      item?.summary ? `\n> ${item.summary}` : ''
+    }`;
   });
 
   await respond(
@@ -164,6 +166,7 @@ async function handleBuy(ctx, client) {
     okReply(
       `وصلك ${result.item.name}`,
       `خصمنا **${formatNumber(result.price)}** عملة، ورصيدك **${formatNumber(result.balance)}**.\n` +
+        `> ${result.item.summary}\n` +
         `طلبك وصل روم المشرفين <#${GAME_STORE_LOG_CHANNEL_ID}> وهم ينفذونه.`,
     ),
   );

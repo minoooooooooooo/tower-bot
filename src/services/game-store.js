@@ -198,7 +198,10 @@ function orderMessage({ item, member, userId, price, balance }) {
     content:
       `<@${userId}>` +
       (hasRole ? ` — <@&${role.id}>` : ' — بدون رتبة') +
-      `\n**${item.emoji ?? '•'} ${item.name}** · ${price} عملة · رصيده بعدها ${balance}`,
+      `\n**${item.emoji ?? '•'} ${item.name}** · ${price} عملة · رصيده بعدها ${balance}` +
+      // The description travels with the order so the staff knows exactly what
+      // the member paid for, without opening the shop.
+      `\n> ${item.summary}`,
     allowedMentions: {
       parse: [],
       users: [userId],

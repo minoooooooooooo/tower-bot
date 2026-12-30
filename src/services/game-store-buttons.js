@@ -80,7 +80,9 @@ export async function handleGameStoreButton(interaction) {
     .editReply({
       content:
         `✅ **${result.item.name}** — خصمنا **${formatNumber(result.price)}** عملة، ` +
-        `ورصيدك **${formatNumber(result.balance)}**.\nطلبك وصل روم المشرفين وهم ينفذونه.`,
+        `ورصيدك **${formatNumber(result.balance)}**.\n` +
+        `> ${result.item.summary}\n` +
+        `طلبك وصل روم المشرفين وهم ينفذونه.`,
       allowedMentions: { parse: [] },
     })
     .catch(() => null);

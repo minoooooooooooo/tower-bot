@@ -22,11 +22,15 @@ Purchases are "charge, then post the order": `buyGameStoreItem` in
 `mode='permanent'`, ledger type `purchase`, so `/spending`, `/coin-log` and the
 economy report count it as normal spending. It then posts in the staff room
 **1585001594536075354** (`GAME_STORE_LOG_CHANNEL_ID`) as a plain message —
-`<@member>` — `<@&highest role>` — item + price + new balance, with
-`allowedMentions` limited to that member and that role. A missing room/50001
+`<@member>` - `<@&highest role>` - item + price + new balance + the item's own
+Arabic summary as a quote line, with `allowedMentions` limited to that member
+and that role. A missing room/50001
 refunds the coins and marks the row `refunded`; nothing is charged when the room
 cannot be reached. Every item is repeatable (no limit, quantity 1 per order).
-Delivery detail stores `channelId`, `messageId`, `roleId`, `roleName`.
+Delivery detail stores `channelId`, `messageId`, `roleId`, `roleName`. The
+buyer's own confirmation (command reply and button reply) repeats the summary too,
+so what the item does is visible at the moment of purchase; `/game-store owned`
+prints it under each order.
 
 The section has its **own switch**, `/game-store-toggle [on|off|status]`
 (prefix aliases `minishop-toggle`, `game-shop-toggle`, Manage Server,
