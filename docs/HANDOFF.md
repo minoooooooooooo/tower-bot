@@ -5,6 +5,23 @@ OpenCode session can resume without the original conversation.
 
 ## Status
 
+**Cancelling a quiz (added 2026-12-31).** `/quiz-cancel` (prefix aliases
+`cancel-quiz`, `unquiz`, `:-الغاء-كويز`; option `member`, optional `reason`,
+**Manage Server**) stops a member's open attempt — pending or running — and puts
+their original roles back immediately, with no closing delay. `cancelQuizForMember`
+in `src/services/quiz.js` clears the in-memory run (timer, question message
+components), empties the start message's button, calls the same
+`restoreMemberRoles` the natural finish uses (drops everything that was not in
+`originalRoleIds`, restores every original role), posts a one-line notice in the
+quiz report room and writes the session as `aborted`. The row is parked on the
+new `cancelling` status while the roles are being restored, so an in-flight
+finish/timeout callback cannot grade or pay coins for a cancelled attempt, and a
+partly failed restore stays retryable. No score, no report embeds and no coin
+payout happen on a cancel. Tested with `quiz-cancel-test.mjs` (25 checks: no
+session refusal, active cancel restores roles, aborted row, no double cancel, a
+cancelled session never grades on recovery, pending cancel, and a 50013 restore
+failure kept retryable) plus `node --check` and the 75-command load test.
+
 **Game shop (added 2026-12-30).** A second, separate shop ships under
 `/game-store` (prefix aliases `game-shop`, `minishop`, `متجر`, `العاب`;
 subcommands `browse`/`buy <item>`/`owned`, plus the undocumented-in-slash
