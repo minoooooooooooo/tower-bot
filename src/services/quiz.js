@@ -730,6 +730,100 @@ export async function startQuizForMember(guild, member, { actorId = null } = {})
   };
 }
 
+/* ── Cancelling a quiz ───────────────────────────────────────────────────── */
+
+/** Stops the in-memory run so no timer/message can advance it anymore. */
+function stopQuizRun(sessionId) {
+  const run = runs.get(sessionId);
+
+  if (run?.timer) clearTimeout(run.timer);
+  runs.delete(sessionId);
+
+  return run ?? null;
+}
+
+/**
+ * Ends a member's open attempt right away: the start/answer components are
+ * removed, the original roles come back immediately (no closing delay) and the
+ * session is closed before anything else can advance it. No grading and no
+ * coins happen here — a cancelled quiz is not an attempt.
+ */
+export async function cancelQuizForMember(
+  guild,
+  member,
+  { actorId = null, reason = '' } = {},
+) {
+  if (!guild || !member) return { error: 'member' };
+
+  const session = getOpenQuizSessionForUser(guild.id, member.id);
+
+  if (!session) return { error: 'no-session' };
+
+  const run = stopQuizRun(session.id);
+
+  // `cancelling` is not an open result, so an in-flight finish/timeout callback
+  // re-reads the row and stops. It only becomes `aborted` once the roles are
+  // back, which keeps a half-failed cancel retryable.
+  updateQuizSession(session.id, { status: 'cancelling' });
+
+  try {
+    await run?.questionMessage?.edit?.({ components: [] });
+  } catch {
+    // The question message may be deleted; the role restore still matters.
+  }
+
+  if (session.startMessageId) {
+    try {
+      const channel = await resolveChannel(guild, session.channelId);
+      const startMessage = await channel?.messages?.fetch?.(session.startMessageId)?.catch?.(() => null);
+      await startMessage?.edit?.({ components: [] });
+    } catch {
+      // Same here: a missing start message never blocks the cancel.
+    }
+  }
+
+  let restore;
+
+  try {
+    restore = await restoreMemberRoles(guild, session);
+  } catch (error) {
+    logger.error(`Could not restore quiz roles for cancelled session ${session.id}`, error);
+    restore = { ok: false, missing: false, failures: [{ roleId: null, message: error.message }] };
+  }
+
+  const complete = Boolean(restore?.ok) && (restore?.failures?.length ?? 0) === 0;
+
+  updateQuizSession(session.id, {
+    status: complete ? 'aborted' : 'cancelling',
+    endedAt: complete ? Date.now() : null,
+  });
+
+  const settings = getQuizSettings(guild.id);
+  const noticeChannel = await resolveChannel(
+    guild,
+    session.reportChannelId || settings.reportChannelId || session.channelId,
+  );
+
+  if (noticeChannel?.send) {
+    const by = actorId ? `<@${actorId}>` : 'الإدارة';
+    const why = reason ? `\n**السبب:** ${reason}` : '';
+
+    await noticeChannel
+      .send({
+        content: `⚠️ أُلغي كويز <@${session.userId}> بواسطة ${by}.${why}`,
+        allowedMentions: { parse: [] },
+      })
+      .catch(() => null);
+  }
+
+  logger.info(
+    `Quiz ${session.id} for ${session.userId} cancelled by ${actorId ?? 'unknown'}` +
+      (complete ? '' : ' (roles not fully restored)'),
+  );
+
+  return { ok: true, session, restore, complete };
+}
+
 /* ── Running a quiz ───────────────────────────────────────────────────────── */
 
 async function handleQuestionTimeout(sessionId, index) {
@@ -832,7 +926,9 @@ async function moveToQuestion(sessionId, index, guildHint = null) {
 async function finishQuizSession(sessionId, guildHint = null) {
   const session = getQuizSession(sessionId);
 
-  if (!session || ['finished', 'aborted', 'finishing'].includes(session.status)) return;
+  if (!session || ['finished', 'aborted', 'finishing', 'cancelling'].includes(session.status)) {
+    return;
+  }
 
   const run = runs.get(sessionId);
 
