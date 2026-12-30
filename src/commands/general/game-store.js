@@ -11,6 +11,7 @@ import { config } from '../../config.js';
 import { formatNumber } from '../../lib/activity-format.js';
 import { COLORS, embed } from '../../lib/embeds.js';
 import { errorReply, infoReply, okReply } from '../../lib/replies.js';
+import { linkedPoints } from '../../services/ebot-vex.js';
 import { storeOpenFor } from '../../services/store-access.js';
 import { GAME_STORE_LOG_CHANNEL_ID } from '../../services/game-store-catalog.js';
 import {
@@ -18,6 +19,7 @@ import {
   findGameStoreItem,
   gamePurchases,
   gamePurchaseCounts,
+  gameStoreBalance,
   gameStoreCatalog,
   gameStoreEnabled,
 } from '../../services/game-store.js';
@@ -39,7 +41,11 @@ function ephemeral(payload) {
 }
 
 function respond(ctx, payload) {
-  return ctx.reply(ctx.isSlash ? ephemeral(payload) : payload);
+  const body = ctx.isSlash ? ephemeral(payload) : payload;
+
+  if (ctx.interaction?.deferred) return ctx.editReply(body);
+
+  return ctx.reply(body);
 }
 
 function stamp(ms) {
@@ -47,14 +53,15 @@ function stamp(ms) {
 }
 
 /** The catalogue embed: one field per item so every description stays readable. */
-function shopEmbed(guildId, counts) {
+function shopEmbed(guildId, counts, balance) {
   const items = gameStoreCatalog(guildId);
 
   return embed({
     title: '🛒 متجر',
     description:
       'أغراض التحديات بين الفرق. تدفع بالعملات، والبوت ينشر طلبك في روم ' +
-      'المشرفين وهم ينفذونه لك.',
+      'المشرفين وهم ينفذونه لك.\n\n' +
+      `رصيدك: **${formatNumber(balance)}** عملة`,
     color: COLORS.primary,
     fields: items.map((item) => ({
       name: `${item.emoji ?? '•'} ${item.name} · ${formatNumber(item.price)} عملة`,
@@ -83,11 +90,31 @@ function buyRows(items) {
   return rows;
 }
 
-async function handleBrowse(ctx) {
+async function resolveLinked(client, guildId) {
+  if (!client || !guildId) return null;
+
+  try {
+    return await linkedPoints(client, guildId);
+  } catch {
+    // A linked-bot outage must not block the shop.
+    return null;
+  }
+}
+
+async function handleBrowse(ctx, client) {
+  // Reading the linked-bot points can take longer than Discord's three-second
+  // acknowledgement window, exactly like `/coins`.
+  if (ctx.isSlash) await ctx.defer({ ephemeral: true });
+
   const counts = gamePurchaseCounts(ctx.guildId, ctx.user.id);
   const items = gameStoreCatalog(ctx.guildId);
+  const linked = await resolveLinked(client, ctx.guildId);
+  const balance = gameStoreBalance(ctx.guildId, ctx.user.id, linked);
 
-  await respond(ctx, { ...shopEmbed(ctx.guildId, counts), components: buyRows(items) });
+  await respond(ctx, {
+    embeds: [shopEmbed(ctx.guildId, counts, balance)],
+    components: buyRows(items),
+  });
 }
 
 async function handleOwned(ctx) {
@@ -145,15 +172,20 @@ async function handleBuy(ctx, client) {
     return;
   }
 
+  // Acknowledge before the slow member and linked-point lookups (3 s window).
+  if (ctx.isSlash) await ctx.defer({ ephemeral: true });
+
   const member =
     ctx.member ?? (await ctx.guild?.members?.fetch?.(ctx.user.id).catch(() => null)) ?? null;
   const guild = ctx.guild ?? client?.guilds?.cache?.get?.(ctx.guildId) ?? null;
+  const linked = await resolveLinked(client, ctx.guildId);
   const result = await buyGameStoreItem({
     guild,
     guildId: ctx.guildId,
     userId: ctx.user.id,
     member,
     key: item.key,
+    linked,
   });
 
   if (!result.ok) {
@@ -269,6 +301,6 @@ export default {
     if (sub === 'owned') return handleOwned(ctx);
     if (sub === 'status') return handleStatus(ctx);
 
-    return handleBrowse(ctx);
+    return handleBrowse(ctx, client);
   },
 };

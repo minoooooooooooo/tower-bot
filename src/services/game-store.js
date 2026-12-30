@@ -2,7 +2,7 @@ import { getDb } from '../lib/db.js';
 import { createLogger } from '../lib/logger.js';
 import { recordCoinTransaction } from './coin-ledger.js';
 import { repayCoinDebtInTransaction } from './coin-debt.js';
-import { settleProfile } from './profile-store.js';
+import { ensureCoinBackfill, settleProfile } from './profile-store.js';
 import { guildPrice } from './price-models.js';
 import {
   GAME_STORE_ITEMS,
@@ -210,6 +210,19 @@ function orderMessage({ item, member, userId, price, balance }) {
   };
 }
 
+/** A balance read that settles linked points first, like `/coins` does. */
+export function gameStoreBalance(guildId, userId, linked = null) {
+  try {
+    ensureCoinBackfill(guildId, linked);
+  } catch {
+    // A failed one-time import must never block the shop.
+  }
+
+  const profile = settleProfile(guildId, userId, linked);
+
+  return Number(profile?.coins) || 0;
+}
+
 /**
  * Charges the coins and posts the order in the staff room.
  *
@@ -219,7 +232,14 @@ function orderMessage({ item, member, userId, price, balance }) {
  *
  * Returns `{ ok: true, … }` or `{ ok: false, reason, … }`.
  */
-export async function buyGameStoreItem({ guild = null, guildId, userId, member = null, key }) {
+export async function buyGameStoreItem({
+  guild = null,
+  guildId,
+  userId,
+  member = null,
+  key,
+  linked = null,
+}) {
   const item = findGameStoreItem(guildId, key);
 
   if (!item) return { ok: false, reason: 'unknown', query: key };
@@ -228,7 +248,16 @@ export async function buyGameStoreItem({ guild = null, guildId, userId, member =
 
   if (!channel) return { ok: false, reason: 'channel', item };
 
-  settleProfile(guildId, userId);
+  // Settle with the linked VEX/Nightmare points, exactly like `/coins` and the
+  // storefront. Without them a member whose level comes from a linked bot reads
+  // a stale, much smaller balance and is refused a purchase they can afford.
+  try {
+    ensureCoinBackfill(guildId, linked);
+  } catch {
+    // A failed one-time import must never block a purchase.
+  }
+
+  settleProfile(guildId, userId, linked);
 
   const now = Date.now();
   let purchaseId = 0;

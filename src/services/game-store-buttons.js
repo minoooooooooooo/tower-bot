@@ -1,6 +1,7 @@
 import { MessageFlags, PermissionFlagsBits } from 'discord.js';
 import { formatNumber } from '../lib/activity-format.js';
 import { createLogger } from '../lib/logger.js';
+import { linkedPoints } from './ebot-vex.js';
 import { buyGameStoreItem, gameStoreEnabled } from './game-store.js';
 
 /**
@@ -56,12 +57,21 @@ export async function handleGameStoreButton(interaction) {
   let result;
 
   try {
+    let linked = null;
+
+    try {
+      linked = await linkedPoints(interaction.client, interaction.guildId);
+    } catch {
+      linked = null;
+    }
+
     result = await buyGameStoreItem({
       guild: interaction.guild,
       guildId: interaction.guildId,
       userId: interaction.user.id,
       member,
       key,
+      linked,
     });
   } catch (error) {
     logger.error(`Game store button failed for ${key}`, error);

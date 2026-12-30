@@ -51,6 +51,20 @@ room, name matching, and that game rows never leak into `memberPurchases` /
 `storeCatalog`) plus `node --check` on every edited file and a 74-command load
 test.
 
+**Fix after 426d309 (2026-12-30).** Two live bugs: the catalogue card showed only
+the buttons (no embed) and a member who saw 200+ coins in `/coins` was shown 2 in
+the game shop. Causes: `handleBrowse` spread an `EmbedBuilder` into the reply
+payload instead of wrapping it in `embeds: [...]`, and the shop read the stored
+`profiles.coins` after `settleProfile(guildId, userId)` **without** the linked
+VEX/Nightmare points that `/coins` passes. Now `linkedPoints(client, guildId)` is
+fetched before browse/buy/button purchases (the slash command defers ephemerally
+first because the linked read can exceed 3 s), `ensureCoinBackfill` runs, and
+`settleProfile(..., linked)` is the source of the balance — `gameStoreBalance`
+is the read used by the catalogue card. Verified with a temp harness (profile
+with 2 stored coins + linked points settles to 600, browse returns
+`embeds` with 6 fields each carrying its description and 2 button rows, deferred
+reply via `editReply`) plus `node --check` and the 74-command load test.
+
 ## Status (previous)
 
 The bot is **built and running locally** from `start.bat`. Sixty-seven commands are
