@@ -13,6 +13,7 @@ import { startEarningsScheduler } from '../services/earnings-scheduler.js';
 import { startRentalScheduler } from '../services/rental-scheduler.js';
 import { startRotationScheduler } from '../services/store-rotation-scheduler.js';
 import { startAuctionScheduler } from '../services/auction-scheduler.js';
+import { startTimerScheduler } from '../services/timers.js';
 import { initQuiz, recoverUnfinishedQuizzes } from '../services/quiz.js';
 import { linkedPoints } from '../services/ebot-vex.js';
 import { ensureCoinBackfill } from '../services/profile-store.js';
@@ -63,6 +64,7 @@ export default {
     startRentalScheduler(client);
     startRotationScheduler(client);
     startAuctionScheduler(client);
+    startTimerScheduler(client);
 
     try {
       await reconcileVoiceSessions(client);

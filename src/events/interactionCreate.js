@@ -12,6 +12,7 @@ import { GRAVEYARD_PREFIX, handleGraveyardButton } from '../services/graveyard-p
 import { GAME_STORE_PREFIX, handleGameStoreButton } from '../services/game-store-buttons.js';
 import { QUIZ_PREFIX, handleQuizComponent } from '../services/quiz.js';
 import { RENTAL_PREFIX, handleRentalButton } from '../services/rental-buttons.js';
+import { TIMER_BUTTON_PREFIX, handleTimerButton } from '../services/timers.js';
 import {
   TICKET_PREFIX,
   handleTicketButton,
@@ -72,6 +73,12 @@ export default {
           await handleRentalButton(interaction);
         } catch (error) {
           logger.error(`Rental button failed for "${interaction.customId}"`, error);
+        }
+      } else if (String(interaction.customId).startsWith(TIMER_BUTTON_PREFIX)) {
+        try {
+          await handleTimerButton(interaction);
+        } catch (error) {
+          logger.error(`Timer button failed for "${interaction.customId}"`, error);
         }
       } else if (String(interaction.customId).startsWith(GRAVEYARD_PREFIX)) {
         try {

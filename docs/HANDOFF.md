@@ -1,9 +1,32 @@
 # Handoff — Discord bot
 
-Last updated: 2026-12-30. Read this before continuing work. It exists so a fresh
+Last updated: 2026-12-31. Read this before continuing work. It exists so a fresh
 OpenCode session can resume without the original conversation.
 
 ## Status
+
+**Countdown timers (added 2026-12-31).** `/timer` (prefix aliases `تايمر`,
+`مؤقت`, `countdown`, `ساعة-تنازلية`; options `duration` required, `label`
+optional) starts a flexible countdown in the channel. `parseTimerDuration` and
+`formatTimerSpan` live in `src/lib/durations.js`: it accepts `90s`, `10m`,
+`1h30m`, `1.5h`, `1w 2d`, a bare number (minutes), Arabic unit words and
+letters (`ساعة`, `ساعتين`, `1 ساعة و30 دقيقة`, `٣٠ ثانية`), `and`/`و` joiners,
+and caps at one year. The reply is a Discord relative timestamp
+(`<t:…:R>`) so the countdown ticks on every client without message edits, plus
+a red **إلغاء المؤقت** button (`timer:cancel:<id>`, creator only, routed in
+`interactionCreate` to `handleTimerButton`). Timers are stored in the new
+`timers` SQLite table (no migration needed) and a 1-second scheduler started in
+`ready.js` (`src/services/timers.js`) posts the expiry ping that mentions the
+creator, edits the original message into `انتهى المؤقت`, and removes the
+button. Rows survive restarts; `firing` rows left by a crash are re-queued on
+startup, transient send failures retry up to 3 ticks, and a missing channel is
+retired immediately. Limit is 10 running timers per member per server. Tested
+with the temp harness `timer-test.mjs` (**41 checks**: parser grammar, expiry
+ping + edit, no duplicate ping, cancel button ownership/double-cancel, missing
+channel retirement, active cap, prefix multi-word duration + label, invalid
+duration via `fail`) plus `node --check` on every edited file, the events
+import check, and the load test (76 commands / 75 slash; the only reported
+problem is the stale `محفظة` hub check in the harness).
 
 **Cancelling a quiz (added 2026-12-31).** `/quiz-cancel` (prefix aliases
 `cancel-quiz`, `unquiz`, `:-الغاء-كويز`; option `member`, optional `reason`,

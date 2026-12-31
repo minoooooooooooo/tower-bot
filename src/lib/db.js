@@ -1033,6 +1033,26 @@ const SCHEMA = `
     last_report_month TEXT,
     updated_at        INTEGER NOT NULL
   );
+
+  -- Countdown timers from /timer. Rows are persisted so a restart (including
+  -- the mandatory deploy restart) does not lose a running timer. status is
+  -- running -> firing -> done, or cancelled from the message button.
+  CREATE TABLE IF NOT EXISTS timers (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    guild_id   TEXT    NOT NULL,
+    channel_id TEXT    NOT NULL,
+    user_id    TEXT    NOT NULL,
+    message_id TEXT,
+    label      TEXT,
+    ends_at    INTEGER NOT NULL,
+    created_at INTEGER NOT NULL,
+    status     TEXT    NOT NULL DEFAULT 'running',
+    attempts   INTEGER NOT NULL DEFAULT 0,
+    fired_at   INTEGER
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_timers_due
+    ON timers (status, ends_at);
 `;
 
 // Columns added after the first release. `CREATE TABLE IF NOT EXISTS` does not
