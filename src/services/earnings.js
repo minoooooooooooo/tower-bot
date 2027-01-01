@@ -58,7 +58,7 @@ export const EARN_DEFAULTS = Object.freeze({
   weeklyTop: [30, 20, 10],
   missionReward: 10,
   missionBonus: 10,
-  missionMessages: 100,
+  missionMessages: 500,
   missionVoiceMinutes: 120,
   missionDailyClaims: 5,
   birthday: 50,
