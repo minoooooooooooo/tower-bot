@@ -31,6 +31,7 @@ const {
   characterById,
   characterOwnerCount,
   characterPrice,
+  characterRarity,
   grantCharacter,
   ownedCharacterIds,
   purchaseCharacter,
@@ -425,4 +426,33 @@ test('panel inventory endpoints enforce auth/CSRF and manage characters and back
   assert.ok(Array.isArray(store.json.backgrounds));
 
   void client;
+});
+
+test('character rarity can be overridden independently of price', async () => {
+  const updated = await updateCharacter('alpha', { rarity: 'common' });
+  assert.equal(updated.rarity, 'common');
+  assert.equal(characterRarity(updated), 'common');
+  assert.equal(characterById('alpha').rarity, 'common');
+
+  // A price edit keeps the explicit classification.
+  const repriced = await updateCharacter('alpha', { price: 500 });
+  assert.equal(repriced.rarity, 'common');
+
+  // Archive/restore keep it too.
+  await archiveCharacter('alpha');
+  const restored = await restoreCharacter('alpha');
+  assert.equal(restored.rarity, 'common');
+
+  // Automatic clears the override and follows the price again.
+  const auto = await updateCharacter('alpha', { rarity: null });
+  assert.equal(auto.rarity, null);
+  assert.equal(characterRarity(auto), 'legendary');
+
+  // Arabic labels are accepted; unknown values are rejected.
+  const arabic = await updateCharacter('alpha', { rarity: 'ملحمي' });
+  assert.equal(arabic.rarity, 'epic');
+  await assert.rejects(() => updateCharacter('alpha', { rarity: 'mythic' }), /التصنيف/);
+
+  // Reset so later tests see the original derived rarity.
+  await updateCharacter('alpha', { rarity: null });
 });

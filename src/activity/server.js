@@ -376,6 +376,7 @@ async function handleApi(req, res, client, route, url) {
         name: body.name,
         price: body.price,
         series: body.series,
+        rarity: body.rarity,
         image: body.image,
         imageName: body.imageName,
       }),

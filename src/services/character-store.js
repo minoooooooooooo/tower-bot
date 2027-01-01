@@ -27,6 +27,60 @@ export const CHARACTER_HEIGHT = 350;
 export const CHARACTER_ITEM_PREFIX = 'character:';
 
 export const MAX_CHARACTER_PRICE = 100_000;
+export const CHARACTER_RARITIES = ['common', 'rare', 'epic', 'legendary'];
+
+const RARITY_ALIASES = {
+  auto: null,
+  automatic: null,
+  تلقائي: null,
+  عادي: 'common',
+  نادر: 'rare',
+  ملحمي: 'epic',
+  أسطوري: 'legendary',
+  اسطوري: 'legendary',
+};
+
+/** Stored rarity override, or null for "follow the price". undefined = invalid. */
+function parseRarity(value) {
+  if (value === null || value === undefined) return null;
+
+  const text = String(value).trim().toLowerCase();
+
+  if (!text) return null;
+  if (Object.prototype.hasOwnProperty.call(RARITY_ALIASES, text)) return RARITY_ALIASES[text];
+
+  return CHARACTER_RARITIES.includes(text) ? text : undefined;
+}
+
+function cleanRarity(value) {
+  const parsed = parseRarity(value);
+
+  if (parsed === undefined) {
+    throw new WallpaperError(
+      'التصنيف لازم يكون عادي أو نادر أو ملحمي أو أسطوري، أو تلقائي.',
+      'rarity',
+    );
+  }
+
+  return parsed;
+}
+
+export function rarityForPrice(price) {
+  const value = Number(price) || 0;
+
+  if (value >= 300) return 'legendary';
+  if (value >= 180) return 'epic';
+  if (value >= 100) return 'rare';
+
+  return 'common';
+}
+
+/** The rarity a storefront should show: explicit override, else derived from price. */
+export function characterRarity(character) {
+  const override = parseRarity(character?.rarity);
+
+  return override ?? rarityForPrice(character?.price);
+}
 
 const MIN_SOURCE_SIDE = 32;
 const MAX_SOURCE_SIDE = 6000;
@@ -63,10 +117,11 @@ function normalizeCharacters(raw) {
       Math.min(MAX_CHARACTER_PRICE, Math.trunc(Number(entry?.price) || 0)),
     );
     const series = cleanSeries(entry?.series);
+    const rarity = parseRarity(entry?.rarity) ?? null;
     const archived = Boolean(entry?.archived);
     const archivedAt = archived ? Number(entry?.archivedAt) || null : null;
 
-    characters.push(Object.freeze({ id, name, price, series, archived, archivedAt }));
+    characters.push(Object.freeze({ id, name, price, series, rarity, archived, archivedAt }));
     seen.add(id);
   }
 
@@ -322,6 +377,7 @@ async function writeManifest(characters) {
           };
 
           if (entry.series) out.series = entry.series;
+          if (entry.rarity) out.rarity = entry.rarity;
           if (entry.archived) {
             out.archived = true;
             if (entry.archivedAt) out.archivedAt = entry.archivedAt;
@@ -475,8 +531,9 @@ export async function deleteCharacterArt(id) {
 
 /* ── Admin edits ──────────────────────────────────────────────────────────── */
 
-export async function createCharacter({ name, price = 100, series = null, image }) {
+export async function createCharacter({ name, price = 100, series = null, rarity = null, image }) {
   const clean = cleanName(name);
+  const cleanRarityValue = cleanRarity(rarity);
 
   if (!clean) throw new WallpaperError('عط الشخصية اسم من 1 إلى 40 حرف.', 'name');
   if (!image) throw new WallpaperError('أرفق صورة للشخصية.', 'image');
@@ -488,6 +545,7 @@ export async function createCharacter({ name, price = 100, series = null, image 
     name: clean,
     price: cleanPrice(price, 100),
     series: cleanSeries(series),
+    rarity: cleanRarityValue,
     archived: false,
     archivedAt: null,
   };
@@ -508,7 +566,7 @@ export async function createCharacter({ name, price = 100, series = null, image 
   };
 }
 
-export async function updateCharacter(id, { name, price, series, image }) {
+export async function updateCharacter(id, { name, price, series, rarity, image }) {
   const text = String(id ?? '').trim().toLowerCase();
   const current = characterById(text);
 
@@ -520,6 +578,7 @@ export async function updateCharacter(id, { name, price, series, image }) {
     name: current.name,
     price: current.price,
     series: current.series,
+    rarity: current.rarity ?? null,
     archived: current.archived,
     archivedAt: current.archivedAt,
   };
@@ -532,6 +591,7 @@ export async function updateCharacter(id, { name, price, series, image }) {
 
   if (price !== undefined) next.price = cleanPrice(price, current.price);
   if (series !== undefined) next.series = cleanSeries(series);
+  if (rarity !== undefined) next.rarity = cleanRarity(rarity);
 
   // Validate everything before touching the portrait, so a bad name cannot
   // leave new art behind while the catalogue keeps the old entry.
@@ -564,6 +624,7 @@ export async function archiveCharacter(id) {
         name: current.name,
         price: current.price,
         series: current.series,
+        rarity: current.rarity ?? null,
         archived: true,
         archivedAt: Date.now(),
       }),
@@ -589,6 +650,7 @@ export async function restoreCharacter(id) {
         name: current.name,
         price: current.price,
         series: current.series,
+        rarity: current.rarity ?? null,
         archived: false,
         archivedAt: null,
       }),

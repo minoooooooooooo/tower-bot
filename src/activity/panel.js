@@ -92,6 +92,7 @@ import {
   characterArtUrl,
   characterOwnerCounts,
   characterPrice,
+  characterRarity,
   createCharacter,
   deleteCharacter,
   restoreCharacter,
@@ -537,6 +538,8 @@ function characterPanelView(guildId, character, counts = null) {
     id,
     name: character?.name ?? '',
     series: character?.series ?? null,
+    rarity: character?.rarity ?? null,
+    effectiveRarity: characterRarity(character),
     price: Number(character?.price) || 0,
     basePrice: Number(character?.price) || 0,
     effectivePrice: characterPrice(guildId, character),
@@ -830,6 +833,7 @@ async function handleCharacterSave(req, res, client) {
   const action = String(body.action ?? '').trim().toLowerCase() || (body.id ? 'update' : 'create');
   const id = String(body.id ?? '').trim().toLowerCase();
   const hasSeries = Object.prototype.hasOwnProperty.call(body, 'series');
+  const hasRarity = Object.prototype.hasOwnProperty.call(body, 'rarity');
   const priceField = readPanelPrice(body.price);
   const imageRaw = body.image;
   const parsed = imageRaw
@@ -868,6 +872,7 @@ async function handleCharacterSave(req, res, client) {
         name: body.name,
         price: priceField.provided ? priceField.value : 100,
         series: hasSeries ? body.series : null,
+        rarity: hasRarity ? body.rarity : null,
         image: parsed.attachment.buffer,
       });
 
@@ -887,6 +892,7 @@ async function handleCharacterSave(req, res, client) {
         name: body.name === undefined || body.name === null ? undefined : String(body.name),
         price: priceField.provided ? priceField.value : undefined,
         series: hasSeries ? body.series : undefined,
+        rarity: hasRarity ? body.rarity : undefined,
         image: parsed.attachment?.buffer ?? null,
       });
 

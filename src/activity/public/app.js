@@ -56,6 +56,35 @@ function rarityLabel(rarity) {
   return RARITIES[rarity] ?? RARITIES.common;
 }
 
+function rarityForPrice(price) {
+  const value = Number(price) || 0;
+
+  if (value >= 300) return 'legendary';
+  if (value >= 180) return 'epic';
+  if (value >= 100) return 'rare';
+
+  return 'common';
+}
+
+function characterRarityOptions(current) {
+  const selected = current ?? '';
+
+  return [
+    `<option value="" ${selected === '' ? 'selected' : ''}>تلقائي (حسب السعر)</option>`,
+    ...Object.entries(RARITIES).map(
+      ([value, label]) =>
+        `<option value="${value}" ${selected === value ? 'selected' : ''}>${label}</option>`,
+    ),
+  ].join('');
+}
+
+function paintCharacterRarityPreview(priceInput, raritySelect) {
+  const effective = raritySelect?.value || rarityForPrice(priceInput?.value);
+
+  sheetEls.rarity.textContent = rarityLabel(effective);
+  sheetEls.rarity.style.color = `var(--${effective})`;
+}
+
 const REASONS = {
   unknown: 'هذا العنصر ما عاد موجود.',
   disabled: 'هذا العنصر مقفّل في هذا السيرفر.',
@@ -1965,9 +1994,6 @@ function openCharacterCreator() {
     'character',
   );
 
-  sheetEls.rarity.textContent = 'إدارة السيرفر';
-  sheetEls.rarity.style.color = 'var(--gold)';
-
   sheetEls.controls.innerHTML = `<div class="field">
       <label for="character-name">الاسم</label>
       <input id="character-name" type="text" maxlength="40" placeholder="المراقب" autocomplete="off">
@@ -1977,6 +2003,10 @@ function openCharacterCreator() {
       <input id="character-price" type="number" min="0" max="100000" value="100">
     </div>
     <div class="field">
+      <label for="character-rarity">التصنيف</label>
+      <select id="character-rarity">${characterRarityOptions(null)}</select>
+    </div>
+    <div class="field">
       <label for="character-image">الصورة</label>
       <input id="character-image" type="file" accept="image/png,image/jpeg,image/webp,image/gif">
       <span id="character-image-note" class="card-meta">PNG أو JPEG أو WebP أو GIF · الحد 10 ميجابايت · الأفضل 225 × 350</span>
@@ -1984,9 +2014,12 @@ function openCharacterCreator() {
 
   const nameInput = $('#character-name');
   const priceInput = $('#character-price');
+  const rarityInput = $('#character-rarity');
 
   const refresh = () => {
     const ready = nameInput.value.trim().length > 0 && Boolean(state.characterImage);
+
+    paintCharacterRarityPreview(priceInput, rarityInput);
 
     setAction('إضافة شخصية', {
       disabled: state.busy || !ready,
@@ -2000,6 +2033,7 @@ function openCharacterCreator() {
 
   nameInput.addEventListener('input', refresh);
   priceInput.addEventListener('input', refresh);
+  rarityInput.addEventListener('change', refresh);
   $('#character-image').addEventListener('change', (event) => {
     readCharacterImageFile(event.target.files?.[0], '#character-image-note').then(refresh);
   });
@@ -2012,13 +2046,10 @@ function openCharacterEditor(character) {
     {
       ...character,
       type: 'character',
-      summary: 'غيّر الاسم أو السعر أو صورة الشخصية.',
+      summary: 'غيّر الاسم أو السعر أو التصنيف أو صورة الشخصية.',
     },
     'character',
   );
-
-  sheetEls.rarity.textContent = 'إدارة السيرفر';
-  sheetEls.rarity.style.color = 'var(--gold)';
 
   sheetEls.controls.innerHTML = `<div class="field">
       <label for="character-name">الاسم</label>
@@ -2029,14 +2060,22 @@ function openCharacterEditor(character) {
       <input id="character-price" type="number" min="0" max="100000" value="${Number(character.price) || 0}">
     </div>
     <div class="field">
+      <label for="character-rarity">التصنيف</label>
+      <select id="character-rarity">${characterRarityOptions(character.rarityOverride)}</select>
+    </div>
+    <div class="field">
       <label for="character-image">تبديل الصورة (اختياري)</label>
       <input id="character-image" type="file" accept="image/png,image/jpeg,image/webp,image/gif">
       <span id="character-image-note" class="card-meta">PNG أو JPEG أو WebP أو GIF · الحد 10 ميجابايت</span>
     </div>`;
 
   const nameInput = $('#character-name');
+  const priceInput = $('#character-price');
+  const rarityInput = $('#character-rarity');
 
   const refresh = () => {
+    paintCharacterRarityPreview(priceInput, rarityInput);
+
     setAction('حفظ التغييرات', {
       disabled: state.busy || nameInput.value.trim().length === 0,
       onClick: () => saveCharacterAdmin({ action: 'update', id: character.id }),
@@ -2044,6 +2083,8 @@ function openCharacterEditor(character) {
   };
 
   nameInput.addEventListener('input', refresh);
+  priceInput.addEventListener('input', refresh);
+  rarityInput.addEventListener('change', refresh);
   $('#character-image').addEventListener('change', (event) => {
     readCharacterImageFile(event.target.files?.[0], '#character-image-note').then(refresh);
   });
@@ -2102,6 +2143,7 @@ async function saveCharacterAdmin({ action, id = null }) {
 
   const name = $('#character-name')?.value?.trim() || '';
   const price = Number($('#character-price')?.value);
+  const rarity = $('#character-rarity')?.value || null;
 
   if (!name) {
     setNote('عط الشخصية اسم.', 'error');
@@ -2128,6 +2170,7 @@ async function saveCharacterAdmin({ action, id = null }) {
       id,
       name,
       price,
+      rarity,
     };
 
     if (state.characterImage) {

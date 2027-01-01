@@ -34,6 +34,7 @@ import {
   characterArtUrl,
   characterById,
   characterItemKey,
+  characterRarity,
   confirmCharacterOrder,
   createCharacter,
   deleteCharacter,
@@ -413,7 +414,8 @@ function shapeCharacter(
     price: percent > 0 ? applyDiscount(base, percent) : base,
     basePrice: base,
     discount: percent,
-    rarity: rarityFor(character.price),
+    rarity: characterRarity(character),
+    rarityOverride: character.rarity ?? null,
     art: characterArtUrl(character.id),
     owned,
     ownedAt: owned ? ownedAt : null,
@@ -1262,6 +1264,7 @@ export async function adminCharacter({
   name = null,
   price = null,
   series = undefined,
+  rarity = undefined,
   image = null,
   imageName = null,
 }) {
@@ -1301,6 +1304,8 @@ export async function adminCharacter({
           name: character.name,
           price: character.price,
           series: character.series ?? null,
+          rarity: character.rarity ?? null,
+          effectiveRarity: characterRarity(character),
           archived: Boolean(character.archived),
           archivedAt: character.archivedAt ?? null,
         }
@@ -1312,6 +1317,7 @@ export async function adminCharacter({
         name,
         price: priceValue,
         series: series ?? null,
+        rarity: rarity ?? null,
         image: parsed.attachment?.buffer ?? null,
       });
 
@@ -1328,6 +1334,7 @@ export async function adminCharacter({
         name: name === null ? undefined : name,
         price: priceValue,
         series,
+        rarity,
         image: parsed.attachment?.buffer ?? null,
       });
 

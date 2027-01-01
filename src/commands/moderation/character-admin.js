@@ -13,6 +13,7 @@ import {
 } from '../../services/character-display.js';
 import {
   characterPrice,
+  characterRarity,
   grantCharacter,
   revokeCharacter,
   updateCharacter,
@@ -21,9 +22,38 @@ import { logCharacterOrder } from '../../services/economy-log.js';
 
 const REFUND_WORDS = new Set(['refund', 'استرجاع', 'استرداد', 'نعم', 'true', '1']);
 const CLEAR_SERIES_WORDS = new Set(['', '-', 'none', 'clear', 'مسح', 'بدون']);
+const RARITY_LABELS = {
+  common: 'عادي',
+  rare: 'نادر',
+  epic: 'ملحمي',
+  legendary: 'أسطوري',
+};
+const RARITY_WORDS = {
+  auto: null,
+  تلقائي: null,
+  common: 'common',
+  عادي: 'common',
+  rare: 'rare',
+  نادر: 'rare',
+  epic: 'epic',
+  ملحمي: 'epic',
+  legendary: 'legendary',
+  أسطوري: 'legendary',
+  اسطوري: 'legendary',
+};
 
 function isClearSeries(value) {
   return CLEAR_SERIES_WORDS.has(String(value ?? '').trim().toLowerCase());
+}
+
+/** undefined = not provided, null = automatic (follow price), string = rarity key. */
+function parseRarityWord(value) {
+  const key = String(value ?? '').trim().toLowerCase();
+
+  if (!key || key === '-') return null;
+  if (Object.prototype.hasOwnProperty.call(RARITY_WORDS, key)) return RARITY_WORDS[key];
+
+  return undefined;
 }
 
 function submissionOf(ctx) {
@@ -79,7 +109,7 @@ export default {
     .addSubcommand((sub) =>
       sub
         .setName('edit')
-        .setDescription('عدّل شخصية (الاسم، السلسلة، أو السعر الأساسي)')
+        .setDescription('عدّل شخصية (الاسم، السلسلة، التصنيف، أو السعر الأساسي)')
         .addStringOption((option) =>
           option
             .setName('character')
@@ -108,6 +138,19 @@ export default {
             .setMinValue(0)
             .setMaxValue(100000)
             .setRequired(false),
+        )
+        .addStringOption((option) =>
+          option
+            .setName('rarity')
+            .setDescription('التصنيف (تلقائي يتبعه للسعر)')
+            .setRequired(false)
+            .addChoices(
+              { name: 'تلقائي (حسب السعر)', value: 'auto' },
+              { name: 'عادي', value: 'common' },
+              { name: 'نادر', value: 'rare' },
+              { name: 'ملحمي', value: 'epic' },
+              { name: 'أسطوري', value: 'legendary' },
+            ),
         ),
     ),
 
@@ -117,7 +160,7 @@ export default {
   category: 'Moderation',
   usage:
     'character-admin grant <@member> <character> | revoke <@member> <character> [refund] | ' +
-    'edit <character> [name=...] [series=...] [price=...]',
+    'edit <character> [name=...] [series=...] [rarity=...] [price=...]',
   cooldown: 2,
   guildOnly: true,
   permissions: ['ManageGuild'],
@@ -287,15 +330,30 @@ export default {
       let name;
       let price;
       let series;
+      let rarity;
 
       if (ctx.isSlash) {
         characterQuery = ctx.getString('character');
         name = ctx.getString('name');
         price = ctx.getInteger('price');
         const rawSeries = ctx.getString('series');
+        const rawRarity = ctx.getString('rarity');
 
         if (rawSeries !== undefined) {
           series = isClearSeries(rawSeries) ? null : rawSeries;
+        }
+
+        if (rawRarity !== undefined) {
+          const parsedRarity = parseRarityWord(rawRarity);
+
+          if (parsedRarity === undefined) {
+            return respond(
+              ctx,
+              errorReply('تصنيف غير معروف', 'التصنيف لازم يكون عادي أو نادر أو ملحمي أو أسطوري.'),
+            );
+          }
+
+          rarity = parsedRarity;
         }
       } else {
         characterQuery = args[0];
@@ -313,6 +371,17 @@ export default {
             if (Number.isFinite(number) && number >= 0 && number <= 100000) price = number;
           } else if (key === 'series') {
             series = isClearSeries(value) ? null : value;
+          } else if (key === 'rarity') {
+            const parsedRarity = parseRarityWord(value);
+
+            if (parsedRarity === undefined) {
+              return respond(
+                ctx,
+                errorReply('تصنيف غير معروف', 'التصنيف لازم يكون عادي أو نادر أو ملحمي أو أسطوري أو تلقائي.'),
+              );
+            }
+
+            rarity = parsedRarity;
           }
         }
       }
@@ -323,23 +392,29 @@ export default {
         return respond(ctx, errorReply('شخصية غير معروفة', 'اختر شخصية من قائمة الاقتراحات.'));
       }
 
-      if (name === undefined && price === undefined && series === undefined) {
+      if (name === undefined && price === undefined && series === undefined && rarity === undefined) {
         return respond(
           ctx,
           warnReply(
             'ما فيه تعديل',
-            'حدد `name` أو `series` أو `price` على الأقل. لمسح السلسلة اكتب `-`.',
+            'حدد `name` أو `series` أو `rarity` أو `price` على الأقل. لمسح السلسلة اكتب `-`، وللتصنيف التلقائي اكتب `rarity=auto`.',
           ),
         );
       }
 
       try {
-        const updated = await updateCharacter(character.id, { name, price, series });
+        const updated = await updateCharacter(character.id, { name, price, series, rarity });
         const lines = [];
 
         if (name !== undefined) lines.push(`**الاسم:** ${updated.name}`);
         if (price !== undefined) lines.push(`**السعر الأساسي:** ${formatNumber(updated.price)}`);
         if (series !== undefined) lines.push(`**السلسلة:** ${updated.series ?? 'بدون'}`);
+        if (rarity !== undefined) {
+          const effective = characterRarity(updated);
+          lines.push(
+            `**التصنيف:** ${RARITY_LABELS[effective] ?? effective}${updated.rarity ? '' : ' (تلقائي حسب السعر)'}`,
+          );
+        }
         lines.push(`**السعر الفعلي:** ${formatNumber(characterPrice(ctx.guildId, updated))} عملة`);
 
         void logCharacterOrder({

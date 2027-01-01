@@ -18,6 +18,25 @@ const ROTATION_TYPE_LABELS = {
   character: 'الشخصيات',
 };
 
+const CHARACTER_RARITY_LABELS = {
+  common: 'عادي',
+  rare: 'نادر',
+  epic: 'ملحمي',
+  legendary: 'أسطوري',
+};
+
+function characterRarityOptions(current) {
+  const selected = current ?? '';
+
+  return [
+    `<option value="" ${selected === '' ? 'selected' : ''}>تلقائي (حسب السعر)</option>`,
+    ...Object.entries(CHARACTER_RARITY_LABELS).map(
+      ([value, label]) =>
+        `<option value="${value}" ${selected === value ? 'selected' : ''}>${label}</option>`,
+    ),
+  ].join('');
+}
+
 const STORE_TYPE_LABELS = {
   background: 'خلفية',
   xp: 'خبرة',
@@ -592,6 +611,9 @@ function paintCharacters(container, data) {
         <label>اسم العمل (اختياري)
           <input id="character-series" type="text" maxlength="80" value="${esc(editCharacter?.series ?? '')}" />
         </label>
+        <label>التصنيف
+          <select id="character-rarity">${characterRarityOptions(editCharacter?.rarity)}</select>
+        </label>
         <label>السعر الأساسي (قبل مضاعف نموذج الأسعار)
           <input id="character-price" type="number" min="0" max="100000" step="1" value="${Number(editCharacter?.basePrice ?? editCharacter?.price ?? 100)}" />
         </label>
@@ -617,7 +639,7 @@ function paintCharacters(container, data) {
     ${
       list.length
         ? `<div class="table-wrap"><table>
-      <thead><tr><th>الصورة</th><th>الشخصية</th><th>السعر الأساسي</th><th>السعر الفعلي</th><th>المالكون</th><th>الحالة</th><th></th></tr></thead>
+      <thead><tr><th>الصورة</th><th>الشخصية</th><th>التصنيف</th><th>السعر الأساسي</th><th>السعر الفعلي</th><th>المالكون</th><th>الحالة</th><th></th></tr></thead>
       <tbody>
         ${list
           .map(
@@ -628,6 +650,7 @@ function paintCharacters(container, data) {
               <div>${esc(character.name)}</div>
               <div class="muted">${esc(character.series || 'بدون عمل')} · ${esc(character.id)}</div>
             </td>
+            <td>${esc(CHARACTER_RARITY_LABELS[character.effectiveRarity] ?? 'عادي')}</td>
             <td>${Number(character.basePrice).toLocaleString('en-US')}</td>
             <td>${Number(character.effectivePrice).toLocaleString('en-US')}</td>
             <td>${character.owners}</td>
@@ -708,6 +731,7 @@ function paintCharacters(container, data) {
     event.preventDefault();
     const name = container.querySelector('#character-name').value.trim();
     const series = container.querySelector('#character-series').value;
+    const rarity = container.querySelector('#character-rarity').value || null;
     const price = Number(container.querySelector('#character-price').value);
     const file = container.querySelector('#character-image').files?.[0] ?? null;
 
@@ -723,6 +747,7 @@ function paintCharacters(container, data) {
         id: editing.id ?? undefined,
         name,
         series,
+        rarity,
         price,
       };
 
