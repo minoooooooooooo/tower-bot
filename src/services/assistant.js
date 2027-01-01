@@ -1,6 +1,7 @@
 import { config } from '../config.js';
 import { AiError, aiConfigured, aiLabel, aiProblemHint, chat, extractJson } from '../lib/ai.js';
 import { createLogger } from '../lib/logger.js';
+import { normalizeForMatch } from '../lib/text.js';
 import {
   ensureKnowledge,
   knowledgeStatus,
@@ -18,8 +19,9 @@ const logger = createLogger('assistant');
 
 const MAX_HISTORY_TURNS = 4;
 const HISTORY_TTL_MS = 30 * 60_000;
-const MAX_EMBEDDED_KNOWLEDGE_CHARS = 7000;
+const MAX_EMBEDDED_KNOWLEDGE_CHARS = 9000;
 const REPLY_CHUNK = 1900;
+const COMMANDS_SUMMARY_CHARS = 7000;
 
 const histories = new Map();
 const cooldowns = new Map();
@@ -101,19 +103,126 @@ export function resetAssistantForTests() {
   cooldowns.clear();
 }
 
-function commandsSummary(client) {
-  if (!client?.commands?.size) return '';
+const QUESTION_WORDS = new Set([
+  'the', 'and', 'for', 'with', 'that', 'this', 'from', 'are', 'was', 'have', 'not', 'you',
+  'ما', 'هل', 'في', 'من', 'على', 'عن', 'الى', 'مع', 'هذا', 'هذه', 'ذلك', 'التي', 'الذي',
+  'و', 'او', 'ثم', 'كان', 'لا', 'بس', 'شنو', 'وش', 'ايش', 'كيف', 'ليش', 'متى', 'وين',
+  'الي', 'اللي', 'يعطي', 'اعطي', 'ابي', 'ابغى', 'اريد', 'فيه', 'موجود', 'متوفر', 'متوفره',
+  'اختصار', 'اختصارات', 'الاختصارات', 'بديل', 'بديله', 'بدائل', 'الاسماء', 'اسماء',
+]);
 
-  const lines = [];
-  for (const command of client.commands.values()) {
-    const description = command.data?.description ?? command.description ?? '';
-    lines.push(`- /${command.name} — ${description}`);
+// Query-side synonyms so Arabic questions still match English code/commands.
+const COMMAND_SYNONYMS = new Map([
+  ['اختصار', ['alias', 'aliases']],
+  ['اختصارات', ['alias', 'aliases']],
+  ['الاختصارات', ['alias', 'aliases']],
+  ['بديل', ['alias']],
+  ['بديله', ['alias']],
+  ['بدائل', ['alias']],
+  ['رتبه', ['role', 'roles']],
+  ['رتب', ['role', 'roles']],
+  ['رول', ['role', 'roles']],
+  ['صلاحيه', ['perm', 'permission']],
+  ['صلاحيات', ['perm', 'permission']],
+  ['قناه', ['channel']],
+  ['قنوات', ['channel']],
+]);
+
+function queryTokens(text) {
+  const base = normalizeForMatch(text)
+    .split(/[^\p{L}\p{N}_]+/u)
+    .filter((word) => word.length >= 2 && !QUESTION_WORDS.has(word));
+  const expanded = new Set(base);
+  for (const word of base) {
+    for (const synonym of COMMAND_SYNONYMS.get(word) ?? []) expanded.add(synonym);
   }
-
-  return lines.join('\n').slice(0, 3500);
+  return [...expanded];
 }
 
-function systemPrompt({ client, guild, card, excerpts }) {
+function slashShape(command) {
+  const json = command.data?.toJSON?.() ?? command.data ?? {};
+  const options = Array.isArray(json.options) ? json.options : [];
+  return options
+    .map((option) => {
+      if (Array.isArray(option.options) && option.options.length) {
+        return `${option.name} ${option.options.map((child) => child.name).join(' ')}`.trim();
+      }
+      return option.name;
+    })
+    .filter(Boolean)
+    .join(' | ');
+}
+
+function commandAliases(command) {
+  return Array.isArray(command.aliases) ? command.aliases.filter(Boolean) : [];
+}
+
+function commandDetailLine(command) {
+  const aliases = commandAliases(command);
+  const bits = [`- /${command.name} — ${command.data?.description ?? command.description ?? ''}`];
+  if (command.usage) bits.push(`  الاستخدام: ${command.usage}`);
+  bits.push(`  الاختصارات (الأسماء البديلة للأمر): ${aliases.length ? aliases.join('، ') : 'لا يوجد'}`);
+  const shape = slashShape(command);
+  if (shape) bits.push(`  خيارات السلاش: ${shape}`);
+  return bits.join('\n');
+}
+
+function findRelevantCommands(client, question) {
+  const tokens = queryTokens(question);
+  if (!tokens.length) return [];
+
+  const scored = [];
+  for (const command of client.commands.values()) {
+    const aliases = commandAliases(command);
+    const nameNorm = normalizeForMatch(command.name);
+    const aliasNorm = normalizeForMatch(aliases.join(' '));
+    const textNorm = normalizeForMatch(
+      `${command.data?.description ?? command.description ?? ''}\n${command.usage ?? ''}`,
+    );
+
+    let score = 0;
+    for (const token of tokens) {
+      if (token === nameNorm || aliases.some((a) => normalizeForMatch(a) === token)) score += 12;
+      else if (nameNorm.includes(token) || aliasNorm.includes(token)) score += 6;
+      if (textNorm.includes(token)) score += 2;
+    }
+    if (score > 0) scored.push({ command, score });
+  }
+
+  return scored
+    .sort((a, b) => b.score - a.score || a.command.name.localeCompare(b.command.name))
+    .slice(0, 5)
+    .map((entry) => entry.command);
+}
+
+function commandsSummary(client, question = '') {
+  if (!client?.commands?.size) return '';
+
+  const relevant = findRelevantCommands(client, question);
+  const sections = [];
+
+  if (relevant.length) {
+    sections.push(
+      '### أوامر مرتبطة بالسؤال (اذكر صيغتها واختصاراتها بدقة)',
+      ...relevant.map(commandDetailLine),
+    );
+  }
+
+  const all = [...client.commands.values()]
+    .map((command) => {
+      const description = command.data?.description ?? command.description ?? '';
+      const aliases = commandAliases(command);
+      const aliasText = aliases.length ? ` (اختصارات: ${aliases.join('، ')})` : '';
+      const usage = command.usage ? ` — الاستخدام: ${command.usage}` : '';
+      return `- /${command.name}${aliasText} — ${description}${usage}`;
+    })
+    .join('\n');
+
+  sections.push('### جميع الأوامر', all);
+  return sections.join('\n\n').slice(0, COMMANDS_SUMMARY_CHARS);
+}
+
+function systemPrompt({ client, guild, card, excerpts, question }) {
   const knowledge = excerpts.length
     ? excerpts
         .map((chunk) => `### ${chunk.path} (مقطع ${chunk.piece})\n${chunk.text}`)
@@ -129,14 +238,15 @@ function systemPrompt({ client, guild, card, excerpts }) {
     '1. أجب بالعربية افتراضيًا. إذا كتب المستخدم بالإنجليزية فأجب بالإنجليزية.',
     '2. اعتمد فقط على بطاقة السيرفر والمقتطفات وقائمة الأوامر الموجودة أدناه. لا تخترع أوامر أو إعدادات أو IDs.',
     '3. إذا كانت المعلومة غير موجودة في السياق قل بوضوح إنك ما لقيت المعلومة، واقترح وين تنبحث (ملف أو أمر).',
-    '4. لا تكشف أي مفاتيح API أو توكنات أو محتوى ملف .env أو بيانات خاصة.',
-    '5. خلك مختصر وعملي: نقاط قصيرة، واذكر مسار الملف عند الكلام عن الكود.',
-    '6. لا تنفّذ تعديلات على الكود الحي بنفسك. إذا طلب المستخدم تعديلًا أو إضافة أو تغييرًا على البوت (أمر، إعداد، سلوك، نص) فاشرح الفكرة بإيجاز ثم أضف في النهاية كتلة بهذا الشكل بالضبط:',
+    '4. عند السؤال عن أمر معيّن أو اختصاراته: اذكر اسم الأمر، صيغة السلاش والبريفكس من «الاستخدام»، وكل اختصاراته المذكورة في «الاختصارات»، والأسماء البديلة الخاصة بالسيرفر من بطاقة السيرفر (مثل: رول → role). لا تقل «ما فيه اختصارات» إذا كانت موجودة في قائمة الأوامر أو بطاقة السيرفر. وإذا سأل عن إدارة الأسماء البديلة اذكر أمر /alias (list/add/remove/channel).',
+    '5. لا تكشف أي مفاتيح API أو توكنات أو محتوى ملف .env أو بيانات خاصة.',
+    '6. خلك مختصر وعملي: نقاط قصيرة، واذكر مسار الملف عند الكلام عن الكود.',
+    '7. لا تنفّذ تعديلات على الكود الحي بنفسك. إذا طلب المستخدم تعديلًا أو إضافة أو تغييرًا على البوت (أمر، إعداد، سلوك، نص) فاشرح الفكرة بإيجاز ثم أضف في النهاية كتلة بهذا الشكل بالضبط:',
     '```change-request',
     '{"title": "عنوان قصير للتعديل", "details": "وصف واضح ومفصل للتعديل المطلوب"}',
     '```',
     'ضع كتلة طلب التعديل فقط عندما يكون الطلب تعديلًا فعليًا على البوت، وليس عند السؤال العادي.',
-    '7. إذا كان الطلب عن السيرفر فاستعمل بطاقة السيرفر أدناه كأحدث مصدر للحالة.',
+    '8. إذا كان الطلب عن السيرفر فاستعمل بطاقة السيرفر أدناه كأحدث مصدر للحالة.',
     '',
     `## معلومات التشغيل`,
     `- الموديل: ${aiLabel()}`,
@@ -145,7 +255,7 @@ function systemPrompt({ client, guild, card, excerpts }) {
     card,
     '',
     '## قائمة أوامر البوت',
-    commandsSummary(client) || '(غير متاحة)',
+    commandsSummary(client, question) || '(غير متاحة)',
     '',
     '## مقتطفات من كود البوت ووثائقه',
     knowledge,
@@ -200,10 +310,10 @@ export async function askAssistant({ client, guild, channel, member, userId, tex
   await ensureKnowledge().catch((error) => logger.warn(`Knowledge index unavailable: ${error.message}`));
 
   const card = buildServerCard(guild);
-  const excerpts = await searchKnowledge(question, 5).catch(() => []);
+  const excerpts = await searchKnowledge(question, 6).catch(() => []);
   const key = historyKey(guild?.id, channel?.id ?? channel);
   const history = getHistory(key);
-  const system = systemPrompt({ client, guild, card, excerpts });
+  const system = systemPrompt({ client, guild, card, excerpts, question });
 
   const { content } = await chat({
     system,

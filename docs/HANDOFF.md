@@ -23,10 +23,22 @@ when the user asks for a bot change the model appends a ```` ```change-request `
 JSON block which the bot stores as a request row and shows as a confirmation.
 The bot never edits its own live code: the owner reviews/resolves requests.
 AI calls go through the new `chat()` helper in `src/lib/ai.js`. Tested with
-`assistant-test.mjs` (15 checks: knowledge index/search/exclusions, server card
+`assistant-test.mjs` (16 checks: knowledge index/search/exclusions, server card
 content + cache, change-request store + parsing, askAssistant prompt/history/
 reset, mention role gating/owner/bare-mention/cooldown, AI error handling,
-reply splitting), `node --check`, and the 77-command load test (76 slash).
+reply splitting, command-alias/server-alias prompt injection), `node --check`,
+and the 77-command load test (76 slash).
+
+**Assistant command answers (fixed 2027-01-01).** The prompt used to list only
+command name + description, so "what aliases exist for the role command?" was
+answered with "no alias info". Now the prompt includes a per-question relevant
+commands section with full `usage`, built-in `aliases` and slash option shape,
+the compact full command list also lists aliases/usage, the server card shows
+custom server aliases (e.g. `رول → role`) before the long settings list and is
+truncated less aggressively (8500 chars), and knowledge search expands Arabic
+question words (اختصارات/رتبة/صلاحيات/…) to their English code terms. The
+prompt instructs the model to state exact slash/prefix syntax and both built-in
+and server aliases, and not to claim none exist when they are in the context.
 
 **Countdown timers (added 2026-12-31).** `/timer` (prefix aliases `تايمر`,
 `مؤقت`, `countdown`, `ساعة-تنازلية`; options `duration` required, `label`

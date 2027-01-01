@@ -89,10 +89,43 @@ function chunkText(text) {
   return chunks;
 }
 
+// Arabic question words mapped to the English terms used in code and command
+// names, so "اختصارات الأمر" can retrieve alias.js / command.aliases.
+const SYNONYMS = new Map([
+  ['اختصار', ['alias', 'aliases']],
+  ['اختصارات', ['alias', 'aliases']],
+  ['الاختصارات', ['alias', 'aliases']],
+  ['بديل', ['alias']],
+  ['بديله', ['alias']],
+  ['بدائل', ['alias']],
+  ['رتبه', ['role', 'roles']],
+  ['رتب', ['role', 'roles']],
+  ['رول', ['role', 'roles']],
+  ['صلاحيه', ['permission', 'perm']],
+  ['صلاحيات', ['permission', 'perm']],
+  ['امر', ['command']],
+  ['اوامر', ['command', 'commands']],
+  ['قناه', ['channel']],
+  ['قنوات', ['channel']],
+  ['ترحيب', ['welcome']],
+  ['تذاكر', ['ticket']],
+  ['تذكره', ['ticket']],
+  ['اعياد', ['birthday']],
+  ['عيد', ['birthday']],
+  ['مؤقت', ['timer']],
+  ['مؤقتات', ['timer']],
+  ['تايمر', ['timer']],
+]);
+
 function tokenize(text) {
-  return normalizeForMatch(text)
+  const base = normalizeForMatch(text)
     .split(/[^\p{L}\p{N}_]+/u)
     .filter((word) => word.length >= 2 && !STOP_WORDS.has(word));
+  const expanded = new Set(base);
+  for (const word of base) {
+    for (const synonym of SYNONYMS.get(word) ?? []) expanded.add(synonym);
+  }
+  return [...expanded];
 }
 
 function countOccurrences(haystack, needle) {

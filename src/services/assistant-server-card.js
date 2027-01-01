@@ -18,7 +18,7 @@ import { getWelcomeSettings } from './welcome-store.js';
 const logger = createLogger('assistant-card');
 
 const CACHE_TTL_MS = 60_000;
-const MAX_CARD_CHARS = 7000;
+const MAX_CARD_CHARS = 8500;
 const KEY_PERMISSIONS = [
   'Administrator', 'ManageGuild', 'ManageRoles', 'ManageChannels', 'ManageMessages',
   'KickMembers', 'BanMembers', 'ModerateMembers', 'MentionEveryone', 'ManageWebhooks',
@@ -83,16 +83,16 @@ export function buildServerCard(guild, { now = Date.now(), force = false } = {})
   lines.push('');
   lines.push('## القنوات');
   lines.push(
-    `- الأقسام (${categories.length}): ${categories.slice(0, 30).map((c) => `${c.name} (${c.id})`).join('، ') || 'لا شيء'}`,
+    `- الأقسام (${categories.length}): ${categories.slice(0, 20).map((c) => `${c.name} (${c.id})`).join('، ') || 'لا شيء'}`,
   );
   lines.push(
     `- الكتابية (${textChannels.length}): ${textChannels
-      .slice(0, 60)
+      .slice(0, 40)
       .map((c) => `#${c.name} (${c.id})`)
       .join('، ') || 'لا شيء'}`,
   );
   lines.push(
-    `- الصوتية (${voiceChannels.length}): ${voiceChannels.slice(0, 30).map((c) => `${c.name} (${c.id})`).join('، ') || 'لا شيء'}`,
+    `- الصوتية (${voiceChannels.length}): ${voiceChannels.slice(0, 15).map((c) => `${c.name} (${c.id})`).join('، ') || 'لا شيء'}`,
   );
 
   // Roles
@@ -101,14 +101,43 @@ export function buildServerCard(guild, { now = Date.now(), force = false } = {})
     .sort((a, b) => b.position - a.position);
   lines.push('');
   lines.push(`## الرتب (${roles.length})`);
-  for (const role of roles.slice(0, 45)) {
+  for (const role of roles.slice(0, 35)) {
     const perms = role.permissions.toArray().filter((p) => KEY_PERMISSIONS.includes(p));
     const bits = [`${role.name} (${role.id})`];
     if (role.members?.size) bits.push(`أعضاء: ${role.members.size}`);
     if (perms.length) bits.push(`صلاحيات: ${perms.join('/')}`);
     lines.push(`- ${bits.join(' — ')}`);
   }
-  if (roles.length > 45) lines.push(`- … و${roles.length - 45} رتبة أخرى`);
+  if (roles.length > 35) lines.push(`- … و${roles.length - 35} رتبة أخرى`);
+
+  // Aliases and permission grants are the most asked-about server settings, so
+  // they sit before the long settings list to survive truncation.
+  const aliases = safe('aliases', () => listAliases(guild.id));
+  if (aliases) {
+    lines.push('');
+    lines.push(`## اختصارات السيرفر (الأسماء البديلة) (${aliases.length})`);
+    lines.push(
+      aliases.length
+        ? aliases
+            .slice(0, 50)
+            .map((a) => {
+              const rule =
+                a.channelMode && a.channels?.length
+                  ? ` — القنوات: ${a.channels.map((id) => channelLabel(guild, id)).join('، ')}`
+                  : '';
+              return `- ${a.label ?? a.trigger} → ${a.command}${rule}`;
+            })
+            .join('\n')
+        : '- لا شيء (تُدار عبر /alias add <كلمة> <أمر>)',
+    );
+  }
+
+  const grants = safe('grants', () => listGrants(guild.id));
+  if (grants) {
+    lines.push(
+      `- صلاحيات الأوامر الممنوحة (/perm): ${grants.length === 0 ? 'لا شيء' : grants.slice(0, 40).map((g) => `${g.command}→${roleLabel(guild, g.roleId)}`).join('، ')}`,
+    );
+  }
 
   // Bot settings per guild
   lines.push('');
@@ -170,20 +199,6 @@ export function buildServerCard(guild, { now = Date.now(), force = false } = {})
       : 'لا يوجد رف نشط';
     lines.push(
       `- المتجر والرف الأسبوعي: الرف ${rotation.settings.enabled ? 'مفعل' : 'غير مفعل'} — النمط: ${rotation.settings.mode} — ${shelfInfo} — عدد منتجات المتجر الأساسية: ${safe('catalog', () => baseStoreItems().length, '؟')}`,
-    );
-  }
-
-  const aliases = safe('aliases', () => listAliases(guild.id));
-  if (aliases) {
-    lines.push(
-      `- ألياس الأوامر (${aliases.length}): ${aliases.slice(0, 50).map((a) => `${a.label ?? a.trigger} → ${a.command}`).join('، ') || 'لا شيء'}`,
-    );
-  }
-
-  const grants = safe('grants', () => listGrants(guild.id));
-  if (grants) {
-    lines.push(
-      `- صلاحيات الأوامر الممنوحة (/perm): ${grants.length === 0 ? 'لا شيء' : grants.slice(0, 40).map((g) => `${g.command}→${roleLabel(guild, g.roleId)}`).join('، ')}`,
     );
   }
 
