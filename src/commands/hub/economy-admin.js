@@ -31,6 +31,7 @@ const STORE = (sub, options = {}) => ({ command: storeConfig, sub, options });
 const ACTIONS = {
   show: { label: 'عرض الاقتصاد', words: ['عرض', 'show', 'status'], command: economy, sub: 'show', options: { period: 'period' } },
   post: { label: 'نشر التقرير', words: ['نشر', 'post', 'publish'], command: economy, sub: 'post', options: { period: 'period' } },
+  auto: { label: 'النشر التلقائي', words: ['تلقائي', 'auto', 'auto-report'], command: economy, sub: 'auto', options: { state: 'state', channel: 'channel' } },
   log: { label: 'قناة السجل', words: ['سجل', 'log', 'channel'], command: economy, sub: 'log', options: { channel: 'channel' } },
   report: { label: 'قناة التقرير', words: ['تقرير', 'report', 'report-channel'], command: economy, sub: 'report', options: { channel: 'channel' } },
   prices: { label: 'نماذج الأسعار', words: ['أسعار', 'اسعار', 'نماذج', 'prices', 'price', 'model'], command: economy, sub: 'prices', options: { model: 'model' } },
@@ -53,13 +54,14 @@ const ACTIONS = {
   'rotation-add': { label: 'إضافة رف', words: ['رف-جديد', 'rotation-add'], ...STORE('rotation-add', { key: 'shelf', discount: 'percent', name: 'name' }) },
   'rotation-item': { label: 'منتج إلى رف', words: ['رف-منتج', 'rotation-item'], ...STORE('rotation-item', { key: 'shelf', item: 'item' }) },
   'rotation-unitem': { label: 'منتج من رف', words: ['رف-إزالة', 'rotation-unitem'], ...STORE('rotation-unitem', { key: 'shelf', item: 'item' }) },
-  'rotation-delete': { label: 'حذف رف', words: ['حذف-رف', 'rotation-delete'], ...STORE('rotation-delete', { key: 'shelf' }) },
 };
 
 // Discord allows 25 choices; the 26th action (drawing a shelf now) is prefix
-// only: `:-اقتصاد سحب-رف`.
+// only: `:-اقتصاد سحب-رف`. Deleting a shelf is prefix-only too so the new
+// auto-report action keeps a slash choice.
 const PREFIX_ONLY = {
   'rotation-pick': { label: 'سحب رف', words: ['سحب-رف', 'rotation-pick'], ...STORE('rotation-pick') },
+  'rotation-delete': { label: 'حذف رف', words: ['حذف-رف', 'rotation-delete'], ...STORE('rotation-delete', { key: 'shelf' }) },
 };
 
 const ALL_ACTIONS = { ...ACTIONS, ...PREFIX_ONLY };
@@ -219,13 +221,19 @@ export default {
       option
         .setName('period')
         .setDescription('فترة التقرير')
-        .addChoices({ name: 'آخر 30 يومًا', value: '30d' }, { name: 'الشهر الماضي', value: 'month' })
+        .addChoices(
+          { name: 'آخر يوم', value: 'day' },
+          { name: 'آخر أسبوع', value: 'week' },
+          { name: 'آخر 30 يومًا', value: '30d' },
+          { name: 'الشهر الماضي', value: 'month' },
+          { name: 'كل الفترات', value: 'all' },
+        )
         .setRequired(false),
     )
     .addStringOption((option) =>
       option
         .setName('state')
-        .setDescription('تشغيل أو إيقاف التحويل')
+        .setDescription('تشغيل أو إيقاف أو حالة (التحويل / النشر التلقائي)')
         .addChoices({ name: 'الحالة', value: 'status' }, { name: 'تشغيل', value: 'on' }, { name: 'إيقاف', value: 'off' })
         .setRequired(false),
     )

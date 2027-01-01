@@ -19,17 +19,21 @@ export const DAY_MS = 86_400_000;
 export const WEEK_MS = 7 * DAY_MS;
 
 export const DEFAULT_PERIOD = '30d';
-export const PERIODS = ['30d', 'month'];
+export const PERIODS = ['day', 'week', '30d', 'month', 'all'];
 
 export const PERIOD_LABELS = {
+  day: 'آخر يوم',
+  week: 'آخر أسبوع',
   '30d': 'آخر 30 يومًا',
   month: 'الشهر الماضي',
+  all: 'كل الفترات',
 };
 
 const EMPTY_SETTINGS = {
   logChannelId: null,
   reportChannelId: null,
   lastReportMonth: null,
+  autoReportEnabled: true,
 };
 
 /**
@@ -66,7 +70,7 @@ function ensureSettingsRow(guildId, now = Date.now()) {
 export function getEconomySettings(guildId) {
   const row = getDb()
     .prepare(
-      `SELECT log_channel_id, report_channel_id, last_report_month
+      `SELECT log_channel_id, report_channel_id, last_report_month, auto_report_enabled
          FROM economy_settings
         WHERE guild_id = ?`,
     )
@@ -78,7 +82,23 @@ export function getEconomySettings(guildId) {
     logChannelId: row.log_channel_id ?? null,
     reportChannelId: row.report_channel_id ?? null,
     lastReportMonth: row.last_report_month ?? null,
+    autoReportEnabled: row.auto_report_enabled === null || row.auto_report_enabled === undefined
+      ? true
+      : Boolean(row.auto_report_enabled),
   };
+}
+
+/** Turns the automatic monthly report on or off (`/economy auto`). */
+export function setAutoReport(guildId, enabled) {
+  const now = Date.now();
+
+  ensureSettingsRow(guildId, now);
+
+  getDb()
+    .prepare('UPDATE economy_settings SET auto_report_enabled = ?, updated_at = ? WHERE guild_id = ?')
+    .run(enabled ? 1 : 0, now, guildId);
+
+  return getEconomySettings(guildId);
 }
 
 /** Sets the public log (`log`) or the monthly report (`report`) channel. */
@@ -108,13 +128,14 @@ export function markReportPosted(guildId, monthKey) {
     .run(monthKey, now, guildId);
 }
 
-/** Guilds with a report channel, for the monthly scheduler. */
+/** Guilds with an enabled automatic monthly report, for the scheduler. */
 export function reportGuilds() {
   return getDb()
     .prepare(
       `SELECT guild_id, report_channel_id, last_report_month
          FROM economy_settings
-        WHERE report_channel_id IS NOT NULL`,
+        WHERE report_channel_id IS NOT NULL
+          AND COALESCE(auto_report_enabled, 1) = 1`,
     )
     .all()
     .map((row) => ({
@@ -146,12 +167,30 @@ export function previousMonth(date = new Date(), timeZone = config.timezone) {
 }
 
 /**
- * `30d` (rolling, the live view) or `month` (the calendar month that just
- * ended, which is what the monthly report covers).
+ * `day`, `week`, `30d` (rolling), `month` (the calendar month that just ended,
+ * which is what the automatic monthly report covers) or `all` (from the start).
  */
 export function resolvePeriod(period = DEFAULT_PERIOD, { now = Date.now(), timeZone = config.timezone } = {}) {
-  if (String(period ?? '').toLowerCase() === 'month') {
+  const key = String(period ?? '').toLowerCase();
+
+  if (key === 'month') {
     return { ...previousMonth(new Date(now), timeZone), period: 'month' };
+  }
+
+  if (key === 'all') {
+    return { key: null, since: 0, until: now, label: PERIOD_LABELS.all, period: 'all' };
+  }
+
+  if (key === 'day' || key === 'week') {
+    const span = key === 'day' ? DAY_MS : WEEK_MS;
+
+    return {
+      key: null,
+      since: now - span,
+      until: now,
+      label: PERIOD_LABELS[key],
+      period: key,
+    };
   }
 
   return {

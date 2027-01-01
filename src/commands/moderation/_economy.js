@@ -16,6 +16,7 @@ import {
   getEconomySettings,
   markReportPosted,
   resolvePeriod,
+  setAutoReport,
   setEconomyChannel,
   snapshotFields,
 } from '../../services/economy.js';
@@ -29,18 +30,42 @@ import {
   setActivePriceModel,
   setPriceModelPercent,
 } from '../../services/price-models.js';
-import { done, fail } from './_shared.js';
+import { done, fail, note } from './_shared.js';
 
 const PERIOD_CHOICES = [
+  { name: 'آخر يوم', value: 'day' },
+  { name: 'آخر أسبوع', value: 'week' },
   { name: 'آخر 30 يومًا', value: '30d' },
   { name: 'الشهر الماضي', value: 'month' },
+  { name: 'كل الفترات', value: 'all' },
 ];
+
+const AUTO_STATES = new Map([
+  ['on', 'on'],
+  ['enable', 'on'],
+  ['enabled', 'on'],
+  ['تشغيل', 'on'],
+  ['تفعيل', 'on'],
+  ['off', 'off'],
+  ['disable', 'off'],
+  ['disabled', 'off'],
+  ['إيقاف', 'off'],
+  ['ايقاف', 'off'],
+  ['status', 'status'],
+  ['show', 'status'],
+  ['حالة', 'status'],
+  ['الحالة', 'status'],
+]);
 
 const MODES = new Map([
   ['show', 'show'],
   ['status', 'show'],
   ['post', 'post'],
   ['publish', 'post'],
+  ['auto', 'auto'],
+  ['auto-report', 'auto'],
+  ['autopublish', 'auto'],
+  ['تلقائي', 'auto'],
   ['log', 'log'],
   ['channel', 'log'],
   ['report', 'report'],
@@ -145,8 +170,11 @@ const OFF_WORDS = ['off', 'none', 'clear', 'disable', 'مسح', 'إيقاف', '�
 function normalizePeriod(value) {
   const raw = String(value ?? '').trim().toLowerCase();
 
+  if (raw === 'day' || raw === 'daily' || raw === '24h' || raw === 'يوم' || raw === 'اليوم') return 'day';
+  if (raw === 'week' || raw === 'weekly' || raw === '7d' || raw === 'أسبوع' || raw === 'اسبوع') return 'week';
   if (raw === '30' || raw === '30d') return '30d';
-  if (raw === 'month' || raw === 'شهر') return 'month';
+  if (raw === 'month' || raw === 'monthly' || raw === 'شهر' || raw === 'الشهر') return 'month';
+  if (raw === 'all' || raw === 'كل' || raw === 'الكل' || raw === 'كل-الفترات') return 'all';
 
   return null;
 }
@@ -180,12 +208,15 @@ function parsePrefix(args) {
 
 function usage(ctx) {
   if (ctx.isSlash) {
-    return 'استخدم `/economy`، أو `/economy post`، أو `/economy log channel:#سجل`، أو `/economy report channel:#تقارير`.';
+    return (
+      'استخدم `/economy`، أو `/economy action:post period:…`، أو `/economy action:auto state:…`، ' +
+      'أو `/economy action:report channel:#تقارير`.'
+    );
   }
 
   return (
-    `\`${config.prefix}economy\` · \`${config.prefix}economy post\` · ` +
-    `\`${config.prefix}economy log #سجل\` · \`${config.prefix}economy report #تقارير\`.`
+    `\`${config.prefix}economy\` · \`${config.prefix}economy post [يوم|اسبوع|شهر|30d|all]\` · ` +
+    `\`${config.prefix}economy auto [on|off|status] [#قناة]\` · \`${config.prefix}economy report #تقارير\`.`
   );
 }
 
@@ -287,20 +318,76 @@ async function saveChannel(ctx, kind, token = null) {
   );
 }
 
+/** `/economy auto [on|off|status] [#channel]`: the automatic monthly report. */
+async function handleAuto(ctx, stateToken = null, channelToken = null) {
+  const rawState = ctx.isSlash ? ctx.getString('state') ?? 'status' : stateToken ?? 'status';
+  const state = AUTO_STATES.get(String(rawState).trim().toLowerCase()) ?? null;
+
+  if (!state) {
+    await fail(ctx, 'حالة غير معروفة', 'استخدم `on` أو `off` أو `status`.');
+    return;
+  }
+
+  const settings = getEconomySettings(ctx.guildId);
+
+  if (state === 'status') {
+    const channel = settings.reportChannelId ? `<#${settings.reportChannelId}>` : 'بدون قناة';
+    await note(
+      ctx,
+      'النشر التلقائي للتقرير',
+      `الحالة: **${settings.autoReportEnabled ? 'شغّال' : 'موقف'}** · القناة: ${channel}` +
+        (settings.lastReportMonth ? ` · آخر شهر منشور: **${settings.lastReportMonth}**` : '') +
+        `\n${settings.autoReportEnabled && settings.reportChannelId ? 'ينشر تلقائيًا أول كل شهر.' : 'شغّله بـ `/economy action:auto state:on`.'}`,
+    );
+    return;
+  }
+
+  if (state === 'off') {
+    setAutoReport(ctx.guildId, false);
+    await done(ctx, 'النشر التلقائي مقفّل', 'ما عاد ينشر التقرير الشهري لحاله.');
+    return;
+  }
+
+  // on: optionally set the report channel in the same step.
+  let channel = null;
+
+  if (ctx.isSlash) {
+    channel = ctx.getChannel('channel') ?? null;
+  } else if (channelToken) {
+    channel = await resolveChannel(ctx.guild, channelToken).catch(() => null);
+
+    if (!channel) {
+      await fail(ctx, 'قناة غير معروفة', `ما لقيت \`${channelToken}\`.`);
+      return;
+    }
+  }
+
+  if (channel) {
+    if (!(await requireSendable(ctx, channel, { attach: true }))) return;
+    setEconomyChannel(ctx.guildId, 'report', channel.id);
+  } else if (!settings.reportChannelId) {
+    // No channel configured yet: use the channel the command was written in.
+    if (!(await requireSendable(ctx, ctx.channel, { attach: true }))) return;
+    setEconomyChannel(ctx.guildId, 'report', ctx.channelId);
+  }
+
+  const updated = setAutoReport(ctx.guildId, true);
+
+  await done(
+    ctx,
+    'النشر التلقائي شغّال',
+    `ينشر بطاقة الشهر المنتهي أول كل شهر في <#${updated.reportChannelId}>.`,
+  );
+}
+
 async function postReport(ctx, period) {
   const timeZone = economyTimeZone(ctx.guildId);
   const window = resolvePeriod(period, { timeZone });
   const settings = getEconomySettings(ctx.guildId);
-  const targetId = settings.reportChannelId ?? ctx.channelId;
-
-  const channel =
-    ctx.guild.channels.cache.get(targetId) ??
-    (await ctx.guild.channels.fetch(targetId).catch(() => null));
+  const channel = ctx.channel;
 
   if (!channel?.isTextBased?.()) {
-    await ctx.fail(
-      errorReply('ما لقيت القناة', 'اضبط قناة التقارير بـ `/economy report channel:#قناة`.'),
-    );
+    await ctx.fail(errorReply('ما لقيت القناة', 'اكتب الأمر في قناة نصية بالسيرفر.'));
     return;
   }
 
@@ -323,7 +410,7 @@ async function postReport(ctx, period) {
 
   // A manual post of a finished month is that month's publication: the
   // scheduler must not repeat it half an hour later.
-  if (window.period === 'month' && settings.reportChannelId === channel.id) {
+  if (window.period === 'month' && window.key && settings.reportChannelId === channel.id) {
     markReportPosted(ctx.guildId, window.key);
   }
 
@@ -357,12 +444,35 @@ export default {
     .addSubcommand((subcommand) =>
       subcommand
         .setName('post')
-        .setDescription('انشر بطاقة التقرير الآن في قناة التقارير')
+        .setDescription('انشر بطاقة التقرير الآن في قناتك مع اختيار الفترة')
         .addStringOption((option) =>
           option
             .setName('period')
             .setDescription('الفترة (الافتراضي: آخر 30 يومًا)')
             .addChoices(...PERIOD_CHOICES)
+            .setRequired(false),
+        ),
+    )
+    .addSubcommand((subcommand) =>
+      subcommand
+        .setName('auto')
+        .setDescription('النشر التلقائي للتقرير أول كل شهر (تشغيل/إيقاف/حالة)')
+        .addStringOption((option) =>
+          option
+            .setName('state')
+            .setDescription('الحالة')
+            .addChoices(
+              { name: 'تشغيل', value: 'on' },
+              { name: 'إيقاف', value: 'off' },
+              { name: 'الحالة', value: 'status' },
+            )
+            .setRequired(false),
+        )
+        .addChannelOption((option) =>
+          option
+            .setName('channel')
+            .setDescription('قناة التقرير (اختياري)')
+            .addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement)
             .setRequired(false),
         ),
     )
@@ -424,7 +534,7 @@ export default {
   aliases: ['econ'],
   description: 'أرقام اقتصاد العملات: المتداول والمطبوع والمحروق ودخل الأعضاء',
   category: 'Economy',
-  usage: 'economy [show|post|log|report|prices [1-4]|price-model <1-4> <percent>|price-model reset] [30d|month] [#channel]',
+  usage: 'economy [show|post|auto|log|report|prices [1-4]|price-model <1-4> <percent>|price-model reset] [day|week|30d|month|all] [#channel]',
   cooldown: 5,
   guildOnly: true,
   permissions: ['ManageGuild'],
@@ -455,6 +565,11 @@ export default {
 
     if (parsed.mode === 'post') {
       await postReport(ctx, parsed.period ?? DEFAULT_PERIOD);
+      return;
+    }
+
+    if (parsed.mode === 'auto') {
+      await handleAuto(ctx, parsed.rest[0] ?? null, parsed.rest[1] ?? null);
       return;
     }
 

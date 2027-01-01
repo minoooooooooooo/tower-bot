@@ -5,6 +5,20 @@ OpenCode session can resume without the original conversation.
 
 ## Status
 
+**Economy report windows and auto-publish switch (added 2027-01-01).** The
+economy report now accepts `day` (آخر يوم), `week` (آخر أسبوع), `30d` (آخر 30
+يومًا), `month` (الشهر الماضي) and `all` (كل الفترات) in `resolvePeriod`.
+`/economy action:post period:…` (prefix `:-economy post [يوم|اسبوع|شهر|30d|all]`)
+publishes the card immediately in the channel the command was written in, not
+the configured report room. New `/economy action:auto state:on|off|status`
+(prefix `:-economy auto on|off|status [#channel]`, hub words `تلقائي`/`auto`)
+toggles the automatic first-of-month report via
+`economy_settings.auto_report_enabled` (migration, default 1 = old behaviour);
+turning it on also saves an optional `channel`, or the current channel when no
+report room is configured. `reportGuilds()` now only returns guilds with the
+switch on. The hub's `rotation-delete` action moved to prefix-only to keep the
+25 slash choices. Card/embed footers no longer say "شهري".
+
 **Admin AI assistant (added 2027-01-01).** Mentioning the bot in a server
 (`@bot question`) answers through the existing OpenAI-compatible AI layer.
 Access is role-gated: only `OWNER_IDS` and roles in `ASSISTANT_ROLE_IDS`

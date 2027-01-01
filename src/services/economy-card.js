@@ -249,7 +249,7 @@ export function renderEconomyCard(snapshot, { label = '', timeZone = null } = {}
   const ended = zonedDate(new Date(Number(snapshot.until) || Date.now()), timeZone ?? config.timezone);
   const stamp = `${ended.year}-${String(ended.month).padStart(2, '0')}-${String(ended.day).padStart(2, '0')}`;
 
-  arabicLabel(ctx, 'نشرة اقتصادية شهرية · سجل علني', 952, 620, { size: 16 });
+  arabicLabel(ctx, 'نشرة اقتصادية · سجل علني', 952, 620, { size: 16 });
   latinText(ctx, stamp, 48, 620, { size: 16 });
 
   return canvas.toBuffer('image/png');
@@ -272,7 +272,7 @@ export function economyReportPayload(snapshot, { label = '', timeZone = null } =
         fields: snapshotFields(snapshot),
         color: EMBED_COLORS.primary,
         image: `attachment://${ECONOMY_CARD_NAME}`,
-        footer: '11/10 · التقرير الاقتصادي الشهري',
+        footer: '11/10 · التقرير الاقتصادي',
       }),
     ],
     files: [new AttachmentBuilder(buffer, { name: ECONOMY_CARD_NAME })],

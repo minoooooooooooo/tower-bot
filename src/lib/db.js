@@ -1027,11 +1027,12 @@ const SCHEMA = `
   -- last_report_month is the local 'YYYY-MM' already posted, so a restart can
   -- never publish the same month twice.
   CREATE TABLE IF NOT EXISTS economy_settings (
-    guild_id          TEXT PRIMARY KEY,
-    log_channel_id    TEXT,
-    report_channel_id TEXT,
-    last_report_month TEXT,
-    updated_at        INTEGER NOT NULL
+    guild_id             TEXT PRIMARY KEY,
+    log_channel_id       TEXT,
+    report_channel_id    TEXT,
+    last_report_month    TEXT,
+    auto_report_enabled  INTEGER NOT NULL DEFAULT 1,
+    updated_at           INTEGER NOT NULL
   );
 
   -- Countdown timers from /timer. Rows are persisted so a restart (including
@@ -1162,6 +1163,9 @@ const COLUMN_MIGRATIONS = [
   // One-time flag: legacy instant character purchases and paid name
   // reservations were refunded and rolled back when manual delivery landed.
   ['store_settings', 'character_orders_migrated', 'INTEGER NOT NULL DEFAULT 0'],
+  // Automatic monthly economy report switch (/economy auto). 1/absent keeps
+  // the original behaviour: publish the previous month on the first tick.
+  ['economy_settings', 'auto_report_enabled', 'INTEGER NOT NULL DEFAULT 1'],
 ];
 
 function applyMigrations(db) {
