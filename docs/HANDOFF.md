@@ -23,7 +23,7 @@ when the user asks for a bot change the model appends a ```` ```change-request `
 JSON block which the bot stores as a request row and shows as a confirmation.
 The bot never edits its own live code: the owner reviews/resolves requests.
 AI calls go through the new `chat()` helper in `src/lib/ai.js`. Tested with
-`assistant-test.mjs` (17 checks: knowledge index/search/exclusions, server card
+`assistant-test.mjs` (18 checks: knowledge index/search/exclusions, server card
 content + cache, change-request store + parsing, askAssistant prompt/history/
 reset, mention role gating/owner/bare-mention/cooldown, AI error handling,
 reply splitting, command-alias/server-alias prompt injection, store-config
@@ -522,6 +522,17 @@ and admin controls stay manager-only. Characters are never discounted
 (`shelfDiscount` returns 0 for `character:*`). Character purchases go through
 the manual-delivery order flow in `character-store.js` (pending hold ->
 manager confirm or buyer/manager cancel), described below.
+
+There is no per-category hide switch for the backgrounds tab. `rotation-categories`
+only chooses which categories the weekly auto shelf draws from: dropping
+`background` (e.g. `categories:title`) stops backgrounds being featured and, when
+rotation is enabled in `auto` mode with `rotation-hide on`, hides paid
+backgrounds that are not on the shelf from members. Free ladder backgrounds, the
+custom background, and owned/selected/rented backgrounds always stay visible, so
+the backgrounds tab never fully disappears. Settings changes apply from the next
+Friday pick or immediately after `rotation-pick`. To show the whole store again
+use `rotation-hide off`, `rotation-mode manual`, or `rotation-toggle off`
+(disabled rotation has no shelf, so nothing is hidden).
 
 Every purchase row now stores `list_price` and `discount` alongside the
 charged `price`. `/economy` reports the monthly **خصم ممنوح (مو محروق)** line
