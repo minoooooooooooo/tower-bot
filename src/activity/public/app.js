@@ -1211,6 +1211,10 @@ function openBackgroundSheet(background) {
   }
 
   const rentable = Boolean(background.rentable && background.rentPrice !== null);
+  // A live rental unlocks the design, so the old branches below would show only
+  // "مفعّلة الآن"/"تفعيل" and hide the permanent purchase. Offer both renewing
+  // and buying it for good while the rental is running (rent-to-own).
+  const rented = Boolean(background.rental && rentable && background.price > 0);
 
   openSheet(
     {
@@ -1228,7 +1232,68 @@ function openBackgroundSheet(background) {
     'background',
   );
 
-  if (background.selected) {
+  if (rented) {
+    const renewal = background.renewalPrice;
+    const monthRent =
+      background.rentDays === 7
+        ? Math.max(1, Math.round(renewal * MONTHLY_RENT_FACTOR))
+        : null;
+    let mode = 'rent';
+
+    sheetEls.controls.insertAdjacentHTML(
+      'afterbegin',
+      `<div class="mode-toggle" role="group" aria-label="طريقة الشراء">
+        <button type="button" class="mode-pill" data-mode="permanent">دائم · ${format(background.price)}</button>
+        <button type="button" class="mode-pill" data-mode="rent">تجديد ${rentPeriod(background.rentDays)} · ${format(renewal)}</button>
+        ${monthRent === null ? '' : `<button type="button" class="mode-pill" data-mode="rent-month">تجديد شهر · ${format(monthRent)}</button>`}
+      </div>
+      <span class="card-meta">إيجارك شغّال لين ${dateLabel(background.rental.expiresAt)}.</span>`,
+    );
+
+    const paint = () => {
+      for (const button of sheetEls.controls.querySelectorAll('[data-mode]')) {
+        button.classList.toggle('active', button.dataset.mode === mode);
+      }
+    };
+
+    const refresh = () => {
+      const unit =
+        mode === 'rent-month'
+          ? monthRent
+          : mode === 'rent'
+            ? renewal
+            : background.price;
+      const short = balanceNote(unit || 0);
+
+      setAction(
+        mode === 'rent-month'
+          ? `تجديد شهر · ${format(unit)} كوينز`
+          : mode === 'rent'
+            ? `تجديد ${rentPeriod(background.rentDays)} · ${format(unit)} كوينز`
+            : `شراء دائم · ${format(unit)} كوينز`,
+        { disabled: short, onClick: () => buyBackground(background, mode) },
+      );
+    };
+
+    for (const button of sheetEls.controls.querySelectorAll('[data-mode]')) {
+      button.addEventListener('click', () => {
+        mode = button.dataset.mode;
+        paint();
+        refresh();
+      });
+    }
+
+    paint();
+    refresh();
+
+    if (background.unlocked && !background.selected) {
+      sheetEls.admin.insertAdjacentHTML(
+        'beforeend',
+        '<button type="button" id="equip-background">تفعيل الخلفية</button>',
+      );
+      $('#equip-background')?.addEventListener('click', () => equipBackground(background));
+    }
+  } else if (background.selected) {
     setAction('مفعّلة الآن', { disabled: true, secondary: true });
   } else if (background.unlocked) {
     setAction('تفعيل', { onClick: () => equipBackground(background) });
@@ -1296,19 +1361,6 @@ function openBackgroundSheet(background) {
 
   if (state.data.canManage && background.id !== 'default') {
     addBackgroundAdminControls(background);
-  }
-
-  // A live rental is already unlocked, so renewal sits next to the action.
-  if (background.rental && rentable) {
-    const price = background.renewalPrice;
-    const short = price > state.data.balance;
-
-    sheetEls.admin.insertAdjacentHTML(
-      'beforeend',
-      `<button type="button" id="renew-rental"${short ? ' disabled' : ''}>تجديد ${rentPeriod(background.rentDays)} · ${format(price)} كوينز</button>`,
-    );
-    $('#renew-rental')?.addEventListener('click', () => buyBackground(background, 'rent'));
-    setNote(`إيجارك شغّال لين ${dateLabel(background.rental.expiresAt)}.`);
   }
 }
 
