@@ -197,8 +197,11 @@ export function buildServerCard(guild, { now = Date.now(), force = false } = {})
     const shelfInfo = shelf
       ? `${shelf.name ?? 'رف أسبوعي'} (${Array.isArray(shelf.items) ? shelf.items.length : shelf.itemCount ?? '؟'} عنصر)`
       : 'لا يوجد رف نشط';
+    const categories = Array.isArray(rotation.settings.categories)
+      ? rotation.settings.categories.join('، ') || 'لا شيء'
+      : 'غير محدد';
     lines.push(
-      `- المتجر والرف الأسبوعي: الرف ${rotation.settings.enabled ? 'مفعل' : 'غير مفعل'} — النمط: ${rotation.settings.mode} — ${shelfInfo} — عدد منتجات المتجر الأساسية: ${safe('catalog', () => baseStoreItems().length, '؟')}`,
+      `- المتجر والرف الأسبوعي: الرف ${rotation.settings.enabled ? 'مفعل' : 'غير مفعل'} — النمط: ${rotation.settings.mode} — الفئات: ${categories} (تبويب الشخصيات للأعضاء ${categories.includes('character') ? 'ظاهر' : 'مخفي'}) — ${shelfInfo} — عدد منتجات المتجر الأساسية: ${safe('catalog', () => baseStoreItems().length, '؟')}`,
     );
   }
 

@@ -13,6 +13,12 @@ const EXCLUDED_DIRS = new Set(['node_modules', '.git', 'data', 'vendor', 'dist',
 const INCLUDED_EXTENSIONS = new Set(['.md', '.js', '.mjs', '.json']);
 // Files that could carry credentials or private data are never indexed.
 const EXCLUDED_FILES = new Set(['.env', '.env.local', 'build.json']);
+// The assistant's own prompt/synonym code would otherwise match every question
+// and crowd out the real docs and command code.
+const EXCLUDED_PATHS = new Set([
+  'src/services/assistant.js',
+  'src/services/assistant-knowledge.js',
+]);
 
 const STOP_WORDS = new Set([
   'the', 'and', 'for', 'with', 'that', 'this', 'from', 'are', 'was', 'have', 'not', 'you',
@@ -31,6 +37,7 @@ function isExcluded(relPath) {
   const segments = relPath.split(/[\\/]/);
   if (segments.some((part) => EXCLUDED_DIRS.has(part))) return true;
   if (EXCLUDED_FILES.has(segments.at(-1))) return true;
+  if (EXCLUDED_PATHS.has(segments.join('/'))) return true;
   return false;
 }
 
@@ -101,6 +108,21 @@ const SYNONYMS = new Map([
   ['رتبه', ['role', 'roles']],
   ['رتب', ['role', 'roles']],
   ['رول', ['role', 'roles']],
+  ['شخصيات', ['character', 'characters']],
+  ['الشخصيات', ['character', 'characters']],
+  ['شخصيه', ['character', 'characters']],
+  ['الشخصيه', ['character', 'characters']],
+  ['كاركتر', ['character', 'characters']],
+  ['الكاركتر', ['character', 'characters']],
+  ['متجر', ['store', 'shop']],
+  ['المتجر', ['store', 'shop']],
+  ['اخفي', ['hide', 'hidden']],
+  ['اخفيه', ['hide', 'hidden']],
+  ['اخفاء', ['hide', 'hidden']],
+  ['مخفي', ['hide', 'hidden']],
+  ['تبويب', ['tab']],
+  ['قسم', ['section', 'tab']],
+  ['باقي', ['rest']],
   ['صلاحيه', ['permission', 'perm']],
   ['صلاحيات', ['permission', 'perm']],
   ['امر', ['command']],
@@ -243,7 +265,19 @@ export async function searchKnowledge(query, limit = 6) {
 
   scored.sort((a, b) => b.score - a.score || a.path.localeCompare(b.path) || a.piece - b.piece);
 
-  return scored.slice(0, Math.max(0, limit)).map((chunk) => ({
+  // Keep at most two chunks per file so one huge source file cannot crowd out
+  // the command definition or docs page that actually answers the question.
+  const picked = [];
+  const perPath = new Map();
+  for (const chunk of scored) {
+    if (picked.length >= Math.max(0, limit)) break;
+    const count = perPath.get(chunk.path) ?? 0;
+    if (count >= 2) continue;
+    perPath.set(chunk.path, count + 1);
+    picked.push(chunk);
+  }
+
+  return picked.map((chunk) => ({
     path: chunk.path,
     piece: chunk.piece,
     score: chunk.score,

@@ -21,7 +21,7 @@ const MAX_HISTORY_TURNS = 4;
 const HISTORY_TTL_MS = 30 * 60_000;
 const MAX_EMBEDDED_KNOWLEDGE_CHARS = 9000;
 const REPLY_CHUNK = 1900;
-const COMMANDS_SUMMARY_CHARS = 7000;
+const COMMANDS_SUMMARY_CHARS = 9000;
 
 const histories = new Map();
 const cooldowns = new Map();
@@ -122,6 +122,14 @@ const COMMAND_SYNONYMS = new Map([
   ['رتبه', ['role', 'roles']],
   ['رتب', ['role', 'roles']],
   ['رول', ['role', 'roles']],
+  ['شخصيات', ['character', 'characters']],
+  ['الشخصيات', ['character', 'characters']],
+  ['شخصيه', ['character', 'characters']],
+  ['الشخصيه', ['character', 'characters']],
+  ['كاركتر', ['character', 'characters']],
+  ['الكاركتر', ['character', 'characters']],
+  ['متجر', ['store']],
+  ['المتجر', ['store']],
   ['صلاحيه', ['perm', 'permission']],
   ['صلاحيات', ['perm', 'permission']],
   ['قناه', ['channel']],
@@ -139,36 +147,97 @@ function queryTokens(text) {
   return [...expanded];
 }
 
-function slashShape(command) {
+function slashOptions(command) {
   const json = command.data?.toJSON?.() ?? command.data ?? {};
-  const options = Array.isArray(json.options) ? json.options : [];
+  return Array.isArray(json.options) ? json.options : [];
+}
+
+function optionLine(option) {
+  const bits = [option.name];
+  if (option.description) bits.push(option.description);
+  const choices = Array.isArray(option.choices)
+    ? option.choices.map((choice) => choice.value ?? choice.name).filter(Boolean)
+    : [];
+  if (choices.length) bits.push(`[${choices.join('/')}]`);
+  return bits.join(' — ');
+}
+
+function optionHaystack(option) {
+  const choices = Array.isArray(option.choices)
+    ? option.choices.flatMap((choice) => [choice.name ?? '', choice.value ?? ''])
+    : [];
+  return normalizeForMatch(
+    [option.name, option.description ?? '', ...choices].join(' '),
+  );
+}
+
+function subcommandMatches(sub, tokens) {
+  const inner = Array.isArray(sub.options) ? sub.options : [];
+  const hay = [
+    normalizeForMatch(`${sub.name} ${sub.description ?? ''}`),
+    ...inner.map(optionHaystack),
+  ];
+  return tokens.some((token) => token.length >= 2 && hay.some((part) => part.includes(token)));
+}
+
+function slashDetails(command, tokens) {
+  const options = slashOptions(command);
+  if (!options.length) return '';
+
+  const hasSubcommands = options.some(
+    (option) => option.type === 1 || option.type === 2 || Array.isArray(option.options),
+  );
+
+  if (!hasSubcommands) return options.map(optionLine).join('؛ ');
+
   return options
-    .map((option) => {
-      if (Array.isArray(option.options) && option.options.length) {
-        return `${option.name} ${option.options.map((child) => child.name).join(' ')}`.trim();
+    .map((sub) => {
+      const desc = sub.description ?? '';
+      const inner = Array.isArray(sub.options) ? sub.options : [];
+      const matched = subcommandMatches(sub, tokens);
+      const header = `- ${sub.name}${desc ? ` — ${desc}` : ''}`;
+      if (matched && inner.length) {
+        return `${header} | ${inner.map(optionLine).join('؛ ')} ⭐`;
       }
-      return option.name;
+      return header;
     })
-    .filter(Boolean)
-    .join(' | ');
+    .join('\n');
 }
 
 function commandAliases(command) {
   return Array.isArray(command.aliases) ? command.aliases.filter(Boolean) : [];
 }
 
-function commandDetailLine(command) {
+function commandDetailLine(command, tokens = []) {
   const aliases = commandAliases(command);
   const bits = [`- /${command.name} — ${command.data?.description ?? command.description ?? ''}`];
   if (command.usage) bits.push(`  الاستخدام: ${command.usage}`);
   bits.push(`  الاختصارات (الأسماء البديلة للأمر): ${aliases.length ? aliases.join('، ') : 'لا يوجد'}`);
-  const shape = slashShape(command);
-  if (shape) bits.push(`  خيارات السلاش: ${shape}`);
+  const detail = slashDetails(command, tokens);
+  if (detail) bits.push(`  خيارات السلاش:\n${detail}`);
   return bits.join('\n');
 }
 
-function findRelevantCommands(client, question) {
-  const tokens = queryTokens(question);
+function commandSearchText(command) {
+  const options = slashOptions(command);
+  const optionText = options
+    .map((option) => {
+      const inner = Array.isArray(option.options) ? option.options : [];
+      return [
+        option.name,
+        option.description ?? '',
+        ...inner.flatMap((child) => [child.name, child.description ?? '']),
+        ...(Array.isArray(option.choices) ? option.choices.flatMap((c) => [c.name ?? '', c.value ?? '']) : []),
+      ].join(' ');
+    })
+    .join('\n');
+
+  return normalizeForMatch(
+    `${command.data?.description ?? command.description ?? ''}\n${command.usage ?? ''}\n${optionText}`,
+  );
+}
+
+function findRelevantCommands(client, question, tokens = queryTokens(question)) {
   if (!tokens.length) return [];
 
   const scored = [];
@@ -176,9 +245,7 @@ function findRelevantCommands(client, question) {
     const aliases = commandAliases(command);
     const nameNorm = normalizeForMatch(command.name);
     const aliasNorm = normalizeForMatch(aliases.join(' '));
-    const textNorm = normalizeForMatch(
-      `${command.data?.description ?? command.description ?? ''}\n${command.usage ?? ''}`,
-    );
+    const textNorm = commandSearchText(command);
 
     let score = 0;
     for (const token of tokens) {
@@ -198,13 +265,14 @@ function findRelevantCommands(client, question) {
 function commandsSummary(client, question = '') {
   if (!client?.commands?.size) return '';
 
-  const relevant = findRelevantCommands(client, question);
+  const tokens = queryTokens(question);
+  const relevant = findRelevantCommands(client, question, tokens);
   const sections = [];
 
   if (relevant.length) {
     sections.push(
-      '### أوامر مرتبطة بالسؤال (اذكر صيغتها واختصاراتها بدقة)',
-      ...relevant.map(commandDetailLine),
+      '### أوامر مرتبطة بالسؤال (اذكر صيغتها واختصاراتها وخياراتها بدقة)',
+      ...relevant.map((command) => commandDetailLine(command, tokens)),
     );
   }
 
@@ -213,8 +281,7 @@ function commandsSummary(client, question = '') {
       const description = command.data?.description ?? command.description ?? '';
       const aliases = commandAliases(command);
       const aliasText = aliases.length ? ` (اختصارات: ${aliases.join('، ')})` : '';
-      const usage = command.usage ? ` — الاستخدام: ${command.usage}` : '';
-      return `- /${command.name}${aliasText} — ${description}${usage}`;
+      return `- /${command.name}${aliasText} — ${description}`;
     })
     .join('\n');
 
@@ -239,14 +306,15 @@ function systemPrompt({ client, guild, card, excerpts, question }) {
     '2. اعتمد فقط على بطاقة السيرفر والمقتطفات وقائمة الأوامر الموجودة أدناه. لا تخترع أوامر أو إعدادات أو IDs.',
     '3. إذا كانت المعلومة غير موجودة في السياق قل بوضوح إنك ما لقيت المعلومة، واقترح وين تنبحث (ملف أو أمر).',
     '4. عند السؤال عن أمر معيّن أو اختصاراته: اذكر اسم الأمر، صيغة السلاش والبريفكس من «الاستخدام»، وكل اختصاراته المذكورة في «الاختصارات»، والأسماء البديلة الخاصة بالسيرفر من بطاقة السيرفر (مثل: رول → role). لا تقل «ما فيه اختصارات» إذا كانت موجودة في قائمة الأوامر أو بطاقة السيرفر. وإذا سأل عن إدارة الأسماء البديلة اذكر أمر /alias (list/add/remove/channel).',
-    '5. لا تكشف أي مفاتيح API أو توكنات أو محتوى ملف .env أو بيانات خاصة.',
-    '6. خلك مختصر وعملي: نقاط قصيرة، واذكر مسار الملف عند الكلام عن الكود.',
-    '7. لا تنفّذ تعديلات على الكود الحي بنفسك. إذا طلب المستخدم تعديلًا أو إضافة أو تغييرًا على البوت (أمر، إعداد، سلوك، نص) فاشرح الفكرة بإيجاز ثم أضف في النهاية كتلة بهذا الشكل بالضبط:',
+    '5. إذا سأل عن إعداد أو تغيير في السيرفر فراجع خيارات الأوامر المرتبطة بالسؤال كلها قبل أن تقول «ما فيه طريقة»؛ مثال: إعدادات المتجر وتبويباته تُدار عبر /store-config، وخيار rotation-categories يحدد الفئات الظاهرة ومنها character (تبويب الشخصيات)، فاستبعاد character يخفي التبويب عن الأعضاء مع بقاء باقي المتجر شغالًا.',
+    '6. لا تكشف أي مفاتيح API أو توكنات أو محتوى ملف .env أو بيانات خاصة.',
+    '7. خلك مختصر وعملي: نقاط قصيرة، واذكر مسار الملف عند الكلام عن الكود.',
+    '8. لا تنفّذ تعديلات على الكود الحي بنفسك. إذا طلب المستخدم تعديلًا أو إضافة أو تغييرًا على البوت (أمر، إعداد، سلوك، نص) فاشرح الفكرة بإيجاز ثم أضف في النهاية كتلة بهذا الشكل بالضبط:',
     '```change-request',
     '{"title": "عنوان قصير للتعديل", "details": "وصف واضح ومفصل للتعديل المطلوب"}',
     '```',
     'ضع كتلة طلب التعديل فقط عندما يكون الطلب تعديلًا فعليًا على البوت، وليس عند السؤال العادي.',
-    '8. إذا كان الطلب عن السيرفر فاستعمل بطاقة السيرفر أدناه كأحدث مصدر للحالة.',
+    '9. إذا كان الطلب عن السيرفر فاستعمل بطاقة السيرفر أدناه كأحدث مصدر للحالة.',
     '',
     `## معلومات التشغيل`,
     `- الموديل: ${aiLabel()}`,

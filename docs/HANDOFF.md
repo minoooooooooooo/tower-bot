@@ -23,11 +23,12 @@ when the user asks for a bot change the model appends a ```` ```change-request `
 JSON block which the bot stores as a request row and shows as a confirmation.
 The bot never edits its own live code: the owner reviews/resolves requests.
 AI calls go through the new `chat()` helper in `src/lib/ai.js`. Tested with
-`assistant-test.mjs` (16 checks: knowledge index/search/exclusions, server card
+`assistant-test.mjs` (17 checks: knowledge index/search/exclusions, server card
 content + cache, change-request store + parsing, askAssistant prompt/history/
 reset, mention role gating/owner/bare-mention/cooldown, AI error handling,
-reply splitting, command-alias/server-alias prompt injection), `node --check`,
-and the 77-command load test (76 slash).
+reply splitting, command-alias/server-alias prompt injection, store-config
+rotation-categories prompt + knowledge), `node --check`, and the 77-command load
+test (76 slash).
 
 **Assistant command answers (fixed 2027-01-01).** The prompt used to list only
 command name + description, so "what aliases exist for the role command?" was
@@ -39,6 +40,20 @@ truncated less aggressively (8500 chars), and knowledge search expands Arabic
 question words (اختصارات/رتبة/صلاحيات/…) to their English code terms. The
 prompt instructs the model to state exact slash/prefix syntax and both built-in
 and server aliases, and not to claim none exist when they are in the context.
+
+**Assistant store-config answers (fixed 2027-01-01).** Asked how to hide only the
+characters section of the store, the assistant said there was no direct way and
+filed a change request. The real way is `/store-config rotation-categories` with
+`character` removed (e.g. `background title`): the `character` category controls
+the members' characters tab, and managers still see the tab tools. Fixes:
+relevant-command details now include every subcommand description and option
+description/choices, highlighting subcommands matching the question (so
+`rotation-categories` shows `character`); the server card reports the rotation
+categories and whether the characters tab is visible to members; knowledge
+search expands اخفي/قسم/شخصيات/متجر and caps two chunks per file, and excludes
+`assistant.js`/`assistant-knowledge.js` so the assistant's own prompt cannot
+crowd out real docs; the system prompt tells the model to inspect all options
+of relevant commands before saying a setting does not exist.
 
 **Countdown timers (added 2026-12-31).** `/timer` (prefix aliases `تايمر`,
 `مؤقت`, `countdown`, `ساعة-تنازلية`; options `duration` required, `label`
