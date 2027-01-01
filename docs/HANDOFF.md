@@ -23,7 +23,7 @@ when the user asks for a bot change the model appends a ```` ```change-request `
 JSON block which the bot stores as a request row and shows as a confirmation.
 The bot never edits its own live code: the owner reviews/resolves requests.
 AI calls go through the new `chat()` helper in `src/lib/ai.js`. Tested with
-`assistant-test.mjs` (18 checks: knowledge index/search/exclusions, server card
+`assistant-test.mjs` (19 checks: knowledge index/search/exclusions, server card
 content + cache, change-request store + parsing, askAssistant prompt/history/
 reset, mention role gating/owner/bare-mention/cooldown, AI error handling,
 reply splitting, command-alias/server-alias prompt injection, store-config
@@ -40,6 +40,14 @@ truncated less aggressively (8500 chars), and knowledge search expands Arabic
 question words (اختصارات/رتبة/صلاحيات/…) to their English code terms. The
 prompt instructs the model to state exact slash/prefix syntax and both built-in
 and server aliases, and not to claim none exist when they are in the context.
+
+**Assistant persona (updated 2027-01-01).** The assistant now speaks as a cute
+anime maid (gentle Arabic/English tone, light «حاضر~»/«من عيوني»/«سيدّي» wording,
+minimal emoji), keeps replies concise and proportional to the question, explains
+only when the user explicitly asks for an explanation, and when asked how to do
+a direct action gives the ready-to-copy command immediately in a code block
+(plus any required steps in order, without extra prose). Canned cooldown, bare
+mention, and error replies use the same light tone.
 
 **Assistant store-config answers (fixed 2027-01-01).** Asked how to hide only the
 characters section of the store, the assistant said there was no direct way and
