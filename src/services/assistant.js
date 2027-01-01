@@ -1,0 +1,367 @@
+import { config } from '../config.js';
+import { AiError, aiConfigured, aiLabel, aiProblemHint, chat, extractJson } from '../lib/ai.js';
+import { createLogger } from '../lib/logger.js';
+import {
+  ensureKnowledge,
+  knowledgeStatus,
+  rebuildKnowledge,
+  searchKnowledge,
+} from './assistant-knowledge.js';
+import { buildServerCard, invalidateServerCard } from './assistant-server-card.js';
+import {
+  countOpenChangeRequests,
+  createChangeRequest,
+  recordAssistantAudit,
+} from './assistant-store.js';
+
+const logger = createLogger('assistant');
+
+const MAX_HISTORY_TURNS = 4;
+const HISTORY_TTL_MS = 30 * 60_000;
+const MAX_EMBEDDED_KNOWLEDGE_CHARS = 7000;
+const REPLY_CHUNK = 1900;
+
+const histories = new Map();
+const cooldowns = new Map();
+
+const CHANGE_REQUEST_RE = /```change-request[^\n]*\n?([\s\S]*?)```/gi;
+
+export function assistantConfigured() {
+  return Boolean(config.assistant.enabled && aiConfigured());
+}
+
+/** Owners and members carrying one of the configured assistant roles. */
+export function assistantMemberAllowed(member) {
+  if (!member) return false;
+
+  const userId = member.id ?? member.user?.id;
+  if (userId && config.ownerIds.includes(String(userId))) return true;
+
+  const roleIds = config.assistant.roleIds;
+  if (roleIds.length === 0) return false;
+
+  if (Array.isArray(member.roles)) {
+    return roleIds.some((id) => member.roles.includes(id));
+  }
+
+  if (member.roles?.cache?.has) {
+    return roleIds.some((id) => member.roles.cache.has(id));
+  }
+
+  return false;
+}
+
+function historyKey(guildId, channelId) {
+  return `${guildId ?? 'dm'}:${channelId}`;
+}
+
+function getHistory(key, now = Date.now()) {
+  const entry = histories.get(key);
+  if (!entry) return [];
+
+  if (entry.expiresAt <= now) {
+    histories.delete(key);
+    return [];
+  }
+
+  return entry.messages;
+}
+
+function pushHistory(key, userText, assistantText, now = Date.now()) {
+  const entry = histories.get(key) ?? { messages: [], expiresAt: 0 };
+  entry.messages.push(
+    { role: 'user', content: String(userText).slice(0, 2000) },
+    { role: 'assistant', content: String(assistantText).slice(0, 4000) },
+  );
+
+  while (entry.messages.length > MAX_HISTORY_TURNS * 2) entry.messages.shift();
+  entry.expiresAt = now + HISTORY_TTL_MS;
+  histories.set(key, entry);
+
+  if (histories.size > 500) pruneHistories(now);
+}
+
+function pruneHistories(now) {
+  for (const [key, entry] of histories) {
+    if (entry.expiresAt <= now) histories.delete(key);
+  }
+}
+
+export function resetAssistantHistory(guildId, channelId) {
+  if (channelId) histories.delete(historyKey(guildId, channelId));
+  else {
+    for (const key of [...histories.keys()]) {
+      if (!guildId || key.startsWith(`${guildId}:`)) histories.delete(key);
+    }
+  }
+}
+
+export function resetAssistantForTests() {
+  histories.clear();
+  cooldowns.clear();
+}
+
+function commandsSummary(client) {
+  if (!client?.commands?.size) return '';
+
+  const lines = [];
+  for (const command of client.commands.values()) {
+    const description = command.data?.description ?? command.description ?? '';
+    lines.push(`- /${command.name} — ${description}`);
+  }
+
+  return lines.join('\n').slice(0, 3500);
+}
+
+function systemPrompt({ client, guild, card, excerpts }) {
+  const knowledge = excerpts.length
+    ? excerpts
+        .map((chunk) => `### ${chunk.path} (مقطع ${chunk.piece})\n${chunk.text}`)
+        .join('\n\n')
+        .slice(0, MAX_EMBEDDED_KNOWLEDGE_CHARS)
+    : '(لا توجد مقتطفات مطابقة لسؤال المستخدم)';
+
+  return [
+    'أنت "مساعد 11/10" — مساعد ذكي خاص بإدارة بوت ديسكورد هذا وسيرفر ديسكورد الحالي.',
+    'تجيب أعضاء الإدارة عن البوت الأساسي (أوامره، كوده، وثائقه، نشره) وعن إعدادات السيرفر الحالي.',
+    '',
+    'قواعد إلزامية:',
+    '1. أجب بالعربية افتراضيًا. إذا كتب المستخدم بالإنجليزية فأجب بالإنجليزية.',
+    '2. اعتمد فقط على بطاقة السيرفر والمقتطفات وقائمة الأوامر الموجودة أدناه. لا تخترع أوامر أو إعدادات أو IDs.',
+    '3. إذا كانت المعلومة غير موجودة في السياق قل بوضوح إنك ما لقيت المعلومة، واقترح وين تنبحث (ملف أو أمر).',
+    '4. لا تكشف أي مفاتيح API أو توكنات أو محتوى ملف .env أو بيانات خاصة.',
+    '5. خلك مختصر وعملي: نقاط قصيرة، واذكر مسار الملف عند الكلام عن الكود.',
+    '6. لا تنفّذ تعديلات على الكود الحي بنفسك. إذا طلب المستخدم تعديلًا أو إضافة أو تغييرًا على البوت (أمر، إعداد، سلوك، نص) فاشرح الفكرة بإيجاز ثم أضف في النهاية كتلة بهذا الشكل بالضبط:',
+    '```change-request',
+    '{"title": "عنوان قصير للتعديل", "details": "وصف واضح ومفصل للتعديل المطلوب"}',
+    '```',
+    'ضع كتلة طلب التعديل فقط عندما يكون الطلب تعديلًا فعليًا على البوت، وليس عند السؤال العادي.',
+    '7. إذا كان الطلب عن السيرفر فاستعمل بطاقة السيرفر أدناه كأحدث مصدر للحالة.',
+    '',
+    `## معلومات التشغيل`,
+    `- الموديل: ${aiLabel()}`,
+    `- وقت الطلب: ${new Date().toISOString()}`,
+    '',
+    card,
+    '',
+    '## قائمة أوامر البوت',
+    commandsSummary(client) || '(غير متاحة)',
+    '',
+    '## مقتطفات من كود البوت ووثائقه',
+    knowledge,
+  ].join('\n');
+}
+
+/**
+ * Turns any parsed ```change-request blocks in the model answer into stored
+ * rows and removes the raw block from the visible answer.
+ */
+export function extractChangeRequests(answerText, { guildId, channelId, requesterId, client = null }) {
+  const created = [];
+  const matches = [...String(answerText ?? '').matchAll(CHANGE_REQUEST_RE)];
+
+  for (const match of matches) {
+    try {
+      const data = extractJson(match[1]);
+      const title = String(data?.title ?? '').trim().slice(0, 160) || 'طلب تعديل';
+      const details = String(data?.details ?? '').trim().slice(0, 4000);
+      if (!details) continue;
+
+      const request = createChangeRequest({ guildId, channelId, requesterId, title, details });
+      created.push(request);
+
+      if (client?.commands) {
+        logger.info(`Assistant filed change request #${request.id} in guild ${guildId}`);
+      }
+    } catch (error) {
+      logger.warn(`Ignoring malformed change-request block: ${error.message}`);
+    }
+  }
+
+  if (matches.length === 0) return { text: String(answerText ?? '').trim(), requests: created };
+
+  const text = String(answerText ?? '').replace(CHANGE_REQUEST_RE, '').replace(/\n{3,}/g, '\n\n').trim();
+  const notes = created.map(
+    (request) => `📝 **طلب تعديل #${request.id}** — ${request.title}\nسُجّل الطلب وسيراجعه المالك.`,
+  );
+
+  return { text: [text, ...notes].filter(Boolean).join('\n\n'), requests: created };
+}
+
+/**
+ * Runs one question through the assistant: server card + retrieved knowledge
+ * + short channel history -> AI -> change-request extraction.
+ */
+export async function askAssistant({ client, guild, channel, member, userId, text }) {
+  const askerId = String(userId ?? member?.id ?? '');
+  const question = String(text ?? '').trim().slice(0, 2000);
+  if (!question) throw new Error('Empty question.');
+
+  await ensureKnowledge().catch((error) => logger.warn(`Knowledge index unavailable: ${error.message}`));
+
+  const card = buildServerCard(guild);
+  const excerpts = await searchKnowledge(question, 5).catch(() => []);
+  const key = historyKey(guild?.id, channel?.id ?? channel);
+  const history = getHistory(key);
+  const system = systemPrompt({ client, guild, card, excerpts });
+
+  const { content } = await chat({
+    system,
+    messages: [...history, { role: 'user', content: question }],
+    maxTokens: 1500,
+    temperature: 0.3,
+  });
+
+  const { text: answerText, requests } = extractChangeRequests(content, {
+    guildId: guild?.id,
+    channelId: channel?.id ?? channel,
+    requesterId: askerId,
+    client,
+  });
+
+  const answer = answerText || 'تم.';
+  pushHistory(key, question, answerText || content);
+  recordAssistantAudit({
+    guildId: guild?.id ?? null,
+    channelId: channel?.id ?? channel ?? null,
+    userId: askerId,
+    question,
+    answer,
+    ok: true,
+  });
+
+  return { content: answer, requests };
+}
+
+export function splitReply(text, size = REPLY_CHUNK) {
+  const value = String(text ?? '').trim() || 'تم.';
+  if (value.length <= size) return [value];
+
+  const chunks = [];
+  let remaining = value;
+
+  while (remaining.length > size) {
+    let cut = remaining.lastIndexOf('\n', size);
+    if (cut < size * 0.4) cut = remaining.lastIndexOf(' ', size);
+    if (cut < size * 0.4) cut = size;
+    chunks.push(remaining.slice(0, cut).trim());
+    remaining = remaining.slice(cut).trim();
+  }
+
+  if (remaining) chunks.push(remaining);
+  return chunks;
+}
+
+export function isAssistantMention(message, client) {
+  if (!client?.user?.id) return false;
+  const content = String(message?.content ?? '');
+  return content.includes(`<@${client.user.id}>`) || content.includes(`<@!${client.user.id}>`);
+}
+
+export function stripAssistantMention(content, client) {
+  const id = client?.user?.id;
+  if (!id) return String(content ?? '').trim();
+  return String(content ?? '')
+    .replace(new RegExp(`<@!?${id}>`, 'g'), ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+async function sendReply(message, content) {
+  const chunks = splitReply(content);
+  const first = await message.reply({ content: chunks[0], allowedMentions: { parse: [] } });
+  for (let i = 1; i < chunks.length; i += 1) {
+    await message.channel.send({ content: chunks[i], allowedMentions: { parse: [] } });
+  }
+  return first;
+}
+
+/**
+ * Handles a message that mentions the bot. Returns true when the mention was
+ * claimed (including the silent case for members without the allowed role), so
+ * normal command/alias handling does not run on it.
+ */
+export async function handleAssistantMention(message, client) {
+  if (!message?.inGuild?.() || message.author?.bot) return false;
+  if (!isAssistantMention(message, client)) return false;
+  if (!config.assistant.enabled) return false;
+
+  // Unauthorized members get no reply at all, not even a refusal.
+  if (!assistantMemberAllowed(message.member)) return true;
+
+  const question = stripAssistantMention(message.content, client);
+  if (!question) {
+    await sendReply(message, 'اسألني عن البوت أو السيرفر، أو اطلب تعديلًا وأنا أسجله للمالك.');
+    return true;
+  }
+
+  const now = Date.now();
+  const cooldownKey = `${message.guildId}:${message.author.id}`;
+  const until = cooldowns.get(cooldownKey) ?? 0;
+  if (now < until) {
+    const seconds = Math.max(1, Math.ceil((until - now) / 1000));
+    await sendReply(message, `**تمهّل**\nجرّب بعد ${seconds} ثانية.`);
+    return true;
+  }
+  cooldowns.set(cooldownKey, now + config.assistant.cooldownMs);
+
+  const typing = setInterval(() => {
+    message.channel.sendTyping?.().catch(() => null);
+  }, 8000);
+  typing.unref?.();
+
+  try {
+    message.channel.sendTyping?.().catch(() => null);
+    const result = await askAssistant({
+      client,
+      guild: message.guild,
+      channel: message.channel,
+      member: message.member,
+      userId: message.author.id,
+      text: question,
+    });
+    await sendReply(message, result.content);
+  } catch (error) {
+    logger.error(`Assistant reply failed for ${message.author?.tag ?? message.author?.id}`, error);
+    const hint =
+      error instanceof AiError
+        ? aiProblemHint(error)
+        : 'صار خطأ وأنا أحاول أجاوب. جرّب مرة ثانية.';
+    await sendReply(message, `❌ ${hint}`).catch(() => null);
+  } finally {
+    clearInterval(typing);
+  }
+
+  return true;
+}
+
+/** Called once on startup: builds the knowledge index without blocking boot. */
+export async function startAssistant(client) {
+  if (!config.assistant.enabled) {
+    logger.info('Admin assistant is disabled (ASSISTANT_ENABLED=off)');
+    return;
+  }
+
+  logger.info(
+    `Admin assistant ready: ${config.assistant.roleIds.length} allowed role(s), model ${aiLabel()}${aiConfigured() ? '' : ' (AI_API_KEY missing)'}`,
+  );
+
+  try {
+    const status = await rebuildKnowledge();
+    invalidateServerCard();
+    logger.info(`Assistant knowledge indexed: ${status.files} files, ${status.chunks} chunks`);
+  } catch (error) {
+    logger.warn(`Assistant knowledge index failed: ${error.message}`);
+  }
+
+  // Warm the server cards so the first question does not pay the build cost.
+  for (const guild of client?.guilds?.cache?.values?.() ?? []) {
+    try {
+      buildServerCard(guild, { force: true });
+    } catch (error) {
+      logger.debug(`Could not prebuild server card for ${guild.id}: ${error.message}`);
+    }
+  }
+}
+
+export { knowledgeStatus, rebuildKnowledge, countOpenChangeRequests };

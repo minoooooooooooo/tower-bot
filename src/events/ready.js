@@ -14,6 +14,7 @@ import { startRentalScheduler } from '../services/rental-scheduler.js';
 import { startRotationScheduler } from '../services/store-rotation-scheduler.js';
 import { startAuctionScheduler } from '../services/auction-scheduler.js';
 import { startTimerScheduler } from '../services/timers.js';
+import { startAssistant } from '../services/assistant.js';
 import { initQuiz, recoverUnfinishedQuizzes } from '../services/quiz.js';
 import { linkedPoints } from '../services/ebot-vex.js';
 import { ensureCoinBackfill } from '../services/profile-store.js';
@@ -65,6 +66,12 @@ export default {
     startRotationScheduler(client);
     startAuctionScheduler(client);
     startTimerScheduler(client);
+
+    try {
+      await startAssistant(client);
+    } catch (error) {
+      logger.error('Could not start the admin assistant (the bot continues without it)', error);
+    }
 
     try {
       await reconcileVoiceSessions(client);

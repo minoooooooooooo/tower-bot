@@ -1,9 +1,32 @@
 # Handoff — Discord bot
 
-Last updated: 2026-12-31. Read this before continuing work. It exists so a fresh
+Last updated: 2027-01-01. Read this before continuing work. It exists so a fresh
 OpenCode session can resume without the original conversation.
 
 ## Status
+
+**Admin AI assistant (added 2027-01-01).** Mentioning the bot in a server
+(`@bot question`) answers through the existing OpenAI-compatible AI layer.
+Access is role-gated: only `OWNER_IDS` and roles in `ASSISTANT_ROLE_IDS`
+(default `1588552364921716756`) get a reply; every other member is ignored
+silently (no refusal message). `ASSISTANT_ENABLED=off` disables it;
+`ASSISTANT_COOLDOWN_MS` (default 8000) throttles one member. Files:
+`src/services/assistant.js` (mention handler, prompt, history, change-request
+extraction), `assistant-knowledge.js` (in-memory keyword index over `docs/` and
+`src/`, built on startup and never including `.env`/`data/`), `assistant-server-card.js`
+(cached 60s per-guild server snapshot: channels, roles, bot settings, counters),
+`assistant-store.js` (SQLite `assistant_change_requests` + `assistant_audit`),
+and `/assistant` (`src/commands/moderation/assistant.js`) with `ask`, `status`,
+`reset`, `requests`, plus owner-only `resolve` and `reindex`. The system prompt
+always injects the server card plus top knowledge excerpts for the question;
+when the user asks for a bot change the model appends a ```` ```change-request ````
+JSON block which the bot stores as a request row and shows as a confirmation.
+The bot never edits its own live code: the owner reviews/resolves requests.
+AI calls go through the new `chat()` helper in `src/lib/ai.js`. Tested with
+`assistant-test.mjs` (15 checks: knowledge index/search/exclusions, server card
+content + cache, change-request store + parsing, askAssistant prompt/history/
+reset, mention role gating/owner/bare-mention/cooldown, AI error handling,
+reply splitting), `node --check`, and the 77-command load test (76 slash).
 
 **Countdown timers (added 2026-12-31).** `/timer` (prefix aliases `تايمر`,
 `مؤقت`, `countdown`, `ساعة-تنازلية`; options `duration` required, `label`

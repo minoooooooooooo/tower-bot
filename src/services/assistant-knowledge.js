@@ -1,0 +1,224 @@
+import { readFile, readdir } from 'node:fs/promises';
+import path from 'node:path';
+import { rootDir } from '../config.js';
+import { createLogger } from '../lib/logger.js';
+import { normalizeForMatch } from '../lib/text.js';
+
+const logger = createLogger('assistant-kb');
+
+const MAX_CHUNK_CHARS = 1800;
+const MAX_CHUNKS = 4000;
+const MAX_FILE_BYTES = 400_000;
+const EXCLUDED_DIRS = new Set(['node_modules', '.git', 'data', 'vendor', 'dist', 'build']);
+const INCLUDED_EXTENSIONS = new Set(['.md', '.js', '.mjs', '.json']);
+// Files that could carry credentials or private data are never indexed.
+const EXCLUDED_FILES = new Set(['.env', '.env.local', 'build.json']);
+
+const STOP_WORDS = new Set([
+  'the', 'and', 'for', 'with', 'that', 'this', 'from', 'are', 'was', 'have', 'not', 'you',
+  'ما', 'هل', 'في', 'من', 'على', 'عن', 'الى', 'إلى', 'مع', 'هذا', 'هذه', 'ذلك', 'التي', 'الذي',
+  'و', 'او', 'أو', 'ثم', 'كان', 'لا', 'بس', 'شنو', 'وش', 'ايش', 'كيف', 'ليش', 'متى', 'وين',
+]);
+
+let state = {
+  chunks: [],
+  files: 0,
+  builtAt: 0,
+  building: null,
+};
+
+function isExcluded(relPath) {
+  const segments = relPath.split(/[\\/]/);
+  if (segments.some((part) => EXCLUDED_DIRS.has(part))) return true;
+  if (EXCLUDED_FILES.has(segments.at(-1))) return true;
+  return false;
+}
+
+async function collectFiles(dir, base = dir) {
+  let entries;
+
+  try {
+    entries = await readdir(dir, { withFileTypes: true });
+  } catch {
+    return [];
+  }
+
+  const files = [];
+
+  for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
+    const full = path.join(dir, entry.name);
+    const rel = path.relative(base, full).replace(/\\/g, '/');
+
+    if (isExcluded(rel)) continue;
+
+    if (entry.isDirectory()) {
+      files.push(...(await collectFiles(full, base)));
+    } else if (entry.isFile() && INCLUDED_EXTENSIONS.has(path.extname(entry.name).toLowerCase())) {
+      files.push(full);
+    }
+  }
+
+  return files;
+}
+
+function chunkText(text) {
+  const lines = String(text).replace(/\r\n/g, '\n').split('\n');
+  const chunks = [];
+  let current = '';
+
+  const flush = () => {
+    if (!current.trim()) return;
+    chunks.push(current);
+    current = '';
+  };
+
+  for (const line of lines) {
+    if (line.length > MAX_CHUNK_CHARS) {
+      flush();
+      for (let i = 0; i < line.length; i += MAX_CHUNK_CHARS) {
+        chunks.push(line.slice(i, i + MAX_CHUNK_CHARS));
+      }
+      continue;
+    }
+
+    if (current && current.length + line.length + 1 > MAX_CHUNK_CHARS) flush();
+    current += (current ? '\n' : '') + line;
+  }
+
+  flush();
+  return chunks;
+}
+
+function tokenize(text) {
+  return normalizeForMatch(text)
+    .split(/[^\p{L}\p{N}_]+/u)
+    .filter((word) => word.length >= 2 && !STOP_WORDS.has(word));
+}
+
+function countOccurrences(haystack, needle) {
+  let count = 0;
+  let index = 0;
+
+  while (count < 6) {
+    const found = haystack.indexOf(needle, index);
+    if (found === -1) break;
+    count += 1;
+    index = found + needle.length;
+  }
+
+  return count;
+}
+
+async function build() {
+  const startedAt = Date.now();
+  const sources = [];
+
+  // Docs first (they explain intent and behaviour), then source code.
+  for (const dir of ['docs', 'src']) {
+    const files = await collectFiles(path.join(rootDir, dir), rootDir);
+    for (const file of files) sources.push(file);
+  }
+
+  const readme = path.join(rootDir, 'README.md');
+  try {
+    await readFile(readme, 'utf8');
+    sources.push(readme);
+  } catch {
+    // No README; fine.
+  }
+
+  const chunks = [];
+  let indexedFiles = 0;
+
+  for (const file of sources) {
+    if (chunks.length >= MAX_CHUNKS) break;
+
+    const rel = path.relative(rootDir, file).replace(/\\/g, '/');
+    if (isExcluded(rel)) continue;
+
+    try {
+      const raw = await readFile(file, 'utf8');
+      if (raw.length > MAX_FILE_BYTES) continue;
+
+      const pieces = chunkText(raw);
+      if (pieces.length === 0) continue;
+
+      indexedFiles += 1;
+      pieces.forEach((text, pieceIndex) => {
+        chunks.push({
+          path: rel,
+          piece: pieceIndex,
+          text,
+          norm: normalizeForMatch(`${rel}\n${text}`),
+          pathNorm: normalizeForMatch(rel),
+        });
+      });
+    } catch (error) {
+      logger.debug(`Skipping ${rel}: ${error.message}`);
+    }
+  }
+
+  state = { chunks, files: indexedFiles, builtAt: Date.now(), building: null };
+  logger.info(`Knowledge index ready: ${indexedFiles} file(s), ${chunks.length} chunk(s) in ${Date.now() - startedAt}ms`);
+  return knowledgeStatus();
+}
+
+/** Builds the in-memory index if it has not been built yet. */
+export async function ensureKnowledge() {
+  if (state.builtAt > 0) return knowledgeStatus();
+  if (!state.building) state.building = build();
+  return state.building;
+}
+
+export async function rebuildKnowledge() {
+  state.building = build();
+  return state.building;
+}
+
+export function knowledgeStatus() {
+  return { files: state.files, chunks: state.chunks.length, builtAt: state.builtAt || null };
+}
+
+export async function searchKnowledge(query, limit = 6) {
+  await ensureKnowledge();
+
+  const tokens = tokenize(query);
+  if (tokens.length === 0) return [];
+
+  const scored = [];
+
+  for (const chunk of state.chunks) {
+    let score = 0;
+    let matched = 0;
+
+    for (const token of new Set(tokens)) {
+      const inBody = countOccurrences(chunk.norm, token);
+      const inPath = chunk.pathNorm.includes(token) ? 3 : 0;
+      const total = inBody + inPath;
+
+      if (total > 0) {
+        matched += 1;
+        score += total * (token.length > 3 ? 1.5 : 1);
+      }
+    }
+
+    // A multi-word question should prefer chunks that cover more of the words.
+    if (matched > 0) score += matched * 2;
+
+    if (score > 0) scored.push({ ...chunk, score });
+  }
+
+  scored.sort((a, b) => b.score - a.score || a.path.localeCompare(b.path) || a.piece - b.piece);
+
+  return scored.slice(0, Math.max(0, limit)).map((chunk) => ({
+    path: chunk.path,
+    piece: chunk.piece,
+    score: chunk.score,
+    text: chunk.text.length > 1400 ? `${chunk.text.slice(0, 1400)}\n…` : chunk.text,
+  }));
+}
+
+/** Exposed for tests: lets a suite drop the cached index. */
+export function resetKnowledgeForTests() {
+  state = { chunks: [], files: 0, builtAt: 0, building: null };
+}

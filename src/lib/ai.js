@@ -223,4 +223,67 @@ export async function chatJson({ system, user, maxTokens = 2000, temperature = 0
   throw lastError ?? new AiError('The AI request failed.');
 }
 
+/**
+ * Plain chat completion with a caller-supplied message list, used by the admin
+ * assistant where the history matters. Returns the assistant text as-is.
+ */
+export async function chat({
+  system = null,
+  messages = [],
+  maxTokens = 1500,
+  temperature = 0.3,
+  timeoutMs = 90_000,
+}) {
+  if (!aiConfigured()) {
+    throw new AiError('AI is not configured. Set `AI_API_KEY` on the host.', { status: 0 });
+  }
+
+  const payload = {
+    model: config.ai.model,
+    messages: [
+      ...(system ? [{ role: 'system', content: system }] : []),
+      ...messages.map((m) => ({ role: m.role, content: m.content })),
+    ],
+    temperature,
+    max_tokens: maxTokens,
+  };
+
+  const thinkingSupported = !config.ai.baseUrl.includes('googleapis.com');
+
+  if (thinkingSupported && ['off', 'disabled', 'false'].includes(config.ai.thinking)) {
+    payload.thinking = { type: 'disabled' };
+  } else if (thinkingSupported && ['on', 'enabled', 'true'].includes(config.ai.thinking)) {
+    payload.thinking = { type: 'enabled' };
+  }
+
+  let lastError = null;
+
+  for (let attempt = 1; attempt <= 2; attempt += 1) {
+    try {
+      const body = await post(payload, timeoutMs);
+      const content = body?.choices?.[0]?.message?.content;
+
+      if (!content) throw new AiError('The model returned an empty reply.', { retryable: true });
+
+      if (body?.usage && Number.isFinite(body.usage.prompt_tokens ?? body.usage.completion_tokens)) {
+        logger.info(
+          `AI usage (${config.ai.model}): ${body.usage.prompt_tokens ?? '?'} input, ${body.usage.completion_tokens ?? '?'} output tokens`,
+        );
+      }
+
+      return { content: String(content), usage: body?.usage ?? null };
+    } catch (error) {
+      lastError = error;
+
+      if (!(error instanceof AiError) || !error.retryable || attempt === 2) break;
+
+      logger.warn(`AI request failed (attempt ${attempt}), retrying: ${error.message}`);
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+    }
+  }
+
+  logger.warn(`AI request failed: ${lastError?.message ?? 'unknown error'}`);
+  throw lastError ?? new AiError('The AI request failed.');
+}
+
 export const AI_INTERNALS = { endpoint };

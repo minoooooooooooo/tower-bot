@@ -10,6 +10,7 @@ import { handleAuctionMessage } from '../services/auction-channel.js';
 import { recordMessage } from '../services/activity-store.js';
 import { recordEmojiMessage } from '../services/emoji-store.js';
 import { handleKeywordAlerts } from '../services/watch.js';
+import { handleAssistantMention } from '../services/assistant.js';
 
 const logger = createLogger('prefix');
 
@@ -69,6 +70,14 @@ export default {
       if (await handleAuctionMessage(message)) return;
     } catch (error) {
       logger.error('Auction bid handling failed', error);
+    }
+
+    // Mentioning the bot talks to the admin AI assistant. Members without an
+    // allowed role are consumed silently (no reply at all).
+    try {
+      if (await handleAssistantMention(message, client)) return;
+    } catch (error) {
+      logger.error('Assistant mention handling failed', error);
     }
 
     const usedPrefix = resolvePrefix(message.content, client);

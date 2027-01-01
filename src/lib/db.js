@@ -1053,6 +1053,34 @@ const SCHEMA = `
 
   CREATE INDEX IF NOT EXISTS idx_timers_due
     ON timers (status, ends_at);
+
+  -- Admin AI assistant: change requests it files for the bot owner, plus a
+  -- light audit trail of the questions it answered.
+  CREATE TABLE IF NOT EXISTS assistant_change_requests (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    guild_id     TEXT    NOT NULL,
+    channel_id   TEXT,
+    requester_id TEXT    NOT NULL,
+    title        TEXT    NOT NULL,
+    details      TEXT    NOT NULL,
+    status       TEXT    NOT NULL DEFAULT 'open',
+    created_at   INTEGER NOT NULL,
+    updated_at   INTEGER NOT NULL
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_assistant_requests_guild
+    ON assistant_change_requests (guild_id, created_at DESC);
+
+  CREATE TABLE IF NOT EXISTS assistant_audit (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    guild_id   TEXT,
+    channel_id TEXT,
+    user_id    TEXT    NOT NULL,
+    question   TEXT    NOT NULL,
+    answer     TEXT,
+    ok         INTEGER NOT NULL DEFAULT 1,
+    created_at INTEGER NOT NULL
+  );
 `;
 
 // Columns added after the first release. `CREATE TABLE IF NOT EXISTS` does not

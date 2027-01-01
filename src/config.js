@@ -47,6 +47,16 @@ const interval = Number.parseInt(process.env.BIRTHDAY_CHECK_INTERVAL_MS ?? '', 1
 
 const aiMaxInput = Number.parseInt(process.env.AI_MAX_INPUT_CHARS ?? '', 10);
 
+// The admin AI assistant. Enabled unless explicitly turned off; it only ever
+// answers members who carry one of the allowed roles (or an owner).
+const assistantEnabled = !/^(0|false|no|off)$/i.test(
+  process.env.ASSISTANT_ENABLED?.trim() ?? '',
+);
+const assistantRoleIds = readList(
+  process.env.ASSISTANT_ROLE_IDS ?? '1588552364921716756',
+);
+const assistantCooldown = Number.parseInt(process.env.ASSISTANT_COOLDOWN_MS ?? '', 10);
+
 const activityPort = Number.parseInt(process.env.ACTIVITY_PORT ?? '', 10);
 
 const activityEnabled = /^(1|true|yes|on)$/i.test(process.env.ACTIVITY_ENABLED?.trim() ?? '');
@@ -114,6 +124,16 @@ export const config = {
     // updating again. Setting the token turns the tunnel on by itself.
     token: process.env.TUNNEL_TOKEN?.trim() || '',
     publicUrl: (process.env.TUNNEL_PUBLIC_URL?.trim() || '').replace(/\/+$/, '') || null,
+  },
+  // Admin AI assistant, triggered by mentioning the bot. See
+  // src/services/assistant.js and docs/HANDOFF.md.
+  assistant: {
+    enabled: assistantEnabled,
+    roleIds: assistantRoleIds,
+    cooldownMs:
+      Number.isFinite(assistantCooldown) && assistantCooldown >= 0
+        ? assistantCooldown
+        : 8_000,
   },
   // Any OpenAI-compatible endpoint works: Google's compatibility layer, OpenAI,
   // OpenRouter, Groq, DeepSeek, or a local server. Only the key is mandatory;
